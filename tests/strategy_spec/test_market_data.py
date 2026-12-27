@@ -1,6 +1,8 @@
 import math
 import sys
 import unittest
+import json
+from jsonschema import Draft202012Validator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +33,17 @@ class MarketDataTests(unittest.TestCase):
             bar("2026-12-27T10:00:00Z", 100),
             bar("2026-12-27T10:05:00Z", 101),
         ]
+
+    def test_market_data_schema_requires_completed_bars_and_supports_timeframe_notations(self):
+        schema_path = ROOT / "contracts" / "market-data.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        for timeframe in ("M5", "5M", "H1", "1H", "MN1"):
+            candidate = {**self.bars[0], "timeframe": timeframe}
+            self.assertEqual(list(validator.iter_errors(candidate)), [], timeframe)
+        unclosed = {**self.bars[0], "is_closed": False}
+        self.assertTrue(list(validator.iter_errors(unclosed)))
 
     def test_accepts_matching_chronological_completed_bars(self):
         result = validate_completed_bars(self.bars, "XAUUSD", "M5")
