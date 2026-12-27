@@ -43,7 +43,7 @@ class StrategySpecificationTests(unittest.TestCase):
 
     def test_indicator_references_must_resolve(self):
         strategy = json.loads(json.dumps(self.valid_strategy))
-        strategy["entry_rules"]["long"]["right"]["indicator_id"] = "missing-indicator"
+        strategy["entry_rules"]["long"]["operands"][0]["right"]["indicator_id"] = "missing-indicator"
         self.assertTrue(any("unknown indicator" in e for e in validate_strategy(strategy)))
 
     def test_exactly_four_partial_exit_stages_are_required(self):
