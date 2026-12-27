@@ -48,8 +48,8 @@ backtesting and risk management platform.
 
 1. Architecture and shared contracts
 2. Strategy Specification v1 (JSON + AST contract)
-3. Backend foundation
-4. Android foundation
+3. Market Data → Indicator → Expression Evaluator → Signal pipeline
+4. Backend and Android foundations
 5. Backtesting engine
 6. Risk and position management
 7. Live chart and paper trading
@@ -58,6 +58,4 @@ backtesting and risk management platform.
 
 ## Current Status
 
-Foundation and Strategy Specification v1 contract stage.
-JSON Schema, semantic validation, example fixture and CI tests are being established.
-Live trading is not implemented.
+Strategy Specification v1, deterministic indicator calculations and the initial completed-bar signal pipeline are implemented on the active feature branch. Local verification of the pipeline branch is pending. Live trading is not implemented.
