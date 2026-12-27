@@ -215,6 +215,7 @@ def run_backtest(
     initial_balance: float,
     cost_model: BacktestCostModel,
     point_size: float | None = None,
+    trade_start_time: str | None = None,
 ) -> BacktestResult:
     """Run a deterministic single-position backtest on completed OHLC bars.
 
@@ -264,6 +265,15 @@ def run_backtest(
         snapshots = compute_indicator_series(strategy.get("indicators", []), completed)
     except (MarketDataError, ValueError, TypeError) as exc:
         raise BacktestEngineError(str(exc)) from exc
+    start_dt = None
+    if trade_start_time is not None:
+        try:
+            start_dt = datetime.fromisoformat(trade_start_time.replace("Z", "+00:00"))
+            if start_dt.tzinfo is None:
+                raise ValueError("timezone offset is required")
+            start_dt = start_dt.astimezone(timezone.utc)
+        except (TypeError, ValueError) as exc:
+            raise BacktestEngineError("trade_start_time must be an offset-aware ISO-8601 timestamp") from exc
 
     trades: list[dict[str, Any]] = []
     equity_curve: list[dict[str, Any]] = []
@@ -323,6 +333,7 @@ def run_backtest(
     for index, bar in enumerate(completed):
         timestamp = bar["timestamp"]
         parsed_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        eligible_for_trading = start_dt is None or parsed_time.astimezone(timezone.utc) >= start_dt
         current_day = parsed_time.astimezone(timezone.utc).date().isoformat()
         if current_day != day_key:
             day_key = current_day
@@ -434,10 +445,11 @@ def run_backtest(
             sign = 1.0 if position.direction == "long" else -1.0
             unrealized = sign * (liquidation - position.entry_price) * position.remaining_lots * value_per_unit
             equity += unrealized - position.remaining_lots * commission
-        equity_curve.append({"timestamp": timestamp, "balance": balance, "equity": equity})
+        if eligible_for_trading:
+            equity_curve.append({"timestamp": timestamp, "balance": balance, "equity": equity})
 
         # A completed bar creates an action for the next bar only.
-        if index > 0 and index < len(completed) - 1:
+        if eligible_for_trading and index > 0 and index < len(completed) - 1:
             context = EvaluationContext(
                 current_bar=completed[index],
                 previous_bar=completed[index - 1],
