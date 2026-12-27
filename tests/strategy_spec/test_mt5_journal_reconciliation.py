@@ -130,5 +130,68 @@ class MT5JournalReconciliationTests(unittest.TestCase):
         self.assertEqual(result["new_fill_rows"], [])
 
 
+    def test_recovers_multiple_partial_fills_for_one_order_independently(self):
+        result = self.reconcile(
+            [prepared(), accepted()],
+            [order()],
+            [
+                deal(ticket="DEAL-1", volume="0.004"),
+                deal(ticket="DEAL-2", price="2650.26", volume="0.003"),
+                deal(ticket="DEAL-3", price="2650.19", volume="0.003"),
+            ],
+        )
+        self.assertEqual(result["status"], "recovered")
+        self.assertEqual(len(result["new_fill_rows"]), 3)
+        self.assertEqual(
+            [row["deal_id"] for row in result["new_fill_rows"]],
+            ["DEAL-1", "DEAL-2", "DEAL-3"],
+        )
+        self.assertAlmostEqual(
+            sum(float(row["volume_lots"]) for row in result["new_fill_rows"]),
+            0.01,
+        )
+
+    def test_halts_when_recovered_partial_fills_exceed_requested_volume(self):
+        result = self.reconcile(
+            [prepared(), accepted()],
+            [order()],
+            [
+                deal(ticket="DEAL-1", volume="0.006"),
+                deal(ticket="DEAL-2", price="2650.26", volume="0.006"),
+            ],
+        )
+        self.assertEqual(result["status"], "halted")
+        self.assertIn("volume", result["halt_reason"].lower())
+        self.assertEqual(result["new_fill_rows"], [])
+
+    def test_halts_when_finalized_order_has_underfilled_volume(self):
+        finalized = accepted()
+        finalized.update({
+            "event_id": "EV-3",
+            "event_type": "ORDER_FINALIZED",
+            "event_time_utc": "2026-12-28T10:00:05Z",
+        })
+        result = self.reconcile(
+            [prepared(), accepted(), finalized],
+            [order()],
+            [deal(ticket="DEAL-1", volume="0.004")],
+        )
+        self.assertEqual(result["status"], "halted")
+        self.assertIn("volume", result["halt_reason"].lower())
+        self.assertEqual(result["new_fill_rows"], [])
+
+    def test_keeps_nonfinalized_partial_order_recoverable(self):
+        result = self.reconcile(
+            [prepared(), accepted()],
+            [order()],
+            [deal(ticket="DEAL-1", volume="0.004")],
+        )
+        self.assertEqual(result["status"], "recovered")
+        self.assertEqual(len(result["new_fill_rows"]), 1)
+        self.assertAlmostEqual(
+            float(result["new_fill_rows"][0]["volume_lots"]), 0.004
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
