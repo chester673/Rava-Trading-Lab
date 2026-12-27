@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rava Trading Lab OHLCV Bar",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["symbol", "timeframe", "timestamp", "open", "high", "low", "close"],
+  "properties": {
+    "symbol": {"type": "string"},
+    "timeframe": {"type": "string", "pattern": "^[1-9][0-9]*(S|M|H|D|W)$"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "open": {"type": "number", "exclusiveMinimum": 0},
+    "high": {"type": "number", "exclusiveMinimum": 0},
+    "low": {"type": "number", "exclusiveMinimum": 0},
+    "close": {"type": "number", "exclusiveMinimum": 0},
+    "volume": {"type": "number", "minimum": 0},
+    "bid": {"type": "number", "exclusiveMinimum": 0},
+    "ask": {"type": "number", "exclusiveMinimum": 0},
+    "source": {"type": "string", "maxLength": 80}
+  }
+}
