@@ -268,7 +268,7 @@ def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None
         raise MT5JournalError("journal event is not valid JSON data") from exc
     digest = hashlib.sha256(payload).hexdigest().encode("ascii")
     header = f"{len(payload):08x}:".encode("ascii") + digest + b":"
-    record = header + payload + b"\\n"
+    record = header + payload + b"\n"
 
     journal_path = Path(path)
     try:
@@ -324,7 +324,7 @@ def replay_journal(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
             # Missing payload bytes or final newline means the last append was
             # interrupted. Do not forgive this condition for interior records.
             break
-        if raw[payload_end:payload_end + 1] != b"\\n":
+        if raw[payload_end:payload_end + 1] != b"\n":
             raise MT5JournalError("corrupt journal record terminator")
 
         payload = raw[payload_start:payload_end]
