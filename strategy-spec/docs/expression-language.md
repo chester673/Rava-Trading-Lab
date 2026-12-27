@@ -14,15 +14,42 @@ may implement separate trading semantics.
 - `comparison`: `gt`, `gte`, `lt`, `lte`, `eq` or `neq`.
 - `cross`: crossing `above` or `below`; evaluation requires current and previous completed values.
 
-## Evaluation contract
+## Runtime evaluator contract
 
-1. Expressions are evaluated against completed bars by default.
-2. A cross is true only when the relation changes between the previous and current completed bar.
-3. Missing indicator values produce an unavailable result, never an implicit zero.
-4. Logical operators use three-valued logic when an operand is unavailable; unavailable must not become an entry signal.
-5. The evaluator must not inspect future bars (no look-ahead).
-6. Indicator IDs are unique within one strategy document and every reference must resolve.
-7. All timestamps and session filters must use explicit time zones.
+The reference implementation is `strategy-spec/evaluator.py`. It is a pure,
+broker-independent module with no filesystem, network, clock, credential or
+order-submission capability.
+
+The public API is:
+
+- `EvaluationContext(current_bar, previous_bar, current_indicators, previous_indicators)`
+- `evaluate_expression(node, context) -> EvalResult`
+- `EvalResult.status` is `EvalStatus.AVAILABLE` or `EvalStatus.UNAVAILABLE`.
+- When available, `EvalResult.value` contains the scalar result. An unavailable
+  result has no value and must never be interpreted as zero or as a signal.
+
+Indicator snapshots are maps of stable indicator IDs to output maps, for example
+`{"ema_20": {"value": 2345.6}}`. Price nodes read from the matching bar snapshot.
+The caller is responsible for supplying completed-bar snapshots and indicator
+values calculated from those snapshots.
+
+## Evaluation semantics
+
+1. Expressions are evaluated against the supplied current completed bar.
+2. A cross compares the expression operands at both supplied snapshots. `above`
+   is true only when previous-left is less than or equal to previous-right and
+   current-left is strictly greater than current-right. `below` is the inverse.
+3. Missing price or indicator values produce `UNAVAILABLE`, never an implicit zero.
+4. Logical operators use three-valued logic: false AND unavailable is false;
+   true OR unavailable is true; otherwise an unresolved operand propagates
+   `UNAVAILABLE`.
+5. Logical operands must be booleans. Arithmetic unary operators and ordered
+   comparisons require numeric values; booleans are not numeric operands.
+6. Equality comparisons require compatible scalar types.
+7. The evaluator reads no bars beyond the two snapshots explicitly supplied by
+   its caller. It cannot independently fetch or inspect future bars.
+8. Indicator IDs are unique within one strategy document and every reference must resolve.
+9. All timestamps and session filters must use explicit time zones.
 
 ## Safety boundary
 
