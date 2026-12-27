@@ -3,18 +3,63 @@
   "title": "Rava Trading Lab OHLCV Bar",
   "type": "object",
   "additionalProperties": false,
-  "required": ["symbol", "timeframe", "timestamp", "open", "high", "low", "close"],
+  "required": [
+    "symbol",
+    "timeframe",
+    "timestamp",
+    "open",
+    "high",
+    "low",
+    "close",
+    "is_closed"
+  ],
   "properties": {
-    "symbol": {"type": "string"},
-    "timeframe": {"type": "string", "pattern": "^[1-9][0-9]*(S|M|H|D|W)$"},
-    "timestamp": {"type": "string", "format": "date-time"},
-    "open": {"type": "number", "exclusiveMinimum": 0},
-    "high": {"type": "number", "exclusiveMinimum": 0},
-    "low": {"type": "number", "exclusiveMinimum": 0},
-    "close": {"type": "number", "exclusiveMinimum": 0},
-    "volume": {"type": "number", "minimum": 0},
-    "bid": {"type": "number", "exclusiveMinimum": 0},
-    "ask": {"type": "number", "exclusiveMinimum": 0},
-    "source": {"type": "string", "maxLength": 80}
+    "symbol": {
+      "type": "string"
+    },
+    "timeframe": {
+      "type": "string",
+      "pattern": "^([1-9][0-9]*(S|M|H|D|W)|MN[1-9][0-9]*|[SMHDW][1-9][0-9]*)$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "open": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "high": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "low": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "close": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "volume": {
+      "type": "number",
+      "minimum": 0
+    },
+    "bid": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "ask": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "source": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "is_closed": {
+      "const": true,
+      "description": "Only completed bars may enter the strategy evaluation pipeline."
+    }
   }
 }
