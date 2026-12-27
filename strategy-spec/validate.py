@@ -26,6 +26,7 @@ def validate_strategy(strategy: dict[str, Any]) -> list[str]:
     with SCHEMA_PATH.open(encoding="utf-8") as schema_file:
         schema = json.load(schema_file)
 
+    Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
     errors = [
         f"{'/'.join(map(str, error.absolute_path)) or '$'}: {error.message}"
