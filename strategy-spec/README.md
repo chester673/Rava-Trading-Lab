@@ -11,11 +11,13 @@ The canonical, broker-independent contract shared by the Visual Builder, Code Ed
 - `indicator_engine.py`: deterministic SMA, EMA, RSI, ATR, volume-SMA, MACD and Bollinger Bands calculations.
 - `market_data.py`: completed-bar, market identity, timestamp, OHLC and quote validation.
 - `signal_engine.py`: pure integration pipeline that emits deterministic signals from completed bars and AST rules.
+- `backtest_costs.py`: explicit broker cost assumptions and conservative risk-based/fixed-lot sizing primitives; not a fill simulator.
 - `docs/expression-language.md`: AST node and runtime evaluation semantics.
 - `docs/indicator-engine.md`: indicator algorithms, named outputs, warm-up rules and supported scope.
 - `docs/multi-output-indicators.md`: approved MACD and Bollinger Bands output contract.
 - `docs/versioning.md`: compatibility and migration policy.
 - `docs/signal-pipeline.md`: completed-bar data flow, signal semantics and safety boundary.
+- `docs/backtest-cost-model.md`: required broker cost inputs, round-trip estimate and lot-sizing rules.
 
 ## Architecture: JSON + AST
 
@@ -54,6 +56,6 @@ python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
 
 The v1 contract validator, reference expression evaluator, indicator engine,
 completed market-data validator and deterministic signal pipeline are implemented. The indicator engine supports SMA, EMA, RSI, ATR, volume SMA, MACD and Bollinger
-Bands. Backtesting, risk calculations, session-filter evaluation and broker execution remain separate work. The evaluator consumes indicator snapshots and does
+Bands. The first backtesting cost-model primitive is under development. Full trade simulation, intrabar fill ordering, partial-exit accounting, performance metrics, out-of-sample validation, session-filter evaluation and broker execution remain separate work. The evaluator consumes indicator snapshots and does
 not calculate indicators itself. The signal pipeline connects the three engines
 without introducing order execution or broker access.
