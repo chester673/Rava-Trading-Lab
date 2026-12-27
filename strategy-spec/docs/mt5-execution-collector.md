@@ -32,6 +32,7 @@ connector and contains no live-account order path.
   explicitly configured above zero. The EA never infers pip size from digits.
   The spread cap gates new entries; timed exits prioritize reducing exposure.
 - Volume must fit broker min/max/step and the configured maximum lot cap.
+- `AccountTypeLabel` must be explicitly identified (for example, the broker's actual account type); the default `unspecified` value is rejected so unrelated account cohorts cannot be silently mixed.
 - Maximum experiment count is capped in code at 20; default is 5.
 - Only one position on XAUUSD is permitted at a time. Any existing position
   on the symbol blocks a new experiment.
