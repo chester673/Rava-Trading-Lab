@@ -5,7 +5,11 @@ that can be regenerated from this replay result after an interrupted process.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import os
+from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 
@@ -226,3 +230,130 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
         "completed_order_ids": finalized,
         "unresolved_local_request_ids": unresolved,
     }
+
+
+# Binary JSONL framing: 8 hex payload-length bytes, ':', SHA-256 hex,
+# ':', UTF-8 JSON envelope, '\\n'. The envelope carries an explicit version.
+_JOURNAL_SCHEMA_VERSION = 1
+_JOURNAL_HEADER_SIZE = 8 + 1 + 64 + 1
+
+
+def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None:
+    """Durably append one versioned event; exact event-ID retries are no-ops.
+
+    A conflicting reuse of event_id is rejected. The file is flushed and
+    fsync'd before this function returns, so callers may submit an MT5 order
+    only after REQUEST_PREPARED has been persisted successfully.
+    """
+    if not isinstance(event, Mapping):
+        raise MT5JournalError("journal event must be an object")
+    event_id = _text(event, "event_id")
+    existing = replay_journal(path)
+    for record in existing:
+        if _text(record, "event_id") == event_id:
+            if dict(record) == dict(event):
+                return
+            raise MT5JournalError(f"conflicting duplicate event_id: {event_id}")
+
+    envelope = {
+        "schema_version": _JOURNAL_SCHEMA_VERSION,
+        "event": dict(event),
+    }
+    try:
+        payload = json.dumps(
+            envelope, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise MT5JournalError("journal event is not valid JSON data") from exc
+    digest = hashlib.sha256(payload).hexdigest().encode("ascii")
+    header = f"{len(payload):08x}:".encode("ascii") + digest + b":"
+    record = header + payload + b"\\n"
+
+    journal_path = Path(path)
+    try:
+        with journal_path.open("ab") as handle:
+            handle.write(record)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError as exc:
+        raise MT5JournalError(f"could not durably append journal event: {exc}") from exc
+
+
+def replay_journal(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
+    """Read versioned journal records, ignoring only an incomplete final append.
+
+    Complete malformed records, checksum failures, unsupported schema versions,
+    and non-object events fail closed. An absent journal is an empty journal.
+    """
+    journal_path = Path(path)
+    try:
+        raw = journal_path.read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise MT5JournalError(f"could not read journal: {exc}") from exc
+
+    records: list[dict[str, Any]] = []
+    offset = 0
+    while offset < len(raw):
+        remaining = len(raw) - offset
+        if remaining < _JOURNAL_HEADER_SIZE:
+            # A short header at EOF is the only safe interpretation here:
+            # no complete record boundary exists after the last good record.
+            break
+
+        header = raw[offset:offset + _JOURNAL_HEADER_SIZE]
+        if header[8:9] != b":" or header[73:74] != b":":
+            raise MT5JournalError("corrupt journal record header")
+        length_bytes = header[:8]
+        digest_bytes = header[9:73]
+        try:
+            payload_length = int(length_bytes, 16)
+            expected_digest = digest_bytes.decode("ascii")
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise MT5JournalError("corrupt journal record header") from exc
+        if len(expected_digest) != 64 or any(
+            character not in "0123456789abcdef" for character in expected_digest
+        ):
+            raise MT5JournalError("corrupt journal checksum header")
+
+        payload_start = offset + _JOURNAL_HEADER_SIZE
+        payload_end = payload_start + payload_length
+        if payload_end >= len(raw):
+            # Missing payload bytes or final newline means the last append was
+            # interrupted. Do not forgive this condition for interior records.
+            break
+        if raw[payload_end:payload_end + 1] != b"\\n":
+            raise MT5JournalError("corrupt journal record terminator")
+
+        payload = raw[payload_start:payload_end]
+        actual_digest = hashlib.sha256(payload).hexdigest()
+        if actual_digest != expected_digest:
+            raise MT5JournalError("journal checksum mismatch; corrupt record")
+
+        try:
+            envelope = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise MT5JournalError("corrupt journal JSON payload") from exc
+        if not isinstance(envelope, dict):
+            raise MT5JournalError("journal envelope must be an object")
+        if envelope.get("schema_version") != _JOURNAL_SCHEMA_VERSION:
+            raise MT5JournalError("unsupported journal schema_version")
+        event = envelope.get("event")
+        if not isinstance(event, dict):
+            raise MT5JournalError("journal event payload must be an object")
+        _text(event, "event_id")
+        records.append(event)
+        offset = payload_end + 1
+
+    # Check event-ID consistency during physical replay as well as semantic
+    # replay; this prevents an append retry from hiding a conflicting record.
+    by_id: dict[str, dict[str, Any]] = {}
+    for event in records:
+        event_id = _text(event, "event_id")
+        previous = by_id.get(event_id)
+        if previous is not None and previous != event:
+            raise MT5JournalError(f"conflicting duplicate event_id: {event_id}")
+        by_id[event_id] = event
+    return records
