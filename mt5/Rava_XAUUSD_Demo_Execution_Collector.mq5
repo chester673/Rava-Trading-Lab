@@ -1,0 +1,511 @@
+//+------------------------------------------------------------------+
+//| Rava MT5 XAUUSD Demo Execution Collector                         |
+//| Disabled by default. Demo-only. No network or credential access. |
+//+------------------------------------------------------------------+
+#property strict
+#property version   "0.1.0"
+#property description "Bounded demo-only XAUUSD execution research collector."
+
+#include <Trade/Trade.mqh>
+
+input bool   EnableDemoExperiments       = false;
+input double LotsPerExperiment           = 0.01;
+input double MaxLotsPerExperiment        = 0.01;
+input int    MaxExperiments              = 5;
+input int    HoldSeconds                 = 60;
+input int    MinSecondsBetweenExperiments= 300;
+input double MaxSpreadPrice              = 0.0;   // Must be configured explicitly.
+input double StopLossDistancePrice       = 0.0;   // Server-side emergency stop; must be configured.
+input double PipSize                     = 0.0;   // Explicit XAUUSD pip definition; never inferred.
+input int    MaxDeviationPoints          = 20;
+input ulong  MagicNumber                 = 27122701;
+input string AccountTypeLabel            = "unspecified";
+input string SessionLabel                = "unspecified";
+input string VolatilityRegimeLabel       = "unspecified";
+
+#define RAVA_SYMBOL "XAUUSD"
+#define RAVA_COMMENT "RavaExecDemo"
+#define RAVA_MAX_EXPERIMENTS_HARD_LIMIT 20
+
+CTrade g_trade;
+bool   g_halted = false;
+int    g_experiments_sent = 0;
+datetime g_last_entry_time = 0;
+int    g_next_side = 0; // 0=buy, 1=sell; alternates after each accepted entry.
+
+struct QuoteSnapshot
+{
+   ulong order_id;
+   double bid;
+   double ask;
+   string side;
+   string role;
+   string request_time;
+};
+
+QuoteSnapshot g_snapshots[];
+
+string CountKey()
+{
+   return "RavaExecCount_" + RAVA_SYMBOL + "_" + (string)MagicNumber;
+}
+
+string IsoUtc(datetime server_time)
+{
+   long offset_seconds = (long)(TimeTradeServer() - TimeGMT());
+   datetime utc_time = (datetime)((long)server_time - offset_seconds);
+   string value = TimeToString(utc_time, TIME_DATE | TIME_SECONDS);
+   StringReplace(value, ".", "-");
+   StringReplace(value, " ", "T");
+   return value + "Z";
+}
+
+bool IsDemoAccount()
+{
+   return ((ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE)
+           == ACCOUNT_TRADE_MODE_DEMO);
+}
+
+bool IsAcceptedRetcode(const uint code)
+{
+   return (code == TRADE_RETCODE_DONE ||
+           code == TRADE_RETCODE_DONE_PARTIAL ||
+           code == TRADE_RETCODE_PLACED);
+}
+
+bool ValidateConfiguration()
+{
+   if(!IsDemoAccount())
+   {
+      Print("Rava collector halted: account is not DEMO.");
+      return false;
+   }
+   if(_Symbol != RAVA_SYMBOL)
+   {
+      Print("Rava collector halted: attach only to exact symbol XAUUSD.");
+      return false;
+   }
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
+      !MQLInfoInteger(MQL_TRADE_ALLOWED))
+   {
+      Print("Rava collector halted: terminal or EA trading permission is off.");
+      return false;
+   }
+   if(MagicNumber == 0 || MaxExperiments < 1 ||
+      MaxExperiments > RAVA_MAX_EXPERIMENTS_HARD_LIMIT)
+   {
+      Print("Rava collector halted: invalid magic number or experiment cap.");
+      return false;
+   }
+   if(HoldSeconds < 1 || HoldSeconds > 3600 ||
+      MinSecondsBetweenExperiments < HoldSeconds)
+   {
+      Print("Rava collector halted: invalid hold/cooldown configuration.");
+      return false;
+   }
+   if(LotsPerExperiment <= 0.0 || MaxLotsPerExperiment <= 0.0 ||
+      LotsPerExperiment > MaxLotsPerExperiment)
+   {
+      Print("Rava collector halted: invalid lot size or lot cap.");
+      return false;
+   }
+   if(MaxSpreadPrice <= 0.0 || StopLossDistancePrice <= 0.0 || PipSize <= 0.0)
+   {
+      Print("Rava collector halted: MaxSpreadPrice, StopLossDistancePrice and PipSize must be explicitly configured above zero.");
+      return false;
+   }
+   if(MaxDeviationPoints < 0 || MaxDeviationPoints > 100)
+   {
+      Print("Rava collector halted: deviation must be between 0 and 100 points.");
+      return false;
+   }
+
+   double volume_min = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   double volume_max = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+   double volume_step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   if(volume_step <= 0.0 || LotsPerExperiment < volume_min ||
+      LotsPerExperiment > volume_max || LotsPerExperiment > MaxLotsPerExperiment)
+   {
+      Print("Rava collector halted: configured volume is outside broker limits.");
+      return false;
+   }
+   double step_units = LotsPerExperiment / volume_step;
+   if(MathAbs(step_units - MathRound(step_units)) > 0.0000001)
+   {
+      Print("Rava collector halted: lot size is not aligned to broker volume step.");
+      return false;
+   }
+
+   long stops_level = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+   if(point <= 0.0 || StopLossDistancePrice < (double)stops_level * point)
+   {
+      Print("Rava collector halted: emergency stop distance violates broker stop level.");
+      return false;
+   }
+
+   if(AccountTypeLabel == "" || SessionLabel == "" || VolatilityRegimeLabel == "")
+   {
+      Print("Rava collector halted: metadata labels must be non-empty.");
+      return false;
+   }
+   return true;
+}
+
+bool LoadPersistentCount()
+{
+   string key = CountKey();
+   if(!GlobalVariableCheck(key))
+   {
+      if(GlobalVariableSet(key, 0.0) == 0)
+         return false;
+   }
+   double stored = GlobalVariableGet(key);
+   if(stored < 0.0 || stored > (double)RAVA_MAX_EXPERIMENTS_HARD_LIMIT ||
+      MathFloor(stored) != stored)
+      return false;
+   g_experiments_sent = (int)stored;
+   return true;
+}
+
+bool PersistCount()
+{
+   if(GlobalVariableSet(CountKey(), (double)g_experiments_sent) == 0)
+      return false;
+   GlobalVariablesFlush();
+   return true;
+}
+
+int FindSnapshot(const ulong order_id)
+{
+   for(int i = 0; i < ArraySize(g_snapshots); i++)
+      if(g_snapshots[i].order_id == order_id)
+         return i;
+   return -1;
+}
+
+bool AddSnapshot(const ulong order_id, const double bid, const double ask,
+                 const string side, const string role, const string request_time)
+{
+   if(order_id == 0 || ask < bid || bid <= 0.0 || ask <= 0.0)
+      return false;
+   int index = FindSnapshot(order_id);
+   if(index >= 0)
+      return false;
+
+   int size = ArraySize(g_snapshots);
+   if(ArrayResize(g_snapshots, size + 1) != size + 1)
+      return false;
+   g_snapshots[size].order_id = order_id;
+   g_snapshots[size].bid = bid;
+   g_snapshots[size].ask = ask;
+   g_snapshots[size].side = side;
+   g_snapshots[size].role = role;
+   g_snapshots[size].request_time = request_time;
+   return true;
+}
+
+int OpenCsv(const string filename)
+{
+   int handle = FileOpen(filename,
+                         FILE_READ | FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_SHARE_READ,
+                         ',');
+   if(handle == INVALID_HANDLE)
+   {
+      Print("Rava collector could not open ", filename, "; error=", GetLastError());
+      return INVALID_HANDLE;
+   }
+   FileSeek(handle, 0, SEEK_END);
+   return handle;
+}
+
+bool AppendRequest(const ulong order_id, const string side, const string role,
+                   const double bid, const double ask, const double volume,
+                   const string request_time)
+{
+   int handle = OpenCsv("Rava_XAUUSD_requests.csv");
+   if(handle == INVALID_HANDLE)
+      return false;
+   if(FileSize(handle) == 0)
+      FileWrite(handle, "request_time_utc", "broker", "account_type", "account_mode",
+                "symbol", "side", "role", "bid", "ask", "volume_lots",
+                "pip_size", "order_id", "session", "volatility_regime");
+   FileWrite(handle, request_time, AccountInfoString(ACCOUNT_COMPANY),
+             AccountTypeLabel, "demo", RAVA_SYMBOL, side, role, bid, ask,
+             volume, PipSize, order_id, SessionLabel, VolatilityRegimeLabel);
+   FileFlush(handle);
+   FileClose(handle);
+   return true;
+}
+
+bool AppendFill(const ulong deal_id, const ulong order_id, const string side,
+                const double bid, const double ask, const double fill_price,
+                const double volume, const long deal_time_msc,
+                const string role, const string request_time)
+{
+   int handle = OpenCsv("Rava_XAUUSD_fills.csv");
+   if(handle == INVALID_HANDLE)
+      return false;
+   if(FileSize(handle) == 0)
+      FileWrite(handle, "timestamp", "broker", "account_type", "account_mode",
+                "symbol", "session", "side", "execution_type", "bid", "ask",
+                "reference_price", "fill_price", "spread_price", "volume_lots",
+                "pip_size", "volatility_regime", "deal_id", "order_id",
+                "order_role", "request_time_utc", "deal_time_msc");
+   double reference_price = (side == "buy" ? ask : bid);
+   datetime deal_server_time = (datetime)(deal_time_msc / 1000);
+   FileWrite(handle, IsoUtc(deal_server_time), AccountInfoString(ACCOUNT_COMPANY),
+             AccountTypeLabel, "demo", RAVA_SYMBOL, SessionLabel, side, "market",
+             bid, ask, reference_price, fill_price, ask - bid, volume, PipSize,
+             VolatilityRegimeLabel, deal_id, order_id, role, request_time,
+             deal_time_msc);
+   FileFlush(handle);
+   FileClose(handle);
+   return true;
+}
+
+bool HasAnyPositionOnSymbol()
+{
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == RAVA_SYMBOL)
+         return true;
+   }
+   return false;
+}
+
+int CountOurPositions()
+{
+   int count = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket > 0 &&
+         PositionGetString(POSITION_SYMBOL) == RAVA_SYMBOL &&
+         (ulong)PositionGetInteger(POSITION_MAGIC) == MagicNumber)
+         count++;
+   }
+   return count;
+}
+
+bool SubmitTimedClose(const ulong ticket)
+{
+   if(!PositionSelectByTicket(ticket))
+      return false;
+
+   ENUM_POSITION_TYPE position_type =
+      (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+   string side = (position_type == POSITION_TYPE_BUY ? "sell" : "buy");
+
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol, tick) || tick.ask < tick.bid)
+      return false;
+   if((tick.ask - tick.bid) > MaxSpreadPrice)
+   {
+      Print("Rava timed exit delayed: current spread exceeds configured cap.");
+      return false;
+   }
+
+   string request_time = IsoUtc(TimeTradeServer());
+   bool sent = g_trade.PositionClose(ticket, (ulong)MaxDeviationPoints);
+   uint retcode = g_trade.ResultRetcode();
+   ulong order_id = g_trade.ResultOrder();
+
+   if(!sent || !IsAcceptedRetcode(retcode))
+   {
+      Print("Rava timed exit failed; retcode=", retcode,
+            " ", g_trade.ResultRetcodeDescription());
+      return false;
+   }
+   if(order_id == 0 ||
+      !AddSnapshot(order_id, tick.bid, tick.ask, side, "timed_exit", request_time) ||
+      !AppendRequest(order_id, side, "timed_exit", tick.bid, tick.ask,
+                     PositionGetDouble(POSITION_VOLUME), request_time))
+   {
+      g_halted = true;
+      Print("Rava collector halted: timed-exit request could not be correlated safely.");
+      return false;
+   }
+   return true;
+}
+
+void ManageOurPosition()
+{
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 ||
+         PositionGetString(POSITION_SYMBOL) != RAVA_SYMBOL ||
+         (ulong)PositionGetInteger(POSITION_MAGIC) != MagicNumber)
+         continue;
+
+      datetime opened = (datetime)PositionGetInteger(POSITION_TIME);
+      if((TimeCurrent() - opened) >= HoldSeconds)
+         SubmitTimedClose(ticket);
+      return;
+   }
+}
+
+void TrySubmitExperiment()
+{
+   if(g_halted || !EnableDemoExperiments)
+      return;
+   if(!IsDemoAccount() || _Symbol != RAVA_SYMBOL)
+   {
+      g_halted = true;
+      Print("Rava collector halted: demo-account or exact-symbol guard failed.");
+      return;
+   }
+   if(g_experiments_sent >= MaxExperiments)
+      return;
+   if(HasAnyPositionOnSymbol())
+      return;
+   if(g_last_entry_time > 0 &&
+      (TimeCurrent() - g_last_entry_time) < MinSecondsBetweenExperiments)
+      return;
+
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol, tick) || tick.bid <= 0.0 ||
+      tick.ask < tick.bid || (tick.ask - tick.bid) > MaxSpreadPrice)
+      return;
+
+   string side = (g_next_side == 0 ? "buy" : "sell");
+   double entry_price = (side == "buy" ? tick.ask : tick.bid);
+   double stop_loss = (side == "buy"
+                       ? entry_price - StopLossDistancePrice
+                       : entry_price + StopLossDistancePrice);
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   stop_loss = NormalizeDouble(stop_loss, digits);
+   string request_time = IsoUtc(TimeTradeServer());
+
+   g_trade.SetExpertMagicNumber(MagicNumber);
+   g_trade.SetDeviationInPoints((ulong)MaxDeviationPoints);
+   g_trade.SetTypeFillingBySymbol(_Symbol);
+
+   bool sent = false;
+   if(side == "buy")
+      sent = g_trade.Buy(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, RAVA_COMMENT);
+   else
+      sent = g_trade.Sell(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, RAVA_COMMENT);
+
+   uint retcode = g_trade.ResultRetcode();
+   if(!sent || !IsAcceptedRetcode(retcode))
+   {
+      Print("Rava demo experiment request rejected; retcode=", retcode,
+            " ", g_trade.ResultRetcodeDescription());
+      return;
+   }
+
+   g_experiments_sent++;
+   if(!PersistCount())
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not persist experiment count.");
+      return;
+   }
+   g_last_entry_time = TimeCurrent();
+   g_next_side = 1 - g_next_side;
+
+   ulong order_id = g_trade.ResultOrder();
+   if(order_id == 0 ||
+      !AddSnapshot(order_id, tick.bid, tick.ask, side, "entry", request_time) ||
+      !AppendRequest(order_id, side, "entry", tick.bid, tick.ask,
+                     LotsPerExperiment, request_time))
+   {
+      g_halted = true;
+      Print("Rava collector halted: accepted order cannot be safely correlated.");
+   }
+}
+
+int OnInit()
+{
+   if(!EnableDemoExperiments)
+   {
+      Print("Rava collector loaded safely: EnableDemoExperiments=false; no orders will be sent.");
+      return INIT_SUCCEEDED;
+   }
+   if(!ValidateConfiguration())
+      return INIT_FAILED;
+   if(!LoadPersistentCount())
+   {
+      Print("Rava collector halted: persistent experiment counter is invalid.");
+      return INIT_FAILED;
+   }
+
+   g_trade.SetExpertMagicNumber(MagicNumber);
+   g_trade.SetDeviationInPoints((ulong)MaxDeviationPoints);
+   g_trade.SetTypeFillingBySymbol(_Symbol);
+   g_trade.SetAsyncMode(false);
+   EventSetTimer(1);
+   Print("Rava collector armed on DEMO only. Existing symbol positions block new experiments. Count=",
+         g_experiments_sent, "/", MaxExperiments);
+   return INIT_SUCCEEDED;
+}
+
+void OnDeinit(const int reason)
+{
+   EventKillTimer();
+}
+
+void OnTimer()
+{
+   if(!EnableDemoExperiments || g_halted)
+      return;
+   if(!IsDemoAccount() || _Symbol != RAVA_SYMBOL)
+   {
+      g_halted = true;
+      Print("Rava collector halted: account mode or chart symbol changed.");
+      return;
+   }
+
+   ManageOurPosition();
+   if(CountOurPositions() > 0)
+      return;
+   TrySubmitExperiment();
+}
+
+void OnTradeTransaction(const MqlTradeTransaction &trans,
+                         const MqlTradeRequest &request,
+                         const MqlTradeResult &result)
+{
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0)
+      return;
+   if(!HistoryDealSelect(trans.deal))
+      return;
+
+   string symbol = HistoryDealGetString(trans.deal, DEAL_SYMBOL);
+   ulong magic = (ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
+   if(symbol != RAVA_SYMBOL || magic != MagicNumber)
+      return;
+
+   long deal_type = HistoryDealGetInteger(trans.deal, DEAL_TYPE);
+   if(deal_type != DEAL_TYPE_BUY && deal_type != DEAL_TYPE_SELL)
+      return;
+
+   ulong order_id = (ulong)HistoryDealGetInteger(trans.deal, DEAL_ORDER);
+   int snapshot_index = FindSnapshot(order_id);
+   if(snapshot_index < 0)
+   {
+      Print("Rava unmatched deal ignored for slippage analysis; deal=", trans.deal,
+            " order=", order_id,
+            ". No pre-submission quote snapshot is available.");
+      return;
+   }
+
+   string side = (deal_type == DEAL_TYPE_BUY ? "buy" : "sell");
+   double fill_price = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
+   double volume = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
+   long deal_time_msc = HistoryDealGetInteger(trans.deal, DEAL_TIME_MSC);
+
+   if(!AppendFill(trans.deal, order_id, side,
+                  g_snapshots[snapshot_index].bid,
+                  g_snapshots[snapshot_index].ask,
+                  fill_price, volume, deal_time_msc,
+                  g_snapshots[snapshot_index].role,
+                  g_snapshots[snapshot_index].request_time))
+   {
+      g_halted = true;
+      Print("Rava collector halted: fill could not be persisted.");
+   }
+}
