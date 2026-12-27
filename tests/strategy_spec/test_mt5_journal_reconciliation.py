@@ -1,0 +1,127 @@
+"""Exact MT5 history reconciliation tests; no heuristic identity matching."""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "strategy-spec"))
+
+import mt5_execution_journal as journal
+
+
+def prepared():
+    return {
+        "event_id": "EV-1", "event_type": "REQUEST_PREPARED",
+        "event_time_utc": "2026-12-28T10:00:00Z",
+        "local_request_id": "REQ-1", "client_tag": "RAVA-REQ-0001",
+        "order_id": "", "deal_id": "", "request_time_utc": "2026-12-28T10:00:00Z",
+        "broker": "Broker-A", "account_type": "ECN", "account_mode": "demo",
+        "symbol": "XAUUSD", "side": "buy", "role": "entry",
+        "bid": "2650.00", "ask": "2650.20",
+        "requested_volume_lots": "0.01", "pip_size": "0.01",
+        "session": "London", "volatility_regime": "normal",
+        "fill_price": "", "fill_volume_lots": "", "deal_time_msc": "",
+    }
+
+
+def accepted():
+    row = prepared()
+    row.update({
+        "event_id": "EV-2", "event_type": "ORDER_ACCEPTED",
+        "event_time_utc": "2026-12-28T10:00:01Z",
+        "order_id": "ORDER-1", "client_tag": "RAVA-REQ-0001",
+    })
+    for field in ("request_time_utc", "broker", "account_type", "account_mode",
+                  "symbol", "side", "role", "bid", "ask",
+                  "requested_volume_lots", "pip_size", "session",
+                  "volatility_regime", "fill_price", "fill_volume_lots",
+                  "deal_time_msc"):
+        if field not in ("client_tag", "order_id"):
+            row[field] = ""
+    return row
+
+
+def order(ticket="ORDER-1", comment="RAVA-REQ-0001", volume="0.01", state="active"):
+    return {
+        "ticket": ticket, "comment": comment, "symbol": "XAUUSD",
+        "side": "buy", "volume_lots": volume, "state": state,
+    }
+
+
+def deal(ticket="DEAL-1", order_ticket="ORDER-1", price="2650.25", volume="0.01"):
+    return {
+        "ticket": ticket, "order_ticket": order_ticket, "symbol": "XAUUSD",
+        "side": "buy", "price": price, "volume_lots": volume,
+        "time_msc": 1798452001000,
+    }
+
+
+class MT5JournalReconciliationTests(unittest.TestCase):
+    def reconcile(self, events, orders, deals):
+        function = getattr(journal, "reconcile_execution_history", None)
+        self.assertTrue(
+            callable(function),
+            "reconcile_execution_history must reconcile exact MT5 order/deal history",
+        )
+        return function(events, orders, deals)
+
+    def test_recovers_order_only_by_exact_unique_client_tag(self):
+        result = self.reconcile([prepared()], [order()], [])
+        self.assertEqual(result["status"], "recovered")
+        self.assertEqual(result["unresolved_local_request_ids"], [])
+        recovered = [event for event in result["new_events"]
+                     if event["event_type"] == "ORDER_RECOVERED"]
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(recovered[0]["order_id"], "ORDER-1")
+        self.assertEqual(recovered[0]["client_tag"], "RAVA-REQ-0001")
+
+    def test_leaves_request_unresolved_when_exact_tag_has_no_match(self):
+        result = self.reconcile([prepared()], [], [])
+        self.assertEqual(result["status"], "unresolved")
+        self.assertEqual(result["unresolved_local_request_ids"], ["REQ-1"])
+        self.assertEqual(result["new_events"], [])
+        self.assertEqual(result["new_fill_rows"], [])
+
+    def test_halts_when_exact_tag_matches_multiple_orders(self):
+        result = self.reconcile(
+            [prepared()],
+            [order(ticket="ORDER-1"), order(ticket="ORDER-2")],
+            [],
+        )
+        self.assertEqual(result["status"], "halted")
+        self.assertIn("ambiguous", result["halt_reason"].lower())
+        self.assertEqual(result["new_events"], [])
+
+    def test_does_not_emit_a_deal_already_present_in_journal(self):
+        result = self.reconcile(
+            [prepared(), accepted()],
+            [order()],
+            [deal()],
+        )
+        self.assertEqual(result["status"], "recovered")
+        self.assertEqual(result["new_fill_rows"], [])
+        self.assertFalse(any(
+            event["event_type"] == "FILL_CAPTURED"
+            for event in result["new_events"]
+        ))
+
+    def test_halts_when_existing_deal_ticket_has_conflicting_fill_data(self):
+        result = self.reconcile(
+            [prepared(), accepted(), {
+                **prepared(),
+                "event_id": "EV-3", "event_type": "FILL_CAPTURED",
+                "event_time_utc": "2026-12-28T10:00:02Z",
+                "order_id": "ORDER-1", "deal_id": "DEAL-1",
+                "fill_price": "2650.25", "fill_volume_lots": "0.01",
+                "deal_time_msc": "1798452001000",
+            }],
+            [order()],
+            [deal(price="2651.00")],
+        )
+        self.assertEqual(result["status"], "halted")
+        self.assertIn("deal", result["halt_reason"].lower())
+        self.assertEqual(result["new_fill_rows"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
