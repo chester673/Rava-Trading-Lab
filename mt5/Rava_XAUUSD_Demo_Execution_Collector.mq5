@@ -108,6 +108,15 @@ bool ValidateConfiguration()
       Print("Rava collector halted: invalid hold/cooldown configuration.");
       return false;
    }
+   if(!MathIsValidNumber(LotsPerExperiment) ||
+      !MathIsValidNumber(MaxLotsPerExperiment) ||
+      !MathIsValidNumber(MaxSpreadPrice) ||
+      !MathIsValidNumber(StopLossDistancePrice) ||
+      !MathIsValidNumber(PipSize))
+   {
+      Print("Rava collector halted: non-finite numeric input.");
+      return false;
+   }
    if(LotsPerExperiment <= 0.0 || MaxLotsPerExperiment <= 0.0 ||
       LotsPerExperiment > MaxLotsPerExperiment)
    {
@@ -315,7 +324,8 @@ bool SubmitTimedClose(const ulong ticket)
    string side = (position_type == POSITION_TYPE_BUY ? "sell" : "buy");
 
    MqlTick tick;
-   if(!SymbolInfoTick(_Symbol, tick) || tick.ask < tick.bid)
+   if(!SymbolInfoTick(_Symbol, tick) || tick.bid <= 0.0 ||
+      tick.ask <= 0.0 || tick.ask < tick.bid)
       return false;
    // The spread cap gates new entries only. Timed exits prioritize reducing exposure.
 
@@ -463,7 +473,7 @@ void OnDeinit(const int reason)
 
 void OnTimer()
 {
-   if(!EnableDemoExperiments || g_halted)
+   if(!EnableDemoExperiments)
       return;
    if(!IsDemoAccount() || _Symbol != RAVA_SYMBOL)
    {
@@ -472,8 +482,9 @@ void OnTimer()
       return;
    }
 
+   // A halted collector must still manage an already-open experiment position.
    ManageOurPosition();
-   if(CountOurPositions() > 0)
+   if(g_halted || CountOurPositions() > 0)
       return;
    TrySubmitExperiment();
 }
