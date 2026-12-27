@@ -50,12 +50,14 @@ class _Position:
     initial_lots: float
     remaining_lots: float
     stop_price: float
+    stop_price_initial: float
     initial_risk_distance: float
     entry_commission: float
     gross_profit: float
     exit_commission: float
     partial_exits: list[dict[str, Any]]
     completed_stages: set[int]
+    targets: list[tuple[int, float, float, str | None]]
     last_target_price: float | None = None
 
 
@@ -194,7 +196,7 @@ def _metrics(initial: float, final: float, trades: list[dict[str, Any]], equity:
         "net_profit": final - initial,
         "return_percent": (final - initial) / initial * 100.0,
         "maximum_drawdown_percent": max_drawdown,
-        "profit_factor": gross_win / gross_loss if gross_loss else (None if not gross_win else math.inf),
+        "profit_factor": gross_win / gross_loss if gross_loss else None,
         "win_rate_percent": len(winners) / len(profits) * 100.0 if profits else 0.0,
         "expectancy_per_trade": sum(profits) / len(profits) if profits else 0.0,
         "average_r": (
@@ -304,7 +306,7 @@ def run_backtest(
                 "entry_price": position.entry_price,
                 "initial_lots": position.initial_lots,
                 "remaining_lots": 0.0,
-                "stop_price_initial": position.stop_price_initial if hasattr(position, "stop_price_initial") else None,
+                "stop_price_initial": position.stop_price_initial,
                 "partial_exits": list(position.partial_exits),
                 "partial_exit_count": len(position.partial_exits),
                 "exit_time": timestamp,
@@ -343,16 +345,16 @@ def run_backtest(
                     cost_model.maximum_lot,
                     float(risk.get("max_lot", cost_model.maximum_lot)),
                 )
-                sizing_model = BacktestCostModel(
-                    spread_price=cost_model.spread_price,
-                    slippage_price_per_side=cost_model.slippage_price_per_side,
-                    commission_per_lot_per_side=cost_model.commission_per_lot_per_side,
-                    price_value_per_unit_per_lot=cost_model.price_value_per_unit_per_lot,
-                    minimum_lot=cost_model.minimum_lot,
-                    lot_step=cost_model.lot_step,
-                    maximum_lot=effective_max_lot,
-                )
                 try:
+                    sizing_model = BacktestCostModel(
+                        spread_price=cost_model.spread_price,
+                        slippage_price_per_side=cost_model.slippage_price_per_side,
+                        commission_per_lot_per_side=cost_model.commission_per_lot_per_side,
+                        price_value_per_unit_per_lot=cost_model.price_value_per_unit_per_lot,
+                        minimum_lot=cost_model.minimum_lot,
+                        lot_step=cost_model.lot_step,
+                        maximum_lot=effective_max_lot,
+                    )
                     lots = calculate_position_size(
                         balance=balance,
                         risk_percent=float(risk["risk_percent"]) if sizing == "risk_percent" else None,
@@ -373,15 +375,15 @@ def run_backtest(
                     initial_lots=lots,
                     remaining_lots=lots,
                     stop_price=stop_level,
+                    stop_price_initial=stop_level,
                     initial_risk_distance=risk_distance,
                     entry_commission=entry_fee,
                     gross_profit=0.0,
                     exit_commission=0.0,
                     partial_exits=[],
                     completed_stages=set(),
+                    targets=_target_levels(strategy, direction, entry_fill, risk_distance, atr_value),
                 )
-                position.stop_price_initial = stop_level
-                position.targets = _target_levels(strategy, direction, entry_fill, risk_distance, atr_value)
 
         # Conservative OHLC ambiguity: if stop and any target are both touched,
         # close the entire remainder at stop before considering partial fills.
@@ -416,12 +418,13 @@ def run_backtest(
                     if quantity > 0:
                         close_part(quantity, target_price, timestamp, "partial_take_profit", stage)
                     if position is not None:
+                        previous_target = position.last_target_price
                         position.completed_stages.add(stage)
                         position.last_target_price = target_price
-                    if position is not None and move_stop == "break_even":
-                        position.stop_price = position.entry_price
-                    elif position is not None and move_stop == "previous_target":
-                        position.stop_price = position.last_target_price if len(position.completed_stages) > 1 else position.entry_price
+                        if move_stop == "break_even":
+                            position.stop_price = position.entry_price
+                        elif move_stop == "previous_target":
+                            position.stop_price = previous_target if previous_target is not None else position.entry_price
 
         # Mark-to-market equity uses the executable liquidation side and
         # estimates the closing commission; it does not alter realized balance.
