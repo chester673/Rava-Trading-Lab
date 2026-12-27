@@ -1,6 +1,8 @@
 import json
 import sys
 import unittest
+import json
+from jsonschema import Draft202012Validator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +54,13 @@ class SignalEngineTests(unittest.TestCase):
             bar("2026-12-27T10:00:00Z", 100),
             bar("2026-12-27T10:05:00Z", 102),
         ]
+
+    def test_emitted_signal_matches_shared_signal_schema(self):
+        strategy = strategy_with_rules({"type": "literal", "value": True})
+        signal = generate_signal(strategy, self.bars, generated_at=GENERATED_AT)
+        schema = json.loads((ROOT / "contracts" / "signal.schema.json").read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        self.assertEqual(list(Draft202012Validator(schema).iter_errors(signal)), [])
 
     def test_generates_long_signal_from_completed_bar_pipeline(self):
         strategy = strategy_with_rules({"type": "comparison", "operator": "gt",
