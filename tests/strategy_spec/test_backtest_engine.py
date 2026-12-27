@@ -61,14 +61,15 @@ class BacktestEngineTests(unittest.TestCase):
     def test_entry_executes_at_next_bar_open_not_signal_bar_close(self):
         bars = [
             bar(0, 100, 100.2, 99.8, 100),
-            bar(5, 101, 101.2, 100.8, 101),
+            bar(5, 100, 100.2, 99.8, 100),
             bar(10, 101.5, 101.7, 101.3, 101.6),
+            bar(15, 101.6, 101.8, 101.4, 101.7),
         ]
         result = run_backtest(strategy(), bars, initial_balance=10_000, cost_model=costs())
         self.assertEqual(len(result.trades), 1)
-        self.assertAlmostEqual(result.trades[0]["entry_mid_price"], 101.0)
-        self.assertAlmostEqual(result.trades[0]["entry_price"], 101.15)
-        self.assertEqual(result.trades[0]["entry_signal_time"], bars[0]["timestamp"])
+        self.assertAlmostEqual(result.trades[0]["entry_mid_price"], 101.5)
+        self.assertAlmostEqual(result.trades[0]["entry_price"], 101.65)
+        self.assertEqual(result.trades[0]["entry_signal_time"], bars[1]["timestamp"])
 
     def test_stop_first_closes_entire_position_when_stop_and_target_hit_same_bar(self):
         bars = [
