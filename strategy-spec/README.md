@@ -7,7 +7,8 @@ The canonical, broker-independent contract shared by the Visual Builder, Code Ed
 - `schema/strategy.schema.json`: JSON Schema Draft 2020-12 structural contract.
 - `examples/xauusd_m5_research.json`: illustrative XAUUSD M5 fixture; not a profitability claim.
 - `validate.py`: schema plus cross-field semantic validator.
-- `docs/expression-language.md`: AST node and evaluation semantics.
+- `evaluator.py`: pure AST expression evaluator with available/unavailable results.
+- `docs/expression-language.md`: AST node and runtime evaluation semantics.
 - `docs/versioning.md`: compatibility and migration policy.
 
 ## Architecture: JSON + AST
@@ -24,8 +25,8 @@ Supported AST nodes: literal, price, indicator, unary, logical, comparison and c
 4. Partial-exit percentages must total exactly 100%.
 5. Partial-exit target levels must be strictly increasing and use one common unit.
 6. Cross conditions use previous and current completed bars; no look-ahead.
-7. Unavailable indicator values never become zero or a trading signal.
-8. Strategy documents cannot submit orders or access credentials.
+7. Unavailable inputs never become zero or a trading signal.
+8. Strategy documents and the evaluator cannot submit orders or access credentials.
 9. Live execution remains behind the Trading Gateway and explicit user approval.
 
 ## Validate locally
@@ -45,4 +46,7 @@ python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
 
 ## Scope note
 
-This contract defines data shape and semantic invariants. It does not yet implement indicator calculations, a runtime expression evaluator, backtesting, or broker execution. Those are separate modules that must consume this contract.
+The v1 contract validator and reference expression evaluator are implemented.
+Indicator calculations, backtesting, risk calculations and broker execution remain
+separate modules and must consume this contract. The evaluator expects precomputed
+indicator snapshots; it does not calculate indicators itself.
