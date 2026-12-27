@@ -6,6 +6,15 @@
 deal/fill event into the broker execution research contract. It does not
 connect to MT5, send orders, or persist data.
 
+For the EA's local `Rava_XAUUSD_fills.csv`, use
+`normalize_mt5_demo_csv_row(row)` with each row produced by
+`csv.DictReader`. The adapter parses CSV numeric strings, requires the full
+fill-row schema, and verifies that the exported `reference_price` matches Ask
+for buys / Bid for sells and that `spread_price` equals Ask minus Bid. It then
+passes the normalized event through the same demo-only research adapter.
+`MT5_FILL_CSV_FIELDS` and `MT5_REQUEST_CSV_FIELDS` are the canonical ordered
+header contracts used by the offline compatibility tests.
+
 - Demo accounts only; real accounts fail closed.
 - Exact `XAUUSD` symbol only; broker suffixes and aliases are rejected.
 - Buy reference price is the submission Ask; sell reference price is the
@@ -14,6 +23,8 @@ connect to MT5, send orders, or persist data.
   volume.
 - Only allow-listed research fields are returned. Credentials and account
   identifiers are not copied.
+- Offline CSV compatibility tests compare both EA header rows with the Python field contracts and cover numeric parsing, quote-derived reference/spread consistency, missing fields, malformed values and demo-only rejection.
+
 
 ## MQL5 demo experiment EA
 
