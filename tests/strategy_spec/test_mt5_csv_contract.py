@@ -41,7 +41,7 @@ def sample_csv_row(**overrides):
 def ea_csv_header(filename, first_field):
     source = (ROOT / "mt5" / filename).read_text(encoding="utf-8")
     pattern = re.compile(
-        r"FileWrite\\(handle,\\s*" + re.escape('"' + first_field + '"') + r"(.*?)\\);",
+        r"FileWrite\(handle,\s*" + re.escape('"' + first_field + '"') + r"(.*?)\);",
         re.DOTALL,
     )
     match = pattern.search(source)
