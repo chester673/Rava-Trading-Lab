@@ -90,6 +90,61 @@ token, or server login. The CSV files are local terminal research artifacts.
 The timestamp is normalized to UTC using the terminal's current server/GMT
 offset; broker timezone/DST behavior must be checked during demo validation.
 
+## Restart-safe journal contract (Python replay layer)
+
+`strategy-spec/mt5_execution_journal.py` defines the append-only event
+journal format and replays it after a process restart. Its event rows use the
+ordered `MT5_JOURNAL_FIELDS` contract and these event types:
+
+1. `REQUEST_PREPARED`: persist the complete executable Bid/Ask snapshot,
+   request time, requested volume, broker/account cohort, side, role, pip size
+   and a unique local request ID **before** calling the trade API.
+2. `ORDER_ACCEPTED`: append the broker order ID returned by MT5.
+3. `ORDER_RECOVERED`: append an order ID found after restart only when
+   the broker order/history record carries the exact unique request tag.
+4. `FILL_CAPTURED`: append each deal independently, including its deal ID,
+   actual volume, fill price and deal timestamp. This event is the durable
+   source from which the normal fills CSV can be rebuilt.
+5. `ORDER_FINALIZED`: record that the order lifecycle is known to have
+   ended; only these IDs are returned as completed orders for aggregate-volume
+   validation.
+
+The replay layer is idempotent for byte-equivalent duplicate event IDs,
+rejects conflicting event-ID reuse and duplicate deal IDs, and refuses fills
+that do not match an acknowledged/recovered order. Prepared requests without
+a resolved order ID are returned as unresolved; they are never guessed into a
+broker order. The replay result contains canonical request rows, fill rows,
+completed order IDs and unresolved local request IDs. Feed those rows to
+`normalize_mt5_demo_csv_batch` to retain the existing request/fill,
+partial-volume and duplicate-deal checks.
+
+**Important implementation boundary:** this commit adds and tests the Python
+journal contract/replay layer only. The current MQL5 EA still writes the two
+legacy CSV files and keeps quote snapshots in memory; it does not yet emit
+these journal events or perform terminal-history reconciliation. Therefore
+restart-safe EA behavior is **not yet implemented or claimed**. The next
+engineering increment must wire pre-send journaling, unique request tags,
+order-history recovery and idempotent deal persistence into the EA, then
+compile it in MetaEditor and exercise it on a demo terminal before any
+experiment is enabled.
+
+### Restart safety rules
+
+- A `REQUEST_PREPARED` record must be flushed before order submission.
+- Use a unique local request ID in the broker-visible order comment/tag so a
+  crash between submission and `ORDER_ACCEPTED` can be reconciled exactly.
+- On restart, resolve a pending request only from one exact tag match with
+  matching magic number, symbol, side and requested volume. Zero matches stay
+  unresolved; multiple matches halt collection. Never fuzzy-match by time or
+  price alone.
+- Persist a `FILL_CAPTURED` event before treating a deal as collected. A deal
+  ID already present in the journal must not be appended again.
+- CSV files are rebuildable exports; the append-only journal is authoritative.
+- If the journal is malformed, truncated mid-record, inconsistent, or cannot
+  be flushed, halt new entries and exclude ambiguous deals from slippage
+  analysis. Do not silently skip a corrupt tail and continue.
+
+
 ## Operating procedure
 
 1. Compile the EA in MetaEditor; do not attach it to a real account.
