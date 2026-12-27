@@ -1,50 +1,149 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rava-trading-lab.dev/schemas/strategy-1.0.0.json",
+  "$id": "urn:rava-trading-lab:schema:strategy:1.0.0",
   "title": "Rava Trading Lab Strategy Specification",
   "description": "Broker-independent canonical strategy document. Visual and code editors must compile to this format.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "identity", "market", "indicators", "entry_rules", "risk", "partial_exits"],
+  "required": [
+    "schema_version",
+    "identity",
+    "market",
+    "indicators",
+    "entry_rules",
+    "risk",
+    "partial_exits"
+  ],
   "properties": {
-    "schema_version": {"const": "1.0.0"},
+    "schema_version": {
+      "const": "1.0.0"
+    },
     "identity": {
-      "type": "object", "additionalProperties": false,
-      "required": ["id", "name", "version"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "version"
+      ],
       "properties": {
-        "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}$"},
-        "name": {"type": "string", "minLength": 1, "maxLength": 120},
-        "version": {"type": "integer", "minimum": 1},
-        "description": {"type": "string", "maxLength": 2000},
-        "tags": {"type": "array", "items": {"type": "string", "maxLength": 40}, "uniqueItems": true}
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "uniqueItems": true
+        }
       }
     },
     "market": {
-      "type": "object", "additionalProperties": false,
-      "required": ["symbol", "timeframe"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "symbol",
+        "timeframe"
+      ],
       "properties": {
-        "symbol": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,32}$"},
-        "timeframe": {"type": "string", "pattern": "^[1-9][0-9]*(S|M|H|D|W)$"},
-        "price_basis": {"enum": ["bid", "ask", "mid", "last", "broker_default"], "default": "broker_default"}
+        "symbol": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,32}$"
+        },
+        "timeframe": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(S|M|H|D|W)$"
+        },
+        "price_basis": {
+          "enum": [
+            "bid",
+            "ask",
+            "mid",
+            "last",
+            "broker_default"
+          ],
+          "default": "broker_default"
+        }
       }
     },
     "indicators": {
       "type": "array",
       "items": {
-        "type": "object", "additionalProperties": false,
-        "required": ["id", "type", "parameters"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "parameters"
+        ],
         "properties": {
-          "id": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,47}$"},
-          "type": {"enum": ["sma", "ema", "rsi", "atr", "macd", "bollinger_bands", "volume_sma"]},
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,47}$"
+          },
+          "type": {
+            "enum": [
+              "sma",
+              "ema",
+              "rsi",
+              "atr",
+              "macd",
+              "bollinger_bands",
+              "volume_sma"
+            ]
+          },
           "parameters": {
             "type": "object",
             "properties": {
-              "period": {"type": "integer", "minimum": 1, "maximum": 10000},
-              "fast_period": {"type": "integer", "minimum": 1},
-              "slow_period": {"type": "integer", "minimum": 2},
-              "signal_period": {"type": "integer", "minimum": 1},
-              "deviation": {"type": "number", "exclusiveMinimum": 0},
-              "source": {"enum": ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"]}
+              "period": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "fast_period": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "slow_period": {
+                "type": "integer",
+                "minimum": 2
+              },
+              "signal_period": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "deviation": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "source": {
+                "enum": [
+                  "open",
+                  "high",
+                  "low",
+                  "close",
+                  "volume",
+                  "hl2",
+                  "hlc3",
+                  "ohlc4"
+                ]
+              }
             },
             "additionalProperties": false
           }
@@ -52,126 +151,340 @@
       }
     },
     "entry_rules": {
-      "type": "object", "additionalProperties": false,
-      "required": ["long", "short"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "long",
+        "short"
+      ],
       "properties": {
-        "long": {"$ref": "#/$defs/expression"},
-        "short": {"$ref": "#/$defs/expression"}
+        "long": {
+          "$ref": "#/$defs/expression"
+        },
+        "short": {
+          "$ref": "#/$defs/expression"
+        }
       }
     },
     "exit_rules": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "close_long": {"$ref": "#/$defs/expression"},
-        "close_short": {"$ref": "#/$defs/expression"}
+        "close_long": {
+          "$ref": "#/$defs/expression"
+        },
+        "close_short": {
+          "$ref": "#/$defs/expression"
+        }
       }
     },
     "risk": {
-      "type": "object", "additionalProperties": false,
-      "required": ["sizing_method", "risk_percent", "stop_loss"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sizing_method",
+        "stop_loss"
+      ],
       "properties": {
-        "sizing_method": {"enum": ["risk_percent", "fixed_lot"]},
-        "risk_percent": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
-        "fixed_lot": {"type": "number", "exclusiveMinimum": 0},
-        "max_lot": {"type": "number", "exclusiveMinimum": 0},
+        "sizing_method": {
+          "enum": [
+            "risk_percent",
+            "fixed_lot"
+          ]
+        },
+        "risk_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "fixed_lot": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_lot": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "stop_loss": {
           "oneOf": [
             {
-              "type": "object", "additionalProperties": false,
-              "required": ["method", "distance"],
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "method",
+                "distance"
+              ],
               "properties": {
-                "method": {"const": "fixed_distance"},
-                "distance": {"type": "number", "exclusiveMinimum": 0},
-                "unit": {"enum": ["points", "price"]}
+                "method": {
+                  "const": "fixed_distance"
+                },
+                "distance": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "unit": {
+                  "enum": [
+                    "points",
+                    "price"
+                  ]
+                }
               }
             },
             {
-              "type": "object", "additionalProperties": false,
-              "required": ["method", "indicator_id", "multiplier"],
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "method",
+                "indicator_id",
+                "multiplier"
+              ],
               "properties": {
-                "method": {"const": "atr_multiple"},
-                "indicator_id": {"type": "string"},
-                "multiplier": {"type": "number", "exclusiveMinimum": 0}
+                "method": {
+                  "const": "atr_multiple"
+                },
+                "indicator_id": {
+                  "type": "string"
+                },
+                "multiplier": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
               }
             },
             {
-              "type": "object", "additionalProperties": false,
-              "required": ["method", "lookback"],
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "method",
+                "lookback"
+              ],
               "properties": {
-                "method": {"const": "swing_structure"},
-                "lookback": {"type": "integer", "minimum": 2, "maximum": 1000},
-                "buffer_points": {"type": "number", "minimum": 0}
+                "method": {
+                  "const": "swing_structure"
+                },
+                "lookback": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 1000
+                },
+                "buffer_points": {
+                  "type": "number",
+                  "minimum": 0
+                }
               }
             }
           ]
         },
-        "daily_risk_limit_percent": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
-        "max_open_positions": {"type": "integer", "minimum": 1, "maximum": 1000}
+        "daily_risk_limit_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "max_open_positions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
       },
       "allOf": [
         {
-          "if": {"properties": {"sizing_method": {"const": "fixed_lot"}}},
-          "then": {"required": ["fixed_lot"]}
+          "if": {
+            "properties": {
+              "sizing_method": {
+                "const": "risk_percent"
+              }
+            },
+            "required": [
+              "sizing_method"
+            ]
+          },
+          "then": {
+            "required": [
+              "risk_percent"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "sizing_method": {
+                "const": "fixed_lot"
+              }
+            },
+            "required": [
+              "sizing_method"
+            ]
+          },
+          "then": {
+            "required": [
+              "fixed_lot"
+            ]
+          }
         }
       ]
     },
     "take_profit": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "method": {"enum": ["risk_multiple", "fixed_price", "indicator_or_signal"]},
-        "value": {"type": "number", "exclusiveMinimum": 0}
-      }
+        "method": {
+          "enum": [
+            "risk_multiple",
+            "fixed_price",
+            "indicator_or_signal"
+          ]
+        },
+        "value": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "method",
+        "value"
+      ]
     },
     "partial_exits": {
-      "type": "array", "minItems": 4, "maxItems": 4,
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
       "items": {
-        "type": "object", "additionalProperties": false,
-        "required": ["stage", "target", "close_percent"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage",
+          "target",
+          "close_percent"
+        ],
         "properties": {
-          "stage": {"type": "integer", "minimum": 1, "maximum": 4},
+          "stage": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
           "target": {
-            "type": "object", "additionalProperties": false,
-            "required": ["unit", "value"],
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "unit",
+              "value"
+            ],
             "properties": {
-              "unit": {"enum": ["r_multiple", "price", "atr_multiple"]},
-              "value": {"type": "number", "exclusiveMinimum": 0}
+              "unit": {
+                "enum": [
+                  "r_multiple",
+                  "atr_multiple"
+                ]
+              },
+              "value": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
             }
           },
-          "close_percent": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
-          "move_stop_to": {"enum": ["unchanged", "break_even", "previous_target", "trailing"]}
+          "close_percent": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100
+          },
+          "move_stop_to": {
+            "enum": [
+              "unchanged",
+              "break_even",
+              "previous_target",
+              "trailing"
+            ]
+          }
         }
       }
     },
     "session_filters": {
       "type": "array",
       "items": {
-        "type": "object", "additionalProperties": false,
-        "required": ["name", "timezone", "start", "end"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "timezone",
+          "start",
+          "end"
+        ],
         "properties": {
-          "name": {"type": "string", "minLength": 1, "maxLength": 40},
-          "timezone": {"type": "string", "minLength": 1, "maxLength": 64},
-          "start": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
-          "end": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
-          "weekdays": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 7}, "uniqueItems": true}
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "uniqueItems": true
+          }
         }
       }
     },
     "execution_preferences": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "entry_mode": {"enum": ["market", "limit", "stop", "signal_only"]},
-        "allow_long": {"type": "boolean", "default": true},
-        "allow_short": {"type": "boolean", "default": true},
-        "confirmation_required": {"const": true}
+        "entry_mode": {
+          "enum": [
+            "market",
+            "limit",
+            "stop",
+            "signal_only"
+          ]
+        },
+        "allow_long": {
+          "type": "boolean",
+          "default": true
+        },
+        "allow_short": {
+          "type": "boolean",
+          "default": true
+        },
+        "confirmation_required": {
+          "const": true
+        }
       }
     },
     "metadata": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "created_at": {"type": "string", "format": "date-time"},
-        "updated_at": {"type": "string", "format": "date-time"},
-        "author": {"type": "string", "maxLength": 120},
-        "notes": {"type": "string", "maxLength": 4000}
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 4000
+        }
       }
     }
   },
@@ -179,66 +492,177 @@
     "expression": {
       "oneOf": [
         {
-          "type": "object", "additionalProperties": false,
-          "required": ["type", "value"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ],
           "properties": {
-            "type": {"const": "literal"},
-            "value": {"type": ["number", "string", "boolean"]}
+            "type": {
+              "const": "literal"
+            },
+            "value": {
+              "type": [
+                "number",
+                "string",
+                "boolean"
+              ]
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false,
-          "required": ["type", "field"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "field"
+          ],
           "properties": {
-            "type": {"const": "price"},
-            "field": {"enum": ["open", "high", "low", "close", "volume", "bid", "ask"]}
+            "type": {
+              "const": "price"
+            },
+            "field": {
+              "enum": [
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume",
+                "bid",
+                "ask"
+              ]
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false,
-          "required": ["type", "indicator_id", "output"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "indicator_id",
+            "output"
+          ],
           "properties": {
-            "type": {"const": "indicator"},
-            "indicator_id": {"type": "string"},
-            "output": {"type": "string", "maxLength": 40}
+            "type": {
+              "const": "indicator"
+            },
+            "indicator_id": {
+              "type": "string"
+            },
+            "output": {
+              "type": "string",
+              "maxLength": 40
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false,
-          "required": ["type", "operator", "operand"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "operator",
+            "operand"
+          ],
           "properties": {
-            "type": {"const": "unary"},
-            "operator": {"enum": ["not", "abs", "negate"]},
-            "operand": {"$ref": "#/$defs/expression"}
+            "type": {
+              "const": "unary"
+            },
+            "operator": {
+              "enum": [
+                "not",
+                "abs",
+                "negate"
+              ]
+            },
+            "operand": {
+              "$ref": "#/$defs/expression"
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false,
-          "required": ["type", "operator", "operands"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "operator",
+            "operands"
+          ],
           "properties": {
-            "type": {"const": "logical"},
-            "operator": {"enum": ["and", "or"]},
-            "operands": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/expression"}}
+            "type": {
+              "const": "logical"
+            },
+            "operator": {
+              "enum": [
+                "and",
+                "or"
+              ]
+            },
+            "operands": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "$ref": "#/$defs/expression"
+              }
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false,
-          "required": ["type", "operator", "left", "right"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "operator",
+            "left",
+            "right"
+          ],
           "properties": {
-            "type": {"const": "comparison"},
-            "operator": {"enum": ["gt", "gte", "lt", "lte", "eq", "neq"]},
-            "left": {"$ref": "#/$defs/expression"},
-            "right": {"$ref": "#/$defs/expression"}
+            "type": {
+              "const": "comparison"
+            },
+            "operator": {
+              "enum": [
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "eq",
+                "neq"
+              ]
+            },
+            "left": {
+              "$ref": "#/$defs/expression"
+            },
+            "right": {
+              "$ref": "#/$defs/expression"
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false,
-          "required": ["type", "direction", "left", "right"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "direction",
+            "left",
+            "right"
+          ],
           "properties": {
-            "type": {"const": "cross"},
-            "direction": {"enum": ["above", "below"]},
-            "left": {"$ref": "#/$defs/expression"},
-            "right": {"$ref": "#/$defs/expression"}
+            "type": {
+              "const": "cross"
+            },
+            "direction": {
+              "enum": [
+                "above",
+                "below"
+              ]
+            },
+            "left": {
+              "$ref": "#/$defs/expression"
+            },
+            "right": {
+              "$ref": "#/$defs/expression"
+            }
           }
         }
       ]
