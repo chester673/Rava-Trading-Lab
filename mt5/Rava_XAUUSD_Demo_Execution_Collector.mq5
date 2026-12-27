@@ -50,6 +50,11 @@ string CountKey()
    return "RavaExecCount_" + RAVA_SYMBOL + "_" + (string)MagicNumber;
 }
 
+string LastEntryKey()
+{
+   return "RavaExecLastEntry_" + RAVA_SYMBOL + "_" + (string)MagicNumber;
+}
+
 string IsoUtc(datetime server_time)
 {
    long offset_seconds = (long)(TimeTradeServer() - TimeGMT());
@@ -165,12 +170,23 @@ bool LoadPersistentCount()
       MathFloor(stored) != stored)
       return false;
    g_experiments_sent = (int)stored;
+   if(!GlobalVariableCheck(LastEntryKey()))
+   {
+      if(GlobalVariableSet(LastEntryKey(), 0.0) == 0)
+         return false;
+   }
+   double last_entry = GlobalVariableGet(LastEntryKey());
+   if(last_entry < 0.0 || last_entry > (double)TimeCurrent())
+      return false;
+   g_last_entry_time = (datetime)last_entry;
+   g_next_side = (g_experiments_sent % 2);
    return true;
 }
 
 bool PersistCount()
 {
-   if(GlobalVariableSet(CountKey(), (double)g_experiments_sent) == 0)
+   if(GlobalVariableSet(CountKey(), (double)g_experiments_sent) == 0 ||
+      GlobalVariableSet(LastEntryKey(), (double)g_last_entry_time) == 0)
       return false;
    GlobalVariablesFlush();
    return true;
@@ -307,6 +323,7 @@ bool SubmitTimedClose(const ulong ticket)
       return false;
    }
 
+   double position_volume = PositionGetDouble(POSITION_VOLUME);
    string request_time = IsoUtc(TimeTradeServer());
    bool sent = g_trade.PositionClose(ticket, (ulong)MaxDeviationPoints);
    uint retcode = g_trade.ResultRetcode();
@@ -321,7 +338,7 @@ bool SubmitTimedClose(const ulong ticket)
    if(order_id == 0 ||
       !AddSnapshot(order_id, tick.bid, tick.ask, side, "timed_exit", request_time) ||
       !AppendRequest(order_id, side, "timed_exit", tick.bid, tick.ask,
-                     PositionGetDouble(POSITION_VOLUME), request_time))
+                     position_volume, request_time))
    {
       g_halted = true;
       Print("Rava collector halted: timed-exit request could not be correlated safely.");
@@ -398,14 +415,14 @@ void TrySubmitExperiment()
    }
 
    g_experiments_sent++;
+   g_last_entry_time = TimeCurrent();
+   g_next_side = 1 - g_next_side;
    if(!PersistCount())
    {
       g_halted = true;
-      Print("Rava collector halted: could not persist experiment count.");
+      Print("Rava collector halted: could not persist experiment count/cooldown.");
       return;
    }
-   g_last_entry_time = TimeCurrent();
-   g_next_side = 1 - g_next_side;
 
    ulong order_id = g_trade.ResultOrder();
    if(order_id == 0 ||
