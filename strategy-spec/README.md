@@ -1,15 +1,48 @@
-# Strategy Specification
+# Strategy Specification v1
 
-Version 1 defines a broker-independent strategy format.
+The canonical, broker-independent contract shared by the Visual Builder, Code Editor, Backtesting Engine, Risk Engine and Trading Gateway.
 
-It must support:
-- Instrument and timeframe
-- Long and short entry conditions
-- Exit conditions
-- Stop loss and take profit
-- Session filters
-- Position sizing and risk rules
-- Four-stage partial exits
-- Strategy version and metadata
+## Files
 
-Visual Builder and Code Editor must produce this same format.
+- `schema/strategy.schema.json`: JSON Schema Draft 2020-12 structural contract.
+- `examples/xauusd_m5_research.json`: illustrative XAUUSD M5 fixture; not a profitability claim.
+- `validate.py`: schema plus cross-field semantic validator.
+- `docs/expression-language.md`: AST node and evaluation semantics.
+- `docs/versioning.md`: compatibility and migration policy.
+
+## Architecture: JSON + AST
+
+The outer JSON document stores identity, market configuration, indicators, risk policy, partial exits and execution preferences. Entry and exit conditions are recursive AST expressions. Visual Builder creates AST nodes directly; Code Editor must compile into the same AST. Both therefore share one evaluation engine and cannot silently diverge in meaning.
+
+Supported AST nodes: literal, price, indicator, unary, logical, comparison and cross.
+
+## Core invariants
+
+1. Unknown fields are rejected in v1.
+2. Indicator IDs are unique and every reference must resolve.
+3. Exactly four partial-exit stages are required in v1.
+4. Partial-exit percentages must total exactly 100%.
+5. Partial-exit target levels must be strictly increasing and use one common unit.
+6. Cross conditions use previous and current completed bars; no look-ahead.
+7. Unavailable indicator values never become zero or a trading signal.
+8. Strategy documents cannot submit orders or access credentials.
+9. Live execution remains behind the Trading Gateway and explicit user approval.
+
+## Validate locally
+
+Install development dependencies:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Run tests and validate the example:
+
+```bash
+python -m unittest discover -s tests/strategy_spec -v
+python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
+```
+
+## Scope note
+
+This contract defines data shape and semantic invariants. It does not yet implement indicator calculations, a runtime expression evaluator, backtesting, or broker execution. Those are separate modules that must consume this contract.
