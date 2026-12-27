@@ -13,6 +13,7 @@ The canonical, broker-independent contract shared by the Visual Builder, Code Ed
 - `signal_engine.py`: pure integration pipeline that emits deterministic signals from completed bars and AST rules.
 - `backtest_costs.py`: explicit broker cost assumptions and conservative risk-based/fixed-lot sizing primitives.
 - `backtest_engine.py`: deterministic single-position OHLC simulator with next-bar fills, stop-first ambiguity handling, four partial exits and equity reporting.
+- `validation.py`: strict chronological In-Sample / Out-of-Sample runner with pre-split indicator warm-up and trade gating.
 - `docs/expression-language.md`: AST node and runtime evaluation semantics.
 - `docs/indicator-engine.md`: indicator algorithms, named outputs, warm-up rules and supported scope.
 - `docs/multi-output-indicators.md`: approved MACD and Bollinger Bands output contract.
@@ -20,6 +21,7 @@ The canonical, broker-independent contract shared by the Visual Builder, Code Ed
 - `docs/signal-pipeline.md`: completed-bar data flow, signal semantics and safety boundary.
 - `docs/backtest-cost-model.md`: required broker cost inputs, round-trip estimate and lot-sizing rules.
 - `docs/backtest-engine.md`: execution timing, pricing, stop/target semantics, supported limits and reporting.
+- `docs/oos-validation.md`: exact split-boundary, leakage prevention, independent capital and holdout research protocol.
 
 ## Architecture: JSON + AST
 
@@ -58,6 +60,6 @@ python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
 
 The v1 contract validator, reference expression evaluator, indicator engine,
 completed market-data validator and deterministic signal pipeline are implemented. The indicator engine supports SMA, EMA, RSI, ATR, volume SMA, MACD and Bollinger
-Bands. The initial backtesting cost model and single-position OHLC simulator are implemented on the feature branch. Out-of-sample validation, session-filter evaluation and broker execution remain separate work. Backtest results are only as credible as the supplied historical data and broker cost assumptions. The evaluator consumes indicator snapshots and does
+Bands. The initial backtesting cost model and single-position OHLC simulator are implemented on the feature branch. Session-filter evaluation, historical-data ingestion and broker execution remain separate work. Chronological In-Sample / Out-of-Sample orchestration is implemented, but no real one-year market dataset has yet been evaluated. Backtest results are only as credible as the supplied historical data and broker cost assumptions. The evaluator consumes indicator snapshots and does
 not calculate indicators itself. The signal pipeline connects the three engines
 without introducing order execution or broker access.
