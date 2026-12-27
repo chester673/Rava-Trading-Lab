@@ -96,6 +96,19 @@ class BacktestEngineTests(unittest.TestCase):
         self.assertEqual(trade["exit_reason"], "end_of_data")
         self.assertAlmostEqual(trade["remaining_lots"], 0.0)
 
+
+    def test_all_four_targets_in_one_bar_close_position_without_state_error(self):
+        bars = [
+            bar(0, 100, 100.2, 99.8, 100),
+            bar(5, 100, 100.2, 99.8, 100),
+            bar(10, 100, 105.0, 99.8, 104.5),
+        ]
+        result = run_backtest(strategy(), bars, initial_balance=10_000, cost_model=costs())
+        self.assertEqual(len(result.trades), 1)
+        self.assertEqual(result.trades[0]["partial_exit_count"], 4)
+        self.assertEqual(result.trades[0]["exit_reason"], "partial_take_profit")
+        self.assertAlmostEqual(result.trades[0]["remaining_lots"], 0.0)
+
     def test_session_filters_and_undefined_trailing_stop_fail_closed(self):
         bars = [
             bar(0, 100, 100.2, 99.8, 100),
