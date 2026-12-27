@@ -232,6 +232,11 @@ def run_backtest(
     for stage in strategy["partial_exits"]:
         if stage.get("move_stop_to") == "trailing":
             raise BacktestEngineError("trailing stop semantics are not defined in Backtest Engine v1")
+    if any(stage["target"]["unit"] == "atr_multiple" for stage in strategy["partial_exits"]):
+        if strategy["risk"]["stop_loss"]["method"] != "atr_multiple":
+            raise BacktestEngineError(
+                "ATR-multiple targets require an ATR stop-loss definition to identify the ATR series"
+            )
     take_profit = strategy.get("take_profit")
     if take_profit:
         final_stage = strategy["partial_exits"][-1]["target"]
@@ -383,8 +388,9 @@ def run_backtest(
                     quantity = _close_quantity(position, stage, close_percent, cost_model.lot_step)
                     if quantity > 0:
                         close_part(quantity, target_price, timestamp, "partial_take_profit", stage)
-                    position.completed_stages.add(stage)
-                    position.last_target_price = target_price
+                    if position is not None:
+                        position.completed_stages.add(stage)
+                        position.last_target_price = target_price
                     if position is not None and move_stop == "break_even":
                         position.stop_price = position.entry_price
                     elif position is not None and move_stop == "previous_target":
@@ -401,7 +407,7 @@ def run_backtest(
         equity_curve.append({"timestamp": timestamp, "balance": balance, "equity": equity})
 
         # A completed bar creates an action for the next bar only.
-        if index < len(completed) - 1:
+        if index > 0 and index < len(completed) - 1:
             context = EvaluationContext(
                 current_bar=completed[index],
                 previous_bar=completed[index - 1],
