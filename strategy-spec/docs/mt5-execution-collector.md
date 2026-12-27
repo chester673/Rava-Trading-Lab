@@ -1,39 +1,93 @@
-# MT5 XAUUSD Execution Collector — initial adapter
+# MT5 XAUUSD Execution Collector
 
-## Scope
+## Python event adapter
 
-The first increment is a pure Python adapter for already-captured MT5 deal
-events. It does not connect to a terminal, send orders, or write data to disk.
+`strategy-spec/mt5_execution_collector.py` normalizes one already-captured MT5
+deal/fill event into the broker execution research contract. It does not
+connect to MT5, send orders, or persist data.
 
-## Safety and data contract
-
-- Only an explicitly identified demo account is accepted.
-- The symbol must be exactly `XAUUSD`; broker suffixes and aliases are rejected.
-- One record represents one executed deal/fill. Partial fills are separate
-  records and must carry their own deal ID and actual filled volume.
+- Demo accounts only; real accounts fail closed.
+- Exact `XAUUSD` symbol only; broker suffixes and aliases are rejected.
 - Buy reference price is the submission Ask; sell reference price is the
-  submission Bid. Spread is retained separately from slippage.
-- The existing execution research normalizer validates price, volume,
-  timestamp, pip size and cohort metadata.
-- Only allow-listed fields are returned. Account numbers, credentials, tokens
-  and unknown input fields are not copied.
-- Demo observations are explicitly tagged `account_mode=demo`; this adapter
-  cannot produce live observations.
+  submission Bid. Spread remains separate.
+- One observation per deal. Partial fills retain their own deal ID and actual
+  volume.
+- Only allow-listed research fields are returned. Credentials and account
+  identifiers are not copied.
 
-## Event capture requirements for a future MQL5 EA
+## MQL5 demo experiment EA
 
-The eventual EA must capture the Bid/Ask snapshot immediately before the
-request and associate it with the order/deal transaction. The transaction
-handler must emit one event for each deal, preserving the deal ID, order ID,
-actual deal volume and execution price. A quote captured after submission is
-not an acceptable reference.
+Source: `mt5/Rava_XAUUSD_Demo_Execution_Collector.mq5`.
 
-## Not implemented in this increment
+The EA is an opt-in, bounded demo experiment tool. It is not a live trading
+connector and contains no live-account order path.
 
-- MQL5 Expert Advisor and terminal integration.
-- Demo order scheduling, volume caps, experiment count caps and close policy.
-- Persistent event transport/storage and deduplication.
-- Read-only live observer (separate future component).
-- MetaEditor compilation and terminal/demo validation.
+### Fail-closed guards
 
-The EA must remain disabled by default. No live order path is permitted.
+- `EnableDemoExperiments=false` by default. With this value, no timer or order
+  workflow is started.
+- When enabled, the terminal account must report
+  `ACCOUNT_TRADE_MODE_DEMO`, and the chart symbol must be exactly `XAUUSD`.
+- `MaxSpreadPrice`, `StopLossDistancePrice`, and `PipSize` must each be
+  explicitly configured above zero. The EA never infers pip size from digits.
+- Volume must fit broker min/max/step and the configured maximum lot cap.
+- Maximum experiment count is capped in code at 20; default is 5.
+- Only one position on XAUUSD is permitted at a time. Any existing position
+  on the symbol blocks a new experiment.
+- Direction alternates buy/sell. A configured server-side emergency stop is
+  attached to every entry.
+- Default hold time is 60 seconds; the EA then requests a market close.
+  Default cooldown is 300 seconds and cannot be shorter than the hold time.
+- The accepted-entry counter and last-entry time persist in terminal Global
+  Variables keyed only by symbol and magic number. No account login is stored.
+- If quote correlation or file persistence fails, the EA halts further entries.
+
+### Captured data
+
+The EA writes two CSV files to the terminal's local `MQL5/Files` directory:
+
+- `Rava_XAUUSD_requests.csv`: pre-submission Bid/Ask snapshot, side, request
+  role, requested volume, order ID, broker label and research cohort labels.
+- `Rava_XAUUSD_fills.csv`: one row per deal, including partial fills, with
+  matched pre-submission Bid/Ask, executable-side reference price, fill price,
+  spread, actual volume, deal/order IDs and timestamps.
+
+The fill file includes both entry and timed-exit executions. A server-side
+stop-loss execution without a locally captured request snapshot is deliberately
+not treated as a measured slippage observation. If a deal cannot be matched to
+its pre-submission quote, it is ignored for slippage analysis and reported in
+the terminal log.
+
+The EA performs no network access and stores no account number, password,
+token, or server login. The CSV files are local terminal research artifacts.
+The timestamp is normalized to UTC using the terminal's current server/GMT
+offset; broker timezone/DST behavior must be checked during demo validation.
+
+## Operating procedure
+
+1. Compile the EA in MetaEditor; do not attach it to a real account.
+2. Attach it to an exact `XAUUSD` chart on a demo account with Algo Trading
+   disabled initially.
+3. Review the broker's XAUUSD contract specification and explicitly configure
+   pip size, maximum acceptable spread, emergency stop distance, volume and
+   cohort labels. Do not copy generic values between brokers.
+4. Keep `EnableDemoExperiments=false` while reviewing all inputs.
+5. Only after reviewing those broker-specific values, explicitly enable the
+   experiment input on the demo chart.
+6. Verify the CSV output and compare its fields with the Python adapter before
+   collecting a research sample.
+
+Changing the magic number creates a separate local experiment counter. The
+counter is intentionally not reset automatically when the EA is reattached.
+
+## Verification status and limitations
+
+- Python adapter and repository tests: 87/87 passed in the user's local
+  Termux run before this MQL5 increment.
+- The MQL5 EA has been source-reviewed but has **not** been compiled in
+  MetaEditor or exercised in an MT5 demo terminal.
+- No orders have been sent by this development work.
+- Automated transport, durable quote/deal reconciliation across EA restarts,
+  and the separate read-only live observer remain future work.
+- GitHub Actions availability is currently constrained by the user's free
+  plan quota; local test results remain the active verification evidence.
