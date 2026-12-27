@@ -357,3 +357,214 @@ def replay_journal(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
             raise MT5JournalError(f"conflicting duplicate event_id: {event_id}")
         by_id[event_id] = event
     return records
+
+
+def reconcile_execution_history(
+    events: Iterable[Mapping[str, Any]],
+    orders: Iterable[Mapping[str, Any]],
+    deals: Iterable[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Reconcile journal state with MT5 history using exact identifiers only."""
+    from datetime import datetime, timezone
+
+    def result(status: str, *, new_events=None, new_fill_rows=None,
+               unresolved=None, reason: str = "") -> dict[str, Any]:
+        return {
+            "status": status,
+            "new_events": list(new_events or []),
+            "new_fill_rows": list(new_fill_rows or []),
+            "unresolved_local_request_ids": sorted(unresolved or []),
+            "halt_reason": reason,
+        }
+
+    try:
+        event_rows = list(events)
+        order_rows = list(orders)
+        deal_rows = list(deals)
+        replay = recover_mt5_demo_journal(event_rows)
+    except (MT5JournalError, TypeError) as exc:
+        return result("halted", reason=f"journal validation failed: {exc}")
+
+    prepared_by_id: dict[str, Mapping[str, Any]] = {}
+    order_to_local: dict[str, str] = {}
+    existing_deals: dict[str, Mapping[str, Any]] = {}
+    for event in event_rows:
+        if not isinstance(event, Mapping):
+            return result("halted", reason="journal contains a non-object event")
+        event_type = event.get("event_type")
+        local_id = str(event.get("local_request_id", ""))
+        if event_type == "REQUEST_PREPARED":
+            prepared_by_id[local_id] = event
+        elif event_type in ("ORDER_ACCEPTED", "ORDER_RECOVERED"):
+            order_id = str(event.get("order_id", ""))
+            if order_id:
+                order_to_local[order_id] = local_id
+        elif event_type == "FILL_CAPTURED":
+            deal_id = str(event.get("deal_id", ""))
+            if deal_id:
+                existing_deals[deal_id] = event
+
+    unresolved = set(replay["unresolved_local_request_ids"])
+    new_events: list[dict[str, Any]] = []
+    for local_id in sorted(prepared_by_id):
+        prepared_event = prepared_by_id[local_id]
+        known_order = next(
+            (oid for oid, mapped in order_to_local.items() if mapped == local_id), ""
+        )
+        if known_order:
+            candidates = [
+                row for row in order_rows
+                if isinstance(row, Mapping)
+                and str(row.get("ticket", "")) == known_order
+            ]
+        else:
+            tag = str(prepared_event.get("client_tag", ""))
+            candidates = [
+                row for row in order_rows
+                if isinstance(row, Mapping) and row.get("comment") == tag
+            ]
+
+        if not candidates:
+            unresolved.add(local_id)
+            continue
+        if len(candidates) != 1:
+            return result(
+                "halted", new_events=new_events, unresolved=unresolved,
+                reason=f"ambiguous exact client_tag match for request {local_id}",
+            )
+
+        broker_order = candidates[0]
+        ticket = str(broker_order.get("ticket", ""))
+        if not ticket:
+            return result("halted", reason="matched MT5 order has no ticket")
+        if broker_order.get("symbol") != "XAUUSD":
+            return result("halted", reason=f"order {ticket} has unexpected symbol")
+        if str(broker_order.get("side", "")).lower() != str(
+            prepared_event.get("side", "")
+        ).lower():
+            return result("halted", reason=f"order {ticket} side conflicts with journal")
+        try:
+            order_volume = float(broker_order.get("volume_lots"))
+            requested_volume = float(prepared_event.get("requested_volume_lots"))
+        except (TypeError, ValueError):
+            return result("halted", reason=f"order {ticket} has invalid volume")
+        if (not math.isfinite(order_volume) or order_volume <= 0
+                or not math.isfinite(requested_volume)
+                or abs(order_volume - requested_volume) > 1e-8):
+            return result("halted", reason=f"order {ticket} volume conflicts with journal")
+        if known_order and ticket != known_order:
+            return result("halted", reason=f"request {local_id} maps to multiple orders")
+        other_local = order_to_local.get(ticket)
+        if other_local is not None and other_local != local_id:
+            return result("halted", reason=f"order {ticket} maps to multiple requests")
+
+        if not known_order:
+            recovered = dict(prepared_event)
+            recovered.update({
+                "event_id": f"RECOVERED-ORDER-{ticket}",
+                "event_type": "ORDER_RECOVERED",
+                "event_time_utc": str(prepared_event["event_time_utc"]),
+                "order_id": ticket,
+                "deal_id": "",
+                "client_tag": str(prepared_event["client_tag"]),
+            })
+            for field in (
+                "request_time_utc", "broker", "account_type", "account_mode",
+                "symbol", "side", "role", "bid", "ask",
+                "requested_volume_lots", "pip_size", "session",
+                "volatility_regime", "fill_price", "fill_volume_lots",
+                "deal_time_msc",
+            ):
+                recovered[field] = ""
+            recovered["client_tag"] = str(prepared_event["client_tag"])
+            recovered["order_id"] = ticket
+            new_events.append(recovered)
+            order_to_local[ticket] = local_id
+        unresolved.discard(local_id)
+
+    if unresolved:
+        return result(
+            "unresolved", new_events=new_events, unresolved=unresolved,
+            reason="one or more prepared requests have no exact MT5 order match",
+        )
+
+    request_by_order = {
+        oid: prepared_by_id[local_id]
+        for oid, local_id in order_to_local.items()
+        if local_id in prepared_by_id
+    }
+    new_deal_ids: set[str] = set()
+    for broker_deal in deal_rows:
+        if not isinstance(broker_deal, Mapping):
+            return result("halted", reason="MT5 history contains a non-object deal")
+        order_ticket = str(broker_deal.get("order_ticket", ""))
+        if order_ticket not in request_by_order:
+            continue
+        deal_ticket = str(broker_deal.get("ticket", ""))
+        if not deal_ticket:
+            return result("halted", reason="matched MT5 deal has no ticket")
+        request = request_by_order[order_ticket]
+        try:
+            price = float(broker_deal.get("price"))
+            volume = float(broker_deal.get("volume_lots"))
+            time_msc = int(broker_deal.get("time_msc"))
+        except (TypeError, ValueError):
+            return result("halted", reason=f"deal {deal_ticket} has invalid execution data")
+        if (not math.isfinite(price) or price <= 0 or
+                not math.isfinite(volume) or volume <= 0 or time_msc < 0):
+            return result("halted", reason=f"deal {deal_ticket} has invalid execution data")
+        if (broker_deal.get("symbol") != "XAUUSD" or
+                str(broker_deal.get("side", "")).lower() !=
+                str(request.get("side", "")).lower()):
+            return result("halted", reason=f"deal {deal_ticket} conflicts with request")
+
+        prior = existing_deals.get(deal_ticket)
+        if prior is not None:
+            try:
+                prior_order = str(prior.get("order_id", ""))
+                prior_price = float(prior.get("fill_price"))
+                prior_volume = float(prior.get("fill_volume_lots"))
+                prior_time = int(prior.get("deal_time_msc"))
+            except (TypeError, ValueError):
+                return result("halted", reason=f"journal deal {deal_ticket} is malformed")
+            if (prior_order != order_ticket or
+                    abs(prior_price - price) > 1e-10 or
+                    abs(prior_volume - volume) > 1e-10 or prior_time != time_msc):
+                return result(
+                    "halted", reason=f"deal {deal_ticket} conflicts with journaled fill data"
+                )
+            continue
+        if deal_ticket in new_deal_ids:
+            return result("halted", reason=f"duplicate deal ticket in MT5 history: {deal_ticket}")
+        new_deal_ids.add(deal_ticket)
+
+        event_time = datetime.fromtimestamp(
+            time_msc / 1000, tz=timezone.utc
+        ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        captured = dict(request)
+        captured.update({
+            "event_id": f"RECOVERED-DEAL-{deal_ticket}",
+            "event_type": "FILL_CAPTURED",
+            "event_time_utc": event_time,
+            "order_id": order_ticket,
+            "deal_id": deal_ticket,
+            "fill_price": str(price),
+            "fill_volume_lots": str(volume),
+            "deal_time_msc": str(time_msc),
+        })
+        new_events.append(captured)
+
+    try:
+        rebuilt = recover_mt5_demo_journal(event_rows + new_events)
+    except MT5JournalError as exc:
+        return result("halted", reason=f"recovered journal validation failed: {exc}")
+
+    prior_fill_ids = set(existing_deals)
+    new_fill_rows = [
+        row for row in rebuilt["fill_rows"]
+        if row.get("deal_id") not in prior_fill_ids
+    ]
+    return result(
+        "recovered", new_events=new_events, new_fill_rows=new_fill_rows,
+        unresolved=unresolved,
+    )
