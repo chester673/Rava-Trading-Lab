@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rava Trading Lab Signal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["signal_id", "strategy_id", "strategy_version", "schema_version", "symbol", "timeframe", "direction", "bar_time", "generated_at"],
+  "properties": {
+    "signal_id": {"type": "string", "format": "uuid"},
+    "strategy_id": {"type": "string"},
+    "strategy_version": {"type": "integer", "minimum": 1},
+    "schema_version": {"const": "1.0.0"},
+    "symbol": {"type": "string"},
+    "timeframe": {"type": "string"},
+    "direction": {"enum": ["long", "short", "close_long", "close_short", "none"]},
+    "bar_time": {"type": "string", "format": "date-time"},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "reference_price": {"type": "number", "exclusiveMinimum": 0},
+    "reason": {"type": "string", "maxLength": 1000}
+  }
+}
