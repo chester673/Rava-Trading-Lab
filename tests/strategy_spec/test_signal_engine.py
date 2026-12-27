@@ -1,7 +1,6 @@
 import json
 import sys
 import unittest
-import json
 from jsonschema import Draft202012Validator
 from pathlib import Path
 
@@ -11,7 +10,6 @@ sys.path.insert(0, str(ROOT / "strategy-spec"))
 from signal_engine import SignalEngineError, generate_signal
 
 
-FIXTURE = ROOT / "strategy-spec" / "examples" / "xauusd_m5_research.json"
 GENERATED_AT = "2026-12-27T10:10:01Z"
 
 
