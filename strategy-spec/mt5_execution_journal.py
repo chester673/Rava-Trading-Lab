@@ -565,6 +565,40 @@ def reconcile_execution_history(
     except MT5JournalError as exc:
         return result("halted", reason=f"recovered journal validation failed: {exc}")
 
+    # Validate aggregate execution volume across the complete reconstructed
+    # journal, not merely each individual fill. Open orders may remain partial;
+    # finalized orders must exactly account for the requested volume.
+    filled_by_order: dict[str, float] = {}
+    for fill in rebuilt["fill_rows"]:
+        order_id = str(fill.get("order_id", ""))
+        try:
+            fill_volume = float(fill.get("volume_lots"))
+        except (TypeError, ValueError):
+            return result("halted", reason=f"order {order_id} has invalid journaled fill volume")
+        if not math.isfinite(fill_volume) or fill_volume <= 0:
+            return result("halted", reason=f"order {order_id} has invalid journaled fill volume")
+        filled_by_order[order_id] = filled_by_order.get(order_id, 0.0) + fill_volume
+
+    for order_id, local_id in order_to_local.items():
+        request = prepared_by_id.get(local_id)
+        if request is None:
+            return result("halted", reason=f"order {order_id} has no prepared request")
+        try:
+            requested_volume = float(request.get("requested_volume_lots"))
+        except (TypeError, ValueError):
+            return result("halted", reason=f"order {order_id} has invalid requested volume")
+        filled_volume = filled_by_order.get(order_id, 0.0)
+        if (not math.isfinite(requested_volume) or requested_volume <= 0
+                or filled_volume > requested_volume + 1e-8):
+            return result(
+                "halted", reason=f"order {order_id} aggregate fill volume exceeds requested volume"
+            )
+        if (order_id in rebuilt["completed_order_ids"]
+                and abs(filled_volume - requested_volume) > 1e-8):
+            return result(
+                "halted", reason=f"finalized order {order_id} fill volume does not equal requested volume"
+            )
+
     prior_fill_ids = set(existing_deals)
     new_fill_rows = [
         row for row in rebuilt["fill_rows"]
