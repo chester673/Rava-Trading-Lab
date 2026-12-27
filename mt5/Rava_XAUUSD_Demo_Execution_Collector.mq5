@@ -400,6 +400,16 @@ void TrySubmitExperiment()
                        : entry_price + StopLossDistancePrice);
    int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    stop_loss = NormalizeDouble(stop_loss, digits);
+   long stops_level = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   double minimum_stop_distance =
+      (double)stops_level * SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+   if(stop_loss <= 0.0 ||
+      (side == "buy" && (tick.bid - stop_loss) < minimum_stop_distance) ||
+      (side == "sell" && (stop_loss - tick.ask) < minimum_stop_distance))
+   {
+      Print("Rava experiment skipped: emergency stop is invalid for the current executable quote.");
+      return;
+   }
    string request_time = IsoUtc(TimeTradeServer());
 
    g_trade.SetExpertMagicNumber(MagicNumber);
