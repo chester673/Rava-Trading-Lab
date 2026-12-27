@@ -317,11 +317,7 @@ bool SubmitTimedClose(const ulong ticket)
    MqlTick tick;
    if(!SymbolInfoTick(_Symbol, tick) || tick.ask < tick.bid)
       return false;
-   if((tick.ask - tick.bid) > MaxSpreadPrice)
-   {
-      Print("Rava timed exit delayed: current spread exceeds configured cap.");
-      return false;
-   }
+   // The spread cap gates new entries only. Timed exits prioritize reducing exposure.
 
    double position_volume = PositionGetDouble(POSITION_VOLUME);
    string request_time = IsoUtc(TimeTradeServer());
