@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 import sys
 import unittest
@@ -38,6 +40,15 @@ def sample_csv_row(**overrides):
     return row
 
 
+def dict_reader_row(row):
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=collector.MT5_FILL_CSV_FIELDS)
+    writer.writeheader()
+    writer.writerow(row)
+    buffer.seek(0)
+    return next(csv.DictReader(buffer))
+
+
 def ea_csv_header(filename, first_field):
     source = (ROOT / "mt5" / filename).read_text(encoding="utf-8")
     pattern = re.compile(
@@ -60,7 +71,7 @@ class MT5CsvContractTests(unittest.TestCase):
         return parser
 
     def test_fill_csv_row_is_normalized_from_strings(self):
-        result = self.parser()(sample_csv_row())
+        result = self.parser()(dict_reader_row(sample_csv_row()))
         self.assertEqual(result["reference_price"], 2650.20)
         self.assertAlmostEqual(result["spread_price"], 0.20)
         self.assertAlmostEqual(result["signed_slippage_price"], 0.05)
