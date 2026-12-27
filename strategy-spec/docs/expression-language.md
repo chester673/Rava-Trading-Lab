@@ -29,7 +29,10 @@ The public API is:
   result has no value and must never be interpreted as zero or as a signal.
 
 Indicator snapshots are maps of stable indicator IDs to output maps, for example
-`{"ema_20": {"value": 2345.6}}`. Price nodes read from the matching bar snapshot.
+`{"ema_20": {"value": 2345.6}}` or
+`{"macd_main": {"macd": 1.2, "signal": 0.9, "histogram": 0.3}}`.
+A multi-output indicator is selected with the same `indicator_id` and the
+specific `output` name. Price nodes read from the matching bar snapshot.
 The caller is responsible for supplying completed-bar snapshots and indicator
 values calculated from those snapshots.
 

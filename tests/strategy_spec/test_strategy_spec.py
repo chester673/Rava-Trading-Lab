@@ -56,6 +56,33 @@ class StrategySpecificationTests(unittest.TestCase):
         strategy["indicators"][1]["id"] = strategy["indicators"][0]["id"]
         self.assertTrue(any("indicator ids must be unique" in e for e in validate_strategy(strategy)))
 
+    def test_macd_requires_fast_slow_and_signal_periods(self):
+        strategy = json.loads(json.dumps(self.valid_strategy))
+        strategy["indicators"].append({
+            "id": "macd_main",
+            "type": "macd",
+            "parameters": {"fast_period": 12, "slow_period": 26}
+        })
+        self.assertTrue(any("signal_period" in e for e in validate_strategy(strategy)))
+
+    def test_macd_fast_period_must_be_less_than_slow_period(self):
+        strategy = json.loads(json.dumps(self.valid_strategy))
+        strategy["indicators"].append({
+            "id": "macd_main",
+            "type": "macd",
+            "parameters": {"fast_period": 26, "slow_period": 12, "signal_period": 9}
+        })
+        self.assertTrue(any("fast_period < slow_period" in e for e in validate_strategy(strategy)))
+
+    def test_bollinger_bands_requires_period(self):
+        strategy = json.loads(json.dumps(self.valid_strategy))
+        strategy["indicators"].append({
+            "id": "bands",
+            "type": "bollinger_bands",
+            "parameters": {"deviation": 2}
+        })
+        self.assertTrue(any("period" in e for e in validate_strategy(strategy)))
+
     def test_fixed_lot_mode_does_not_require_risk_percent(self):
         strategy = json.loads(json.dumps(self.valid_strategy))
         strategy["risk"]["sizing_method"] = "fixed_lot"

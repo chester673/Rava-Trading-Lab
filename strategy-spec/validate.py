@@ -40,6 +40,14 @@ def validate_strategy(strategy: dict[str, Any]) -> list[str]:
     if len(indicator_ids) != len(set(indicator_ids)):
         errors.append("indicator ids must be unique")
 
+    for indicator in indicators:
+        if indicator["type"] == "macd":
+            params = indicator["parameters"]
+            if params["fast_period"] >= params["slow_period"]:
+                errors.append(
+                    f"indicator {indicator['id']} requires fast_period < slow_period"
+                )
+
     known_ids = set(indicator_ids)
     for node in _walk(strategy):
         if node.get("type") == "indicator":

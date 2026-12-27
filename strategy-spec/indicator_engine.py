@@ -2,7 +2,7 @@
 
 Input bars must be ordered oldest to newest. One output snapshot is returned
 per input bar, so callers can feed adjacent snapshots to the expression evaluator.
-Warm-up values are represented by None and therefore evaluate as unavailable.
+Warm-up or mathematically undefined outputs are represented by None.
 """
 from __future__ import annotations
 
@@ -15,8 +15,11 @@ class IndicatorDefinitionError(ValueError):
     """Raised for invalid indicator definitions or malformed market bars."""
 
 
-_SUPPORTED = {"sma", "ema", "rsi", "atr", "volume_sma"}
-_DEFAULT_SOURCE = {"sma": "close", "ema": "close", "rsi": "close", "volume_sma": "volume"}
+_SUPPORTED = {"sma", "ema", "rsi", "atr", "volume_sma", "macd", "bollinger_bands"}
+_DEFAULT_SOURCE = {
+    "sma": "close", "ema": "close", "rsi": "close",
+    "volume_sma": "volume", "macd": "close", "bollinger_bands": "close",
+}
 _VALID_SOURCES = {"open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"}
 
 
@@ -143,18 +146,82 @@ def _atr(bars: Sequence[Mapping[str, Any]], period: int) -> list[float | None]:
     return result
 
 
+def _macd(
+    values: list[float], fast_period: int, slow_period: int, signal_period: int
+) -> list[dict[str, float | None]]:
+    fast = _ema(values, fast_period)
+    slow = _ema(values, slow_period)
+    macd_values: list[float | None] = [
+        None if fast_value is None or slow_value is None else fast_value - slow_value
+        for fast_value, slow_value in zip(fast, slow)
+    ]
+
+    signal: list[float | None] = [None] * len(values)
+    available = [(index, value) for index, value in enumerate(macd_values) if value is not None]
+    if len(available) >= signal_period:
+        seed_items = available[:signal_period]
+        previous = sum(value for _, value in seed_items) / signal_period
+        signal[seed_items[-1][0]] = previous
+        alpha = 2.0 / (signal_period + 1.0)
+        for index, value in available[signal_period:]:
+            previous = alpha * value + (1.0 - alpha) * previous
+            signal[index] = previous
+
+    outputs: list[dict[str, float | None]] = []
+    for macd_value, signal_value in zip(macd_values, signal):
+        histogram = (
+            None if macd_value is None or signal_value is None
+            else macd_value - signal_value
+        )
+        outputs.append({
+            "macd": macd_value,
+            "signal": signal_value,
+            "histogram": histogram,
+        })
+    return outputs
+
+
+def _bollinger_bands(
+    values: list[float], period: int, deviation: float
+) -> list[dict[str, float | None]]:
+    outputs: list[dict[str, float | None]] = []
+    for index in range(len(values)):
+        if index < period - 1:
+            outputs.append({
+                "middle": None, "upper": None, "lower": None,
+                "bandwidth": None, "percent_b": None,
+            })
+            continue
+
+        window = values[index - period + 1:index + 1]
+        middle = sum(window) / period
+        variance = sum((value - middle) ** 2 for value in window) / period
+        standard_deviation = math.sqrt(variance)
+        upper = middle + deviation * standard_deviation
+        lower = middle - deviation * standard_deviation
+        width = upper - lower
+        bandwidth = None if middle == 0.0 else 100.0 * width / abs(middle)
+        percent_b = None if width == 0.0 else (values[index] - lower) / width
+        outputs.append({
+            "middle": middle,
+            "upper": upper,
+            "lower": lower,
+            "bandwidth": bandwidth,
+            "percent_b": percent_b,
+        })
+    return outputs
+
+
 def compute_indicator_series(
     definitions: Sequence[Mapping[str, Any]],
     bars: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, dict[str, float | None]]]:
     """Compute configured indicator snapshots for oldest-to-newest completed bars.
 
-    The return value has one entry per input bar:
-      [{"ema_fast": {"value": 1.23}, "atr": {"value": None}}, ...]
-
-    SMA/EMA/RSI support the configured source field. ATR always uses OHLC true
-    range. volume_sma defaults to volume. MACD and Bollinger Bands are deliberately
-    rejected until their multi-output contracts are implemented.
+    Simple indicators expose {"value": number_or_none}. MACD exposes
+    macd/signal/histogram. Bollinger Bands exposes middle/upper/lower/bandwidth/
+    percent_b. Every declared output key is present from the first bar, with
+    None used for warm-up and mathematically undefined values.
     """
     if not isinstance(definitions, Sequence) or isinstance(definitions, (str, bytes)):
         raise IndicatorDefinitionError("definitions must be a sequence")
@@ -184,22 +251,56 @@ def compute_indicator_series(
         if not isinstance(parameters, Mapping):
             raise IndicatorDefinitionError(f"parameters for {indicator_id} must be an object")
 
-        period = _period(parameters, indicator_id)
         if indicator_type == "atr":
-            values = _atr(bars, period)
+            period = _period(parameters, indicator_id)
+            outputs = [{"value": value} for value in _atr(bars, period)]
         else:
             source = parameters.get("source", _DEFAULT_SOURCE[indicator_type])
             if source not in _VALID_SOURCES:
                 raise IndicatorDefinitionError(f"unsupported source for {indicator_id}: {source}")
-            source_values = [_source_value(bar, source, index) for index, bar in enumerate(bars)]
-            if indicator_type == "sma" or indicator_type == "volume_sma":
-                values = _sma(source_values, period)
-            elif indicator_type == "ema":
-                values = _ema(source_values, period)
-            else:
-                values = _rsi(source_values, period)
+            source_values = [
+                _source_value(bar, source, index) for index, bar in enumerate(bars)
+            ]
 
-        for index, value in enumerate(values):
-            snapshots[index][indicator_id] = {"value": value}
+            if indicator_type == "macd":
+                fast_period = parameters.get("fast_period")
+                slow_period = parameters.get("slow_period")
+                signal_period = parameters.get("signal_period")
+                for name, value in (
+                    ("fast_period", fast_period),
+                    ("slow_period", slow_period),
+                    ("signal_period", signal_period),
+                ):
+                    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                        raise IndicatorDefinitionError(
+                            f"indicator {indicator_id} requires integer {name} >= 1"
+                        )
+                if fast_period >= slow_period:
+                    raise IndicatorDefinitionError(
+                        f"indicator {indicator_id} requires fast_period < slow_period"
+                    )
+                outputs = _macd(source_values, fast_period, slow_period, signal_period)
+
+            elif indicator_type == "bollinger_bands":
+                period = _period(parameters, indicator_id)
+                deviation = _number(parameters.get("deviation", 2.0), f"indicator {indicator_id} deviation")
+                if deviation <= 0.0:
+                    raise IndicatorDefinitionError(
+                        f"indicator {indicator_id} requires deviation > 0"
+                    )
+                outputs = _bollinger_bands(source_values, period, deviation)
+
+            else:
+                period = _period(parameters, indicator_id)
+                if indicator_type in ("sma", "volume_sma"):
+                    values = _sma(source_values, period)
+                elif indicator_type == "ema":
+                    values = _ema(source_values, period)
+                else:
+                    values = _rsi(source_values, period)
+                outputs = [{"value": value} for value in values]
+
+        for index, output_map in enumerate(outputs):
+            snapshots[index][indicator_id] = output_map
 
     return snapshots

@@ -147,7 +147,53 @@
             },
             "additionalProperties": false
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "macd"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "parameters": {
+                  "required": [
+                    "fast_period",
+                    "slow_period",
+                    "signal_period"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "bollinger_bands"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "parameters": {
+                  "required": [
+                    "period"
+                  ]
+                }
+              }
+            }
+          }
+        ]
       }
     },
     "entry_rules": {
