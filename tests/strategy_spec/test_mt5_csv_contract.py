@@ -69,6 +69,23 @@ class MT5CsvContractTests(unittest.TestCase):
         self.assertEqual(result["account_mode"], "demo")
         self.assertEqual(result["timestamp"], "2026-12-27T10:00:01Z")
 
+    def test_sell_fill_csv_uses_bid_as_executable_reference(self):
+        result = self.parser()(sample_csv_row(
+            side="sell", bid="2650.00", ask="2650.20",
+            reference_price="2650.00", fill_price="2649.98",
+        ))
+        self.assertEqual(result["reference_price"], 2650.00)
+        self.assertAlmostEqual(result["signed_slippage_price"], 0.02)
+
+    def test_csv_row_does_not_copy_unrecognized_or_sensitive_fields(self):
+        result = self.parser()(sample_csv_row(
+            account_number="12345678", password="do-not-store",
+            access_token="secret",
+        ))
+        self.assertNotIn("account_number", result)
+        self.assertNotIn("password", result)
+        self.assertNotIn("access_token", result)
+
     def test_fill_csv_rejects_reference_price_that_disagrees_with_side_quote(self):
         with self.assertRaisesRegex(ExecutionResearchError, "reference_price"):
             self.parser()(sample_csv_row(reference_price="2650.00"))
