@@ -43,6 +43,18 @@ class StrategySpecificationTests(unittest.TestCase):
         strategy["partial_exits"].pop()
         self.assertTrue(validate_strategy(strategy))
 
+    def test_duplicate_indicator_ids_are_rejected(self):
+        strategy = json.loads(json.dumps(self.valid_strategy))
+        strategy["indicators"][1]["id"] = strategy["indicators"][0]["id"]
+        self.assertTrue(any("indicator ids must be unique" in e for e in validate_strategy(strategy)))
+
+    def test_fixed_lot_mode_does_not_require_risk_percent(self):
+        strategy = json.loads(json.dumps(self.valid_strategy))
+        strategy["risk"]["sizing_method"] = "fixed_lot"
+        strategy["risk"]["fixed_lot"] = 0.1
+        strategy["risk"].pop("risk_percent")
+        self.assertEqual(validate_strategy(strategy), [])
+
 
 if __name__ == "__main__":
     unittest.main()
