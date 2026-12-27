@@ -119,3 +119,65 @@ class JournalRecoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JournalFileTests(unittest.TestCase):
+    def test_append_and_replay_uses_versioned_integrity_framing(self):
+        import tempfile
+        from pathlib import Path
+        from mt5_execution_journal import append_event, replay_journal
+
+        event = prepared()
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "execution.journal"
+            append_event(journal, event)
+            records = replay_journal(journal)
+            self.assertEqual(records, [event])
+            raw = journal.read_bytes()
+            self.assertIn(b'"schema_version":1', raw)
+            self.assertTrue(raw.endswith(b"\n"))
+
+    def test_replay_ignores_only_incomplete_trailing_append(self):
+        import tempfile
+        from pathlib import Path
+        from mt5_execution_journal import append_event, replay_journal
+
+        event = prepared()
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "execution.journal"
+            append_event(journal, event)
+            with journal.open("ab") as handle:
+                handle.write(b"00000040:deadbeef")
+            self.assertEqual(replay_journal(journal), [event])
+
+    def test_replay_rejects_corruption_in_middle_of_journal(self):
+        import tempfile
+        from pathlib import Path
+        from mt5_execution_journal import append_event, replay_journal
+
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "execution.journal"
+            append_event(journal, prepared())
+            append_event(journal, ack())
+            raw = bytearray(journal.read_bytes())
+            first_record_end = raw.index(b"\n") + 1
+            raw[first_record_end + 5] ^= 1
+            journal.write_bytes(raw)
+            with self.assertRaisesRegex(MT5JournalError, "checksum|corrupt"):
+                replay_journal(journal)
+
+    def test_append_is_idempotent_for_exact_event_and_rejects_conflicting_id(self):
+        import tempfile
+        from pathlib import Path
+        from mt5_execution_journal import append_event, replay_journal
+
+        event = prepared()
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "execution.journal"
+            append_event(journal, event)
+            original_size = journal.stat().st_size
+            append_event(journal, dict(event))
+            self.assertEqual(journal.stat().st_size, original_size)
+            with self.assertRaisesRegex(MT5JournalError, "event_id"):
+                append_event(journal, dict(event, bid="2649.99"))
+            self.assertEqual(replay_journal(journal), [event])
