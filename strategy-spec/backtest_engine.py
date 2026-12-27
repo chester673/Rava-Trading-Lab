@@ -229,6 +229,14 @@ def run_backtest(
         raise BacktestEngineError("invalid strategy: " + "; ".join(errors))
     if strategy.get("session_filters"):
         raise BacktestEngineError("session filters are not supported yet; refusing to ignore them")
+    if strategy["market"].get("price_basis", "broker_default") not in ("mid", "broker_default"):
+        raise BacktestEngineError("v1 OHLC simulator requires mid or broker_default price_basis")
+    if risk_limit := strategy["risk"].get("daily_risk_limit_percent"):
+        raise BacktestEngineError("daily_risk_limit_percent is not implemented in Backtest Engine v1")
+    if strategy["risk"].get("max_open_positions", 1) != 1:
+        raise BacktestEngineError("Backtest Engine v1 supports exactly one open position")
+    if any("bid" in item or "ask" in item for item in bars):
+        raise BacktestEngineError("v1 requires mid-price OHLC bars; bid/ask quote fields are not consumed")
     for stage in strategy["partial_exits"]:
         if stage.get("move_stop_to") == "trailing":
             raise BacktestEngineError("trailing stop semantics are not defined in Backtest Engine v1")
@@ -325,13 +333,26 @@ def run_backtest(
                     strategy, completed, snapshots, signal_index, direction, entry_fill, point_size
                 )
                 sizing = risk.get("sizing_method")
+                effective_max_lot = min(
+                    cost_model.maximum_lot,
+                    float(risk.get("max_lot", cost_model.maximum_lot)),
+                )
+                sizing_model = BacktestCostModel(
+                    spread_price=cost_model.spread_price,
+                    slippage_price_per_side=cost_model.slippage_price_per_side,
+                    commission_per_lot_per_side=cost_model.commission_per_lot_per_side,
+                    price_value_per_unit_per_lot=cost_model.price_value_per_unit_per_lot,
+                    minimum_lot=cost_model.minimum_lot,
+                    lot_step=cost_model.lot_step,
+                    maximum_lot=effective_max_lot,
+                )
                 try:
                     lots = calculate_position_size(
                         balance=balance,
                         risk_percent=float(risk["risk_percent"]) if sizing == "risk_percent" else None,
                         fixed_lot=float(risk["fixed_lot"]) if sizing == "fixed_lot" else None,
                         stop_distance=risk_distance,
-                        model=cost_model,
+                        model=sizing_model,
                     )
                 except (BacktestCostError, KeyError, TypeError, ValueError) as exc:
                     raise BacktestEngineError(f"position sizing failed: {exc}") from exc
