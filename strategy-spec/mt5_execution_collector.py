@@ -132,6 +132,175 @@ def normalize_mt5_demo_csv_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+
+def normalize_mt5_demo_csv_batch(
+    fill_rows: Any,
+    request_rows: Any,
+    *,
+    completed_order_ids: Any = (),
+) -> list[dict[str, Any]]:
+    """Validate a batch of fill rows against their originating request rows.
+
+    Duplicate deal IDs are rejected across the whole batch. Each fill must
+    correlate to exactly one demo XAUUSD request and preserve its order
+    metadata and pre-submission quote. Aggregate fills may not exceed the
+    requested volume. Exact volume equality is required only for order IDs
+    explicitly listed in completed_order_ids; omitted IDs are treated as
+    potentially still in progress.
+    """
+    if isinstance(fill_rows, (str, bytes, Mapping)):
+        raise ExecutionResearchError("fill_rows must be an iterable of CSV row objects")
+    if isinstance(request_rows, (str, bytes, Mapping)):
+        raise ExecutionResearchError("request_rows must be an iterable of CSV row objects")
+    if isinstance(completed_order_ids, (str, bytes, Mapping)):
+        raise ExecutionResearchError("completed_order_ids must be an iterable of order IDs")
+
+    try:
+        raw_fills = list(fill_rows)
+        raw_requests = list(request_rows)
+        completed = {_required_id(value, "completed_order_id")
+                     for value in completed_order_ids}
+    except TypeError as exc:
+        raise ExecutionResearchError("batch inputs must be iterable") from exc
+
+    requests: dict[str, dict[str, Any]] = {}
+    for row in raw_requests:
+        if not isinstance(row, Mapping):
+            raise ExecutionResearchError("MT5 request CSV row must be an object")
+        missing = [field for field in MT5_REQUEST_CSV_FIELDS if field not in row]
+        if missing:
+            raise ExecutionResearchError(
+                "missing required request CSV field(s): " + ", ".join(missing)
+            )
+        order_id = _csv_text(row, "order_id")
+        if order_id in requests:
+            raise ExecutionResearchError(f"duplicate request order_id: {order_id}")
+        account_mode = _csv_text(row, "account_mode").lower()
+        if account_mode != "demo":
+            raise ExecutionResearchError("MT5 batch accepts demo requests only")
+        symbol = _csv_text(row, "symbol")
+        if symbol != "XAUUSD":
+            raise ExecutionResearchError("MT5 batch accepts exact XAUUSD requests only")
+        side = _csv_text(row, "side").lower()
+        if side not in ("buy", "sell"):
+            raise ExecutionResearchError("request side must be buy or sell")
+        bid = _csv_float(row, "bid")
+        ask = _csv_float(row, "ask")
+        if bid <= 0 or ask < bid:
+            raise ExecutionResearchError("request Bid/Ask quote is invalid")
+        volume = _csv_float(row, "volume_lots")
+        pip_size = _csv_float(row, "pip_size")
+        if volume <= 0:
+            raise ExecutionResearchError("request volume_lots must be positive")
+        if pip_size <= 0:
+            raise ExecutionResearchError("request pip_size must be positive")
+
+        requests[order_id] = {
+            "request_time_utc": _csv_text(row, "request_time_utc"),
+            "broker": _csv_text(row, "broker"),
+            "account_type": _csv_text(row, "account_type"),
+            "account_mode": account_mode,
+            "symbol": symbol,
+            "side": side,
+            "role": _csv_text(row, "role"),
+            "bid": bid,
+            "ask": ask,
+            "volume_lots": volume,
+            "pip_size": pip_size,
+            "session": _csv_text(row, "session"),
+            "volatility_regime": _csv_text(row, "volatility_regime"),
+        }
+
+    unknown_completed = completed - set(requests)
+    if unknown_completed:
+        raise ExecutionResearchError(
+            "completed_order_ids contain unknown order(s): "
+            + ", ".join(sorted(unknown_completed))
+        )
+
+    observations: list[dict[str, Any]] = []
+    seen_deals: set[str] = set()
+    volume_by_order: dict[str, float] = {}
+    for row in raw_fills:
+        observation = normalize_mt5_demo_csv_row(row)
+        deal_id = observation["source_deal_id"]
+        if deal_id in seen_deals:
+            raise ExecutionResearchError(f"duplicate deal_id: {deal_id}")
+        seen_deals.add(deal_id)
+
+        order_id = observation["source_order_id"]
+        request = requests.get(order_id)
+        if request is None:
+            raise ExecutionResearchError(
+                f"fill order_id {order_id} has no matching request"
+            )
+
+        comparisons = {
+            "broker": observation["broker"],
+            "account_type": observation["account_type"],
+            "account_mode": observation["account_mode"],
+            "symbol": observation["symbol"],
+            "side": observation["side"],
+            "session": observation["session"],
+            "volatility_regime": observation["volatility_regime"],
+            "timestamp_request": _csv_text(row, "request_time_utc"),
+            "order_role": _csv_text(row, "order_role"),
+        }
+        expected = {
+            "broker": request["broker"],
+            "account_type": request["account_type"],
+            "account_mode": request["account_mode"],
+            "symbol": request["symbol"],
+            "side": request["side"],
+            "session": request["session"],
+            "volatility_regime": request["volatility_regime"],
+            "timestamp_request": request["request_time_utc"],
+            "order_role": request["role"],
+        }
+        for field, value in comparisons.items():
+            if value != expected[field]:
+                raise ExecutionResearchError(
+                    f"fill {deal_id} {field} does not match request {order_id}"
+                )
+        for field in ("bid", "ask"):
+            fill_quote = _csv_float(row, field)
+            if not math.isclose(
+                fill_quote, request[field], rel_tol=1e-12, abs_tol=1e-9
+            ):
+                raise ExecutionResearchError(
+                    f"fill {deal_id} {field} does not match request {order_id}"
+                )
+        if not math.isclose(
+            observation["pip_size"], request["pip_size"],
+            rel_tol=1e-12, abs_tol=1e-12,
+        ):
+            raise ExecutionResearchError(
+                f"fill {deal_id} pip_size does not match request {order_id}"
+            )
+
+        volume_by_order[order_id] = (
+            volume_by_order.get(order_id, 0.0) + observation["volume_lots"]
+        )
+        requested = request["volume_lots"]
+        if volume_by_order[order_id] > requested and not math.isclose(
+            volume_by_order[order_id], requested, rel_tol=1e-8, abs_tol=1e-8
+        ):
+            raise ExecutionResearchError(
+                f"aggregate fill volume for order {order_id} exceeds requested volume"
+            )
+        observations.append(observation)
+
+    for order_id in completed:
+        actual = volume_by_order.get(order_id, 0.0)
+        requested = requests[order_id]["volume_lots"]
+        if not math.isclose(actual, requested, rel_tol=1e-8, abs_tol=1e-8):
+            raise ExecutionResearchError(
+                f"completed order {order_id} fill volume {actual} "
+                f"does not match requested volume {requested}"
+            )
+
+    return observations
+
 def normalize_mt5_demo_fill(event: Mapping[str, Any]) -> dict[str, Any]:
     """Convert one MT5 deal/fill event into the execution research contract.
 
