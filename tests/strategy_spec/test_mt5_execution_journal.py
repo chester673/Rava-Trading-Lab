@@ -116,6 +116,29 @@ class JournalRecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(MT5JournalError, "missing"):
             self.recover([row])
 
+    def test_accepts_approved_order_bound_and_deal_recorded_event_names(self):
+        order_bound = ack(kind="ORDER_BOUND")
+        deal_recorded = fill()
+        deal_recorded["event_type"] = "DEAL_RECORDED"
+        result = self.recover([prepared(), order_bound, deal_recorded])
+        self.assertEqual(len(result["request_rows"]), 1)
+        self.assertEqual(result["request_rows"][0]["order_id"], "ORDER-1")
+        self.assertEqual(len(result["fill_rows"]), 1)
+        self.assertEqual(result["fill_rows"][0]["deal_id"], "DEAL-1")
+
+    def test_rejects_prepared_request_without_correlation_tag(self):
+        with self.assertRaisesRegex(MT5JournalError, "client_tag"):
+            self.recover([prepared(client_tag="")])
+
+    def test_rejects_order_ticket_reused_by_distinct_requests(self):
+        first = prepared(client_tag="RAVA-REQ-0001")
+        second = prepared(event_id="EV-10", local_id="REQ-2", client_tag="RAVA-REQ-0002")
+        first_bound = ack(event_id="EV-2", local_id="REQ-1", order_id="ORDER-SHARED", kind="ORDER_BOUND")
+        second_bound = ack(event_id="EV-11", local_id="REQ-2", order_id="ORDER-SHARED", kind="ORDER_BOUND")
+        second_bound["client_tag"] = "RAVA-REQ-0002"
+        with self.assertRaisesRegex(MT5JournalError, "multiple requests"):
+            self.recover([first, second, first_bound, second_bound])
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -126,7 +149,6 @@ class JournalFileTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from mt5_execution_journal import append_event, replay_journal
-
         event = prepared()
         with tempfile.TemporaryDirectory() as directory:
             journal = Path(directory) / "execution.journal"
@@ -141,7 +163,6 @@ class JournalFileTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from mt5_execution_journal import append_event, replay_journal
-
         event = prepared()
         with tempfile.TemporaryDirectory() as directory:
             journal = Path(directory) / "execution.journal"
@@ -154,7 +175,6 @@ class JournalFileTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from mt5_execution_journal import append_event, replay_journal
-
         with tempfile.TemporaryDirectory() as directory:
             journal = Path(directory) / "execution.journal"
             append_event(journal, prepared())
@@ -170,7 +190,6 @@ class JournalFileTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from mt5_execution_journal import append_event, replay_journal
-
         event = prepared()
         with tempfile.TemporaryDirectory() as directory:
             journal = Path(directory) / "execution.journal"
@@ -181,44 +200,3 @@ class JournalFileTests(unittest.TestCase):
             with self.assertRaisesRegex(MT5JournalError, "event_id"):
                 append_event(journal, dict(event, bid="2649.99"))
             self.assertEqual(replay_journal(journal), [event])
-
-
-    def test_accepts_approved_order_bound_and_deal_recorded_event_names(self):
-        order_bound = ack(kind="ORDER_BOUND")
-        deal_recorded = fill()
-        deal_recorded["event_type"] = "DEAL_RECORDED"
-
-        result = self.recover([prepared(), order_bound, deal_recorded])
-
-        self.assertEqual(len(result["request_rows"]), 1)
-        self.assertEqual(result["request_rows"][0]["order_id"], "ORDER-1")
-        self.assertEqual(len(result["fill_rows"]), 1)
-        self.assertEqual(result["fill_rows"][0]["deal_id"], "DEAL-1")
-
-    def test_rejects_prepared_request_without_correlation_tag(self):
-        with self.assertRaisesRegex(MT5JournalError, "client_tag"):
-            self.recover([prepared(client_tag="")])
-
-    def test_rejects_order_ticket_reused_by_distinct_requests(self):
-        first = prepared(client_tag="RAVA-REQ-0001")
-        second = prepared(
-            event_id="EV-10",
-            local_id="REQ-2",
-            client_tag="RAVA-REQ-0002",
-        )
-        first_bound = ack(
-            event_id="EV-2",
-            local_id="REQ-1",
-            order_id="ORDER-SHARED",
-            kind="ORDER_BOUND",
-        )
-        second_bound = ack(
-            event_id="EV-11",
-            local_id="REQ-2",
-            order_id="ORDER-SHARED",
-            kind="ORDER_BOUND",
-        )
-        second_bound["client_tag"] = "RAVA-REQ-0002"
-
-        with self.assertRaisesRegex(MT5JournalError, "multiple requests"):
-            self.recover([first, second, first_bound, second_bound])
