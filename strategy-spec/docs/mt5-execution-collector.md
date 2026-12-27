@@ -30,6 +30,7 @@ connector and contains no live-account order path.
   `ACCOUNT_TRADE_MODE_DEMO`, and the chart symbol must be exactly `XAUUSD`.
 - `MaxSpreadPrice`, `StopLossDistancePrice`, and `PipSize` must each be
   explicitly configured above zero. The EA never infers pip size from digits.
+  The spread cap gates new entries; timed exits prioritize reducing exposure.
 - Volume must fit broker min/max/step and the configured maximum lot cap.
 - Maximum experiment count is capped in code at 20; default is 5.
 - Only one position on XAUUSD is permitted at a time. Any existing position
