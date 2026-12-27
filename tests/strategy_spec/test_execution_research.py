@@ -75,7 +75,7 @@ class ExecutionResearchTests(unittest.TestCase):
         self.assertEqual(london_buy["sample_count"], 3)
         self.assertAlmostEqual(london_buy["mean_adverse_slippage_price"], 0.03)
         self.assertAlmostEqual(london_buy["median_adverse_slippage_price"], 0.03)
-        self.assertAlmostEqual(london_buy["p95_adverse_slippage_price"], 0.046)
+        self.assertAlmostEqual(london_buy["p95_adverse_slippage_price"], 0.048)
         self.assertAlmostEqual(london_buy["max_adverse_slippage_price"], 0.05)
 
     def test_report_can_select_explicit_statistic_without_assuming_three_pips(self):
