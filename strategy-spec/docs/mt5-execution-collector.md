@@ -95,8 +95,12 @@ counter is intentionally not reset automatically when the EA is reattached.
 
 ## Verification status and limitations
 
-- Python adapter and repository tests: 87/87 passed in the user's local
-  Termux run before this MQL5 increment.
+- Baseline Python suite: 87/87 passed in the user's local Termux run
+  before the MQL5 EA and CSV-ingestion additions.
+- The 10 focused CSV contract tests passed in an isolated offline harness.
+  The actual EA request/fill header rows were separately compared with the
+  Python field contracts from the branch source. The complete repository
+  suite has not been rerun after the CSV-ingestion addition.
 - The MQL5 EA has been source-reviewed but has **not** been compiled in
   MetaEditor or exercised in an MT5 demo terminal.
 - No orders have been sent by this development work.
