@@ -6,6 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "strategy-spec"))
 
+from jsonschema import Draft202012Validator
+
 from validate import validate_strategy
 
 
@@ -14,6 +16,12 @@ class StrategySpecificationTests(unittest.TestCase):
     def setUpClass(cls):
         with (ROOT / "strategy-spec" / "examples" / "xauusd_m5_research.json").open() as f:
             cls.valid_strategy = json.load(f)
+
+    def test_all_json_schemas_are_valid_draft_2020_12(self):
+        for schema_path in (ROOT / "strategy-spec" / "schema", ROOT / "contracts"):
+            for path in schema_path.glob("*.schema.json"):
+                with path.open(encoding="utf-8") as source:
+                    Draft202012Validator.check_schema(json.load(source))
 
     def test_valid_xauusd_example_is_accepted(self):
         self.assertEqual(validate_strategy(self.valid_strategy), [])
