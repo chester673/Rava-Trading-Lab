@@ -437,6 +437,8 @@ def reconcile_execution_history(
         ticket = str(broker_order.get("ticket", ""))
         if not ticket:
             return result("halted", reason="matched MT5 order has no ticket")
+        if broker_order.get("comment") != str(prepared_event.get("client_tag", "")):
+            return result("halted", reason=f"order {ticket} client_tag conflicts with journal")
         if broker_order.get("symbol") != "XAUUSD":
             return result("halted", reason=f"order {ticket} has unexpected symbol")
         if str(broker_order.get("side", "")).lower() != str(
@@ -494,6 +496,7 @@ def reconcile_execution_history(
         if local_id in prepared_by_id
     }
     new_deal_ids: set[str] = set()
+    seen_history_deal_ids: set[str] = set()
     for broker_deal in deal_rows:
         if not isinstance(broker_deal, Mapping):
             return result("halted", reason="MT5 history contains a non-object deal")
@@ -503,6 +506,9 @@ def reconcile_execution_history(
         deal_ticket = str(broker_deal.get("ticket", ""))
         if not deal_ticket:
             return result("halted", reason="matched MT5 deal has no ticket")
+        if deal_ticket in seen_history_deal_ids:
+            return result("halted", reason=f"duplicate deal ticket in MT5 history: {deal_ticket}")
+        seen_history_deal_ids.add(deal_ticket)
         request = request_by_order[order_ticket]
         try:
             price = float(broker_deal.get("price"))
