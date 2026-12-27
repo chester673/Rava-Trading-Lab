@@ -15,7 +15,7 @@ class MT5JournalError(ValueError):
 
 MT5_JOURNAL_FIELDS = (
     "event_id", "event_type", "event_time_utc", "local_request_id",
-    "order_id", "deal_id", "request_time_utc", "broker", "account_type",
+    "client_tag", "order_id", "deal_id", "request_time_utc", "broker", "account_type",
     "account_mode", "symbol", "side", "role", "bid", "ask",
     "requested_volume_lots", "pip_size", "session", "volatility_regime",
     "fill_price", "fill_volume_lots", "deal_time_msc",
@@ -113,6 +113,7 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             volume = _number(row, "requested_volume_lots", positive=True)
             pip_size = _number(row, "pip_size", positive=True)
             prepared[local_id] = {
+                "client_tag": _text(row, "client_tag"),
                 "request_time_utc": _text(row, "request_time_utc"),
                 "broker": _text(row, "broker"),
                 "account_type": _text(row, "account_type"),
@@ -142,6 +143,11 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             )
 
         if event_type in ("ORDER_ACCEPTED", "ORDER_RECOVERED"):
+            client_tag = _text(row, "client_tag")
+            if client_tag != request["client_tag"]:
+                raise MT5JournalError(
+                    f"client_tag does not match local_request_id {local_id}"
+                )
             order_id = _text(row, "order_id")
             if request["order_id"] and request["order_id"] != order_id:
                 raise MT5JournalError(f"local_request_id {local_id} maps to multiple orders")
