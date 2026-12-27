@@ -54,12 +54,14 @@ def _number(row: Mapping[str, Any], field: str, *, positive: bool = False) -> fl
 def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Replay journal events into canonical request/fill CSV rows.
 
-    Event types:
+    Canonical event types:
       REQUEST_PREPARED: durable quote + request metadata, written before send.
-      ORDER_ACCEPTED: broker order ID returned by MT5.
+      ORDER_BOUND: broker order ID returned by MT5.
       ORDER_RECOVERED: order ID reconciled after restart by exact client tag.
-      FILL_CAPTURED: one durable event per deal/partial fill.
-      ORDER_FINALIZED: order lifecycle is known to have ended.
+      DEAL_RECORDED: one durable event per deal/partial fill.
+      REQUEST_STATE: lifecycle state; state="finalized" closes the order.
+    Legacy ORDER_ACCEPTED, FILL_CAPTURED, and ORDER_FINALIZED names remain
+    accepted for backward compatibility.
 
     Exact duplicate event IDs are idempotent. Conflicting event-ID reuse,
     ambiguous IDs, unmatched fills, and non-demo/non-XAUUSD data fail closed.
@@ -135,8 +137,14 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             }
             continue
 
-        if event_type not in (
-            "ORDER_ACCEPTED", "ORDER_RECOVERED", "FILL_CAPTURED", "ORDER_FINALIZED"
+        aliases = {
+            "ORDER_ACCEPTED": "ORDER_BOUND",
+            "FILL_CAPTURED": "DEAL_RECORDED",
+            "ORDER_FINALIZED": "REQUEST_STATE",
+        }
+        canonical_type = aliases.get(event_type, event_type)
+        if canonical_type not in (
+            "ORDER_BOUND", "ORDER_RECOVERED", "DEAL_RECORDED", "REQUEST_STATE"
         ):
             raise MT5JournalError(f"unsupported event_type: {event_type}")
 
@@ -146,7 +154,7 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 f"{event_type} references unknown local_request_id: {local_id}"
             )
 
-        if event_type in ("ORDER_ACCEPTED", "ORDER_RECOVERED"):
+        if canonical_type in ("ORDER_BOUND", "ORDER_RECOVERED"):
             client_tag = _text(row, "client_tag")
             if client_tag != request["client_tag"]:
                 raise MT5JournalError(
@@ -162,7 +170,7 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             order_to_local[order_id] = local_id
             continue
 
-        if event_type == "FILL_CAPTURED":
+        if canonical_type == "DEAL_RECORDED":
             order_id = _text(row, "order_id")
             deal_id = _text(row, "deal_id")
             if not request["order_id"] or request["order_id"] != order_id:
@@ -209,7 +217,12 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             })
             continue
 
-        if event_type == "ORDER_FINALIZED":
+        if canonical_type == "REQUEST_STATE":
+            state = _text(row, "state").lower() if "state" in row else (
+                "finalized" if event_type == "ORDER_FINALIZED" else ""
+            )
+            if state != "finalized":
+                raise MT5JournalError("REQUEST_STATE state must be finalized")
             order_id = _text(row, "order_id")
             if not request["order_id"] or request["order_id"] != order_id:
                 raise MT5JournalError(
