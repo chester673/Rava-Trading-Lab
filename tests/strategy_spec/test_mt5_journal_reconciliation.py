@@ -180,6 +180,46 @@ class MT5JournalReconciliationTests(unittest.TestCase):
         self.assertIn("volume", result["halt_reason"].lower())
         self.assertEqual(result["new_fill_rows"], [])
 
+
+    def test_does_not_duplicate_canonical_deal_recorded_event(self):
+        canonical_order = accepted()
+        canonical_order["event_type"] = "ORDER_BOUND"
+        canonical_fill = {
+            **prepared(),
+            "event_id": "EV-3", "event_type": "DEAL_RECORDED",
+            "event_time_utc": "2026-12-28T10:00:02Z",
+            "order_id": "ORDER-1", "deal_id": "DEAL-1",
+            "fill_price": "2650.25", "fill_volume_lots": "0.01",
+            "deal_time_msc": "1798452001000",
+        }
+        result = self.reconcile(
+            [prepared(), canonical_order, canonical_fill],
+            [order()],
+            [deal()],
+        )
+        self.assertEqual(result["status"], "recovered")
+        self.assertEqual(result["new_fill_rows"], [])
+        self.assertFalse(any(
+            event.get("deal_id") == "DEAL-1" for event in result["new_events"]
+        ))
+
+    def test_canonical_request_state_finalization_enforces_full_fill_volume(self):
+        canonical_order = accepted()
+        canonical_order["event_type"] = "ORDER_BOUND"
+        finalized = accepted()
+        finalized.update({
+            "event_id": "EV-3", "event_type": "REQUEST_STATE",
+            "event_time_utc": "2026-12-28T10:00:05Z",
+            "state": "finalized",
+        })
+        result = self.reconcile(
+            [prepared(), canonical_order, finalized],
+            [order()],
+            [deal(volume="0.004")],
+        )
+        self.assertEqual(result["status"], "halted")
+        self.assertIn("volume", result["halt_reason"].lower())
+
     def test_keeps_nonfinalized_partial_order_recoverable(self):
         result = self.reconcile(
             [prepared(), accepted()],
