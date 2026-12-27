@@ -8,9 +8,10 @@ The canonical, broker-independent contract shared by the Visual Builder, Code Ed
 - `examples/xauusd_m5_research.json`: illustrative XAUUSD M5 fixture; not a profitability claim.
 - `validate.py`: schema plus cross-field semantic validator.
 - `evaluator.py`: pure AST expression evaluator with available/unavailable results.
-- `indicator_engine.py`: deterministic SMA, EMA, RSI, ATR and volume-SMA calculations.
+- `indicator_engine.py`: deterministic SMA, EMA, RSI, ATR, volume-SMA, MACD and Bollinger Bands calculations.
 - `docs/expression-language.md`: AST node and runtime evaluation semantics.
-- `docs/indicator-engine.md`: indicator algorithms, warm-up rules and supported scope.
+- `docs/indicator-engine.md`: indicator algorithms, named outputs, warm-up rules and supported scope.
+- `docs/multi-output-indicators.md`: approved MACD and Bollinger Bands output contract.
 - `docs/versioning.md`: compatibility and migration policy.
 
 ## Architecture: JSON + AST
@@ -49,7 +50,6 @@ python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
 ## Scope note
 
 The v1 contract validator, reference expression evaluator and initial indicator
-engine are implemented. The indicator engine currently supports SMA, EMA, RSI,
-ATR and volume SMA. MACD, Bollinger Bands, backtesting, risk calculations and broker
-execution remain separate work. The evaluator consumes indicator snapshots and does
+engine are implemented. The indicator engine supports SMA, EMA, RSI, ATR, volume SMA, MACD and Bollinger
+Bands. Backtesting, risk calculations and broker execution remain separate work. The evaluator consumes indicator snapshots and does
 not calculate indicators itself.
