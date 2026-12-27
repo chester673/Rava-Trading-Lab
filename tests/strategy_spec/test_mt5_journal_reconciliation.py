@@ -94,7 +94,14 @@ class MT5JournalReconciliationTests(unittest.TestCase):
 
     def test_does_not_emit_a_deal_already_present_in_journal(self):
         result = self.reconcile(
-            [prepared(), accepted()],
+            [prepared(), accepted(), {
+                **prepared(),
+                "event_id": "EV-3", "event_type": "FILL_CAPTURED",
+                "event_time_utc": "2026-12-28T10:00:02Z",
+                "order_id": "ORDER-1", "deal_id": "DEAL-1",
+                "fill_price": "2650.25", "fill_volume_lots": "0.01",
+                "deal_time_msc": "1798452001000",
+            }],
             [order()],
             [deal()],
         )
