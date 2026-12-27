@@ -15,6 +15,20 @@ passes the normalized event through the same demo-only research adapter.
 `MT5_FILL_CSV_FIELDS` and `MT5_REQUEST_CSV_FIELDS` are the canonical ordered
 header contracts used by the offline compatibility tests.
 
+For cross-row integrity checks, pass the fill rows and request rows from their
+respective `csv.DictReader` instances to
+`normalize_mt5_demo_csv_batch(fill_rows, request_rows, completed_order_ids=...)`.
+The batch validator rejects duplicate deal IDs, fills without a matching
+request, mismatched request metadata or pre-submission quotes, non-positive
+fill volumes, and aggregate fill volume above the requested volume. An order
+listed in `completed_order_ids` must have an aggregate fill volume equal to
+its requested volume within a small floating-point tolerance. Orders omitted
+from that set may still be in progress, so a partial aggregate is accepted
+but may never exceed the request. The caller must only mark an order complete
+when its lifecycle is known to have ended; this adapter does not infer order
+completion from a CSV snapshot.
+
+
 - Demo accounts only; real accounts fail closed.
 - Exact `XAUUSD` symbol only; broker suffixes and aliases are rejected.
 - Buy reference price is the submission Ask; sell reference price is the
