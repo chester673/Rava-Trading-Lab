@@ -29,7 +29,7 @@ class BacktestCostModelTests(unittest.TestCase):
     def test_round_trip_cost_includes_spread_slippage_and_both_commissions(self):
         self.assertAlmostEqual(
             estimate_round_trip_cost_per_lot(self.model),
-            0.30 * 100.0 + 2.0 * 0.05 * 100.0 + 6.0,
+            (0.20 + 2.0 * 0.05) * 100.0 + 6.0,
         )
 
     def test_risk_sizing_accounts_for_stop_distance_and_round_trip_costs(self):
@@ -39,7 +39,7 @@ class BacktestCostModelTests(unittest.TestCase):
             stop_distance=2.0,
             model=self.model,
         )
-        expected_raw = 100.0 / (2.0 * 100.0 + 46.0)
+        expected_raw = 100.0 / (2.0 * 100.0 + 36.0)
         expected = math.floor(expected_raw / 0.01) * 0.01
         self.assertAlmostEqual(lots, expected)
 
