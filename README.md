@@ -47,7 +47,7 @@ backtesting and risk management platform.
 ## Development Roadmap
 
 1. Architecture and shared contracts
-2. Strategy Specification v1
+2. Strategy Specification v1 (JSON + AST contract)
 3. Backend foundation
 4. Android foundation
 5. Backtesting engine
@@ -58,5 +58,6 @@ backtesting and risk management platform.
 
 ## Current Status
 
-Foundation and documentation stage.
+Foundation and Strategy Specification v1 contract stage.
+JSON Schema, semantic validation, example fixture and CI tests are being established.
 Live trading is not implemented.
