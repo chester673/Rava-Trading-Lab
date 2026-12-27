@@ -1,0 +1,86 @@
+# MT5 Execution Collector Restart Recovery Design
+
+**Status:** Approved by the project owner on 2026-12-28  
+**Scope:** PR #4 branch `feat/mt5-xauusd-execution-collector`
+
+## Intent
+
+Preserve trustworthy request-to-order-to-deal relationships when the MT5 Expert Advisor restarts. Recovery must prefer missing data over incorrectly attributing a fill: uncertain or ambiguous records are excluded from slippage analysis and surfaced for review.
+
+## Goals
+
+- Persist a unique request correlation identifier and the executable Bid/Ask snapshot before submitting an experiment.
+- Carry the correlation identifier in the broker-visible order comment and bind it to the returned MT5 order identifier.
+- Record every deal independently, including partial fills, and deduplicate by deal ticket.
+- On startup, reconcile the local journal with MT5 active orders and available order/deal history.
+- Recover only exact, unambiguous matches; fail closed on missing, conflicting, or duplicate correlation.
+- Keep Demo-only restrictions, exact XAUUSD restriction, and the default-disabled experiment switch.
+
+## Non-goals
+
+- No live-account experiment submission or automated trading outside the existing explicitly enabled demo workflow.
+- No network service, cloud persistence, credentials, or account-login storage.
+- No inference based only on approximate time, price, volume, or side.
+- No claim of runtime correctness until MetaEditor compilation and MT5 demo validation are completed.
+
+## Approaches
+
+1. **Local append-only journal plus exact MT5 reconciliation (selected).** Persist request intent and quote before send; persist order binding and each deal event; replay journal and reconcile with MT5 history using a unique broker-visible correlation tag and exact identifiers. This is auditable and restart-safe while keeping the collector local.
+2. **Rebuild everything from MT5 history.** Simpler local state, but the history may not preserve the pre-send executable quote or a sufficiently unique client correlation. It cannot reliably reconstruct all slippage observations.
+3. **Heuristic matching by time/price/volume/side.** Rejected because similar experiments can collide and silently corrupt broker-specific slippage statistics.
+
+## Design
+
+### Journal records
+
+Use a versioned, append-only local journal under the MT5 terminal's Files area. Each record has a schema version, event type, unique event identifier, correlation identifier, UTC event timestamp, and the minimal event-specific fields. Required event types:
+
+- `REQUEST_PREPARED`: unique correlation ID, symbol, side, requested volume, executable Bid/Ask, reference price, pip size, broker/account-type labels, demo mode, session/regime labels, and request timestamp.
+- `ORDER_BOUND`: correlation ID, MT5 order ticket, and response timestamp.
+- `DEAL_RECORDED`: correlation ID, order ticket, deal ticket, fill price, actual volume, deal timestamp, and order role.
+- `REQUEST_STATE`: explicit terminal/reconciliation state when known; never infer completion merely because the EA restarted.
+
+Do not store account login, passwords, tokens, or server credentials. Use a unique correlation ID per experiment; broker-visible comment must carry that ID within MT5 comment length limits, with a deterministic compact representation and collision check.
+
+### Write ordering and durability
+
+1. Generate correlation ID and capture the executable quote.
+2. Append and flush `REQUEST_PREPARED`.
+3. Only then submit the demo request.
+4. When the order ticket is returned, append and flush `ORDER_BOUND`.
+5. For each deal transaction, append and flush `DEAL_RECORDED` before updating derived CSV output.
+6. If a crash occurs between broker acceptance and local order binding, startup reconciliation searches MT5 order/deal history for the exact correlation comment. Zero matches remain unresolved; multiple matches halt new experiments and require review.
+
+Journal writes must detect incomplete trailing records. Replay may ignore only a provably incomplete final append; malformed records in the middle, invalid checksums/length framing, or conflicting duplicate IDs fail closed. Derived CSV files are rebuildable outputs, not the source of truth.
+
+### Startup recovery
+
+- Replay the journal and validate schema versions, event ordering, unique event IDs, unique correlation IDs, order bindings, and deal-ticket deduplication.
+- Query available MT5 active orders and history for the configured symbol and relevant experiment window.
+- Match only by exact correlation comment and/or already journaled order/deal ticket. Do not match by approximate price/time/volume.
+- Append missing exact order/deal observations idempotently.
+- Treat a deal ticket already present in the journal as a duplicate and do not emit it again.
+- Preserve partial orders as partial until MT5 history establishes their final state. A completed order must satisfy the requested-vs-filled volume contract; underfill/overfill or contradictory history remains unresolved and excluded from analysis.
+- Do not submit a new experiment while unresolved or ambiguous prior requests exist.
+
+### Failure behavior
+
+- Missing or ambiguous correlation: mark unresolved, do not create an observation.
+- Duplicate correlation across distinct orders: halt new experiments.
+- Duplicate deal ticket: ignore as already recorded, after verifying the existing record agrees.
+- Conflicting duplicate deal ticket or order binding: halt and require review.
+- Journal corruption beyond a provably incomplete final record: halt; do not silently reset or overwrite.
+- MT5 history unavailable/incomplete: remain in recovery-required state; do not assume there were no fills.
+
+## Tests and verification
+
+Python tests cover journal replay, idempotency, exact correlation, malformed/truncated records, duplicate and conflicting IDs, partial-fill aggregation, and fail-closed recovery states. The owner confirmed 116/116 repository Python tests passed on the current PR head on 2026-12-28.
+
+MQL5 integration still requires source review, MetaEditor compilation, and controlled MT5 demo runtime validation. Until then, no claim is made that the EA itself performs durable recovery. The experiment input remains disabled by default.
+
+## Constraints
+
+- Keep changes on `feat/mt5-xauusd-execution-collector`.
+- PR #4 remains open and Draft.
+- Do not merge PR #4 or alter `main` without explicit approval.
+- Never send experimental orders on a real account.
