@@ -119,6 +119,18 @@ completed order IDs and unresolved local request IDs. Feed those rows to
 `normalize_mt5_demo_csv_batch` to retain the existing request/fill,
 partial-volume and duplicate-deal checks.
 
+The pure Python function `reconcile_execution_history(events, orders, deals)`
+implements the exact-history recovery decision layer. It matches a pending
+request only to one MT5 order whose comment exactly equals the persisted
+client tag, then validates the ticket, exact XAUUSD symbol, side and requested
+volume. It associates deals only through the exact order ticket. A deal already
+in the journal is not emitted again; if its ticket exists but price, volume,
+order ticket or millisecond timestamp differs, reconciliation halts. Missing
+or ambiguous order matches never produce fill observations. The function
+returns a status, new journal events, newly reconstructed fill rows and any
+unresolved request IDs; the caller remains responsible for durably appending
+returned events before rebuilding CSV exports.
+
 **Important implementation boundary:** this commit adds and tests the Python
 journal contract/replay layer only. The current MQL5 EA still writes the two
 legacy CSV files and keeps quote snapshots in memory; it does not yet emit
