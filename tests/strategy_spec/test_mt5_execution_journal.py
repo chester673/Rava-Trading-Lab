@@ -17,7 +17,7 @@ def prepared(event_id="EV-1", local_id="REQ-1", **overrides):
     row = {
         "event_id": event_id, "event_type": "REQUEST_PREPARED",
         "event_time_utc": "2026-12-27T10:00:00Z", "local_request_id": local_id,
-        "order_id": "", "deal_id": "", "request_time_utc": "2026-12-27T10:00:00Z",
+        "order_id": "", "deal_id": "", "client_tag": "RAVA-REQ-0001", "request_time_utc": "2026-12-27T10:00:00Z",
         "broker": "Broker-A", "account_type": "ECN", "account_mode": "demo",
         "symbol": "XAUUSD", "side": "buy", "role": "entry",
         "bid": "2650.00", "ask": "2650.20", "requested_volume_lots": "0.01",
@@ -32,7 +32,7 @@ def ack(event_id="EV-2", local_id="REQ-1", order_id="ORDER-1", kind="ORDER_ACCEP
     return {
         "event_id": event_id, "event_type": kind,
         "event_time_utc": "2026-12-27T10:00:00Z", "local_request_id": local_id,
-        "order_id": order_id, "deal_id": "", "request_time_utc": "",
+        "order_id": order_id, "deal_id": "", "client_tag": "RAVA-REQ-0001", "request_time_utc": "",
         "broker": "", "account_type": "", "account_mode": "", "symbol": "",
         "side": "", "role": "", "bid": "", "ask": "", "requested_volume_lots": "",
         "pip_size": "", "session": "", "volatility_regime": "",
@@ -44,7 +44,7 @@ def fill(event_id="EV-3", deal_id="DEAL-1", local_id="REQ-1", order_id="ORDER-1"
     return {
         "event_id": event_id, "event_type": "FILL_CAPTURED",
         "event_time_utc": "2026-12-27T10:00:01Z", "local_request_id": local_id,
-        "order_id": order_id, "deal_id": deal_id, "request_time_utc": "",
+        "order_id": order_id, "deal_id": deal_id, "client_tag": "", "request_time_utc": "",
         "broker": "", "account_type": "", "account_mode": "", "symbol": "",
         "side": "", "role": "", "bid": "", "ask": "", "requested_volume_lots": "",
         "pip_size": "", "session": "", "volatility_regime": "",
@@ -82,6 +82,11 @@ class JournalRecoveryTests(unittest.TestCase):
         second = dict(first, bid="2649.99")
         with self.assertRaisesRegex(MT5JournalError, "event_id"):
             self.recover([first, second])
+
+    def test_rejects_order_recovery_with_nonmatching_client_tag(self):
+        bad_ack = dict(ack(kind="ORDER_RECOVERED"), client_tag="RAVA-REQ-OTHER")
+        with self.assertRaisesRegex(MT5JournalError, "client_tag"):
+            self.recover([prepared(), bad_ack])
 
     def test_rejects_duplicate_deal_id_across_events(self):
         rows = [prepared(), ack(), fill(), dict(fill(event_id="EV-4"))]
