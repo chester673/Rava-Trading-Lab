@@ -158,9 +158,12 @@ bool ValidateConfiguration()
       return false;
    }
 
-   if(AccountTypeLabel == "" || SessionLabel == "" || VolatilityRegimeLabel == "")
+   string account_type_label = AccountTypeLabel;
+   StringToLower(account_type_label);
+   if(AccountTypeLabel == "" || account_type_label == "unspecified" ||
+      SessionLabel == "" || VolatilityRegimeLabel == "")
    {
-      Print("Rava collector halted: metadata labels must be non-empty.");
+      Print("Rava collector halted: account type must be explicitly identified and metadata labels must be non-empty.");
       return false;
    }
    return true;
