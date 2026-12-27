@@ -5,7 +5,6 @@ consults the system clock. Callers must supply the signal generation timestamp.
 """
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import datetime
 from typing import Any, Mapping, Sequence
@@ -13,6 +12,7 @@ from typing import Any, Mapping, Sequence
 from evaluator import (
     EvalStatus,
     EvaluationContext,
+    ExpressionEvaluationError,
     evaluate_expression,
 )
 from indicator_engine import compute_indicator_series
@@ -41,7 +41,10 @@ def _aware_iso_timestamp(value: Any, field: str) -> str:
 def _rule_result(rule: Any, context: EvaluationContext):
     if rule is None:
         return None
-    result = evaluate_expression(rule, context)
+    try:
+        result = evaluate_expression(rule, context)
+    except ExpressionEvaluationError as exc:
+        raise SignalEngineError(f"invalid signal expression: {exc}") from exc
     if result.status is EvalStatus.AVAILABLE and not isinstance(result.value, bool):
         raise SignalEngineError("signal rules must evaluate to boolean values")
     return result
