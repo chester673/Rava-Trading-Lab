@@ -94,14 +94,15 @@ offset; broker timezone/DST behavior must be checked during demo validation.
 
 `strategy-spec/mt5_execution_journal.py` defines the append-only event
 journal format and replays it after a process restart. Its event rows use the
-ordered `MT5_JOURNAL_FIELDS` contract and these event types:
+ordered `MT5_JOURNAL_FIELDS` contract, including a unique broker-visible `client_tag`, and these event types:
 
 1. `REQUEST_PREPARED`: persist the complete executable Bid/Ask snapshot,
    request time, requested volume, broker/account cohort, side, role, pip size
    and a unique local request ID **before** calling the trade API.
 2. `ORDER_ACCEPTED`: append the broker order ID returned by MT5.
 3. `ORDER_RECOVERED`: append an order ID found after restart only when
-   the broker order/history record carries the exact unique request tag.
+   the broker order/history record carries the exact unique request tag. The
+   replay parser requires the tag to equal the one in `REQUEST_PREPARED`.
 4. `FILL_CAPTURED`: append each deal independently, including its deal ID,
    actual volume, fill price and deal timestamp. This event is the durable
    source from which the normal fills CSV can be rebuilt.
@@ -131,7 +132,7 @@ experiment is enabled.
 ### Restart safety rules
 
 - A `REQUEST_PREPARED` record must be flushed before order submission.
-- Use a unique local request ID in the broker-visible order comment/tag so a
+- Persist a unique `client_tag` with the prepared request and put that exact tag in the broker-visible order comment so a
   crash between submission and `ORDER_ACCEPTED` can be reconciled exactly.
 - On restart, resolve a pending request only from one exact tag match with
   matching magic number, symbol, side and requested volume. Zero matches stay
