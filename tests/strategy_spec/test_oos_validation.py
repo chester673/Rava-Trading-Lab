@@ -96,7 +96,12 @@ class OutOfSampleValidationTests(unittest.TestCase):
             strategy(), bars, split_timestamp=bars[2]["timestamp"],
             initial_balance=10_000, cost_model=costs(),
         )
-        self.assertEqual(result["out_of_sample"]["trades"], [])
+        trades = result["out_of_sample"]["trades"]
+        self.assertEqual(len(trades), 1)
+        # The split bar itself is eligible to create a signal; no earlier
+        # signal may be carried into the OOS segment.
+        self.assertEqual(trades[0]["entry_signal_time"], bars[2]["timestamp"])
+        self.assertEqual(trades[0]["entry_time"], bars[3]["timestamp"])
 
 if __name__ == "__main__":
     unittest.main()
