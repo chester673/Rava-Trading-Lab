@@ -68,7 +68,7 @@
         },
         "timeframe": {
           "type": "string",
-          "pattern": "^[1-9][0-9]*(S|M|H|D|W)$"
+          "pattern": "^([1-9][0-9]*(S|M|H|D|W)|(S|M|H|D|W|MN)[1-9][0-9]*)$"
         },
         "price_basis": {
           "enum": [
