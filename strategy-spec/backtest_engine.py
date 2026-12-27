@@ -7,6 +7,7 @@ spread and adverse slippage are applied to fills exactly once.
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
@@ -231,8 +232,6 @@ def run_backtest(
         raise BacktestEngineError("session filters are not supported yet; refusing to ignore them")
     if strategy["market"].get("price_basis", "broker_default") not in ("mid", "broker_default"):
         raise BacktestEngineError("v1 OHLC simulator requires mid or broker_default price_basis")
-    if risk_limit := strategy["risk"].get("daily_risk_limit_percent"):
-        raise BacktestEngineError("daily_risk_limit_percent is not implemented in Backtest Engine v1")
     if strategy["risk"].get("max_open_positions", 1) != 1:
         raise BacktestEngineError("Backtest Engine v1 supports exactly one open position")
     if any("bid" in item or "ask" in item for item in bars):
@@ -268,6 +267,8 @@ def run_backtest(
     equity_curve: list[dict[str, Any]] = []
     position: _Position | None = None
     pending: dict[str, Any] | None = None
+    day_key: str | None = None
+    day_start_balance = balance
     commission = cost_model.commission_per_lot_per_side
     value_per_unit = cost_model.price_value_per_unit_per_lot
     entry_rules = strategy["entry_rules"]
@@ -319,6 +320,11 @@ def run_backtest(
 
     for index, bar in enumerate(completed):
         timestamp = bar["timestamp"]
+        parsed_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        current_day = parsed_time.astimezone(timezone.utc).date().isoformat()
+        if current_day != day_key:
+            day_key = current_day
+            day_start_balance = balance
         if pending is not None:
             action = pending
             pending = None
@@ -443,7 +449,15 @@ def run_backtest(
                     direction = "long"
                 elif short_value is True and long_value is False and preferences.get("allow_short", True) is True:
                     direction = "short"
-                if direction:
+                daily_limit = risk.get("daily_risk_limit_percent")
+                daily_loss_percent = (
+                    max(0.0, (day_start_balance - balance) / day_start_balance * 100.0)
+                    if day_start_balance > 0 else 0.0
+                )
+                daily_limit_reached = (
+                    daily_limit is not None and daily_loss_percent >= float(daily_limit)
+                )
+                if direction and not daily_limit_reached:
                     pending = {"direction": direction, "signal_index": index, "signal_time": timestamp}
             else:
                 rule = exit_rules.get("close_long" if position.direction == "long" else "close_short")
