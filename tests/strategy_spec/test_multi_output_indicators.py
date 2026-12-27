@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "strategy-spec"))
 
 from indicator_engine import IndicatorDefinitionError, compute_indicator_series
+from evaluator import EvalStatus, EvaluationContext, evaluate_expression
 
 
 def bars_from_closes(closes):
@@ -125,6 +126,27 @@ class MultiOutputIndicatorTests(unittest.TestCase):
                 }}],
                 bars_from_closes([1, 2, 3]),
             )
+
+    def test_named_macd_output_is_consumable_by_expression_evaluator(self):
+        bars = bars_from_closes([1, 2, 3, 4, 5])
+        snapshots = compute_indicator_series(
+            [{"id": "macd", "type": "macd", "parameters": {
+                "fast_period": 2, "slow_period": 3, "signal_period": 2
+            }}],
+            bars,
+        )
+        context = EvaluationContext(
+            current_bar=bars[-1],
+            previous_bar=bars[-2],
+            current_indicators=snapshots[-1],
+            previous_indicators=snapshots[-2],
+        )
+        result = evaluate_expression(
+            {"type": "indicator", "indicator_id": "macd", "output": "histogram"},
+            context,
+        )
+        self.assertIs(result.status, EvalStatus.AVAILABLE)
+        self.assertAlmostEqual(result.value, 0.0)
 
     def test_multi_output_values_are_finite_or_unavailable(self):
         result = compute_indicator_series(
