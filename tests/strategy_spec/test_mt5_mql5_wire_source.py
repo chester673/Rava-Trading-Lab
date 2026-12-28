@@ -51,7 +51,7 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mql5-golden.journal"
-            path.write_bytes(expected_header.encode("ascii") + expected_payload + b"\\n")
+            path.write_bytes(expected_header.encode("ascii") + expected_payload + b"\n")
             self.assertEqual(
                 replay_journal(path),
                 [{
