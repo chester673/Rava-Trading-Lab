@@ -84,6 +84,21 @@ def _canonical_utc_offset(value: Any, field: str) -> int:
     return offset
 
 
+def _validate_event_shape(
+    event: Mapping[str, Any], *, require_canonical_order: bool = False
+) -> None:
+    """Reject fields and value types outside the native MQL5 event contract."""
+    allowed_fields = set(MT5_JOURNAL_FIELDS) | set(_TIMESTAMP_METADATA_FIELDS) | {"state"}
+    unknown = [field for field in event if not isinstance(field, str) or field not in allowed_fields]
+    if unknown:
+        raise MT5JournalError("journal event contains unknown field(s)")
+    for field, value in event.items():
+        if not isinstance(value, str):
+            raise MT5JournalError(f"{field} must be a string")
+    if require_canonical_order and list(event) != sorted(event):
+        raise MT5JournalError("journal event fields are not in canonical key order")
+
+
 def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
     missing = [field for field in _TIMESTAMP_METADATA_FIELDS if field not in event]
     if missing:
@@ -192,6 +207,7 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
         missing = [field for field in MT5_JOURNAL_FIELDS if field not in row]
         if missing:
             raise MT5JournalError("missing journal field(s): " + ", ".join(missing))
+        _validate_event_shape(row)
         event_type = _text(row, "event_type")
         aliases = {
             "ORDER_ACCEPTED": "ORDER_BOUND",
@@ -529,12 +545,15 @@ def replay_journal(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
             raise MT5JournalError("corrupt journal JSON payload") from exc
         if not isinstance(envelope, dict):
             raise MT5JournalError("journal envelope must be an object")
+        if set(envelope) != {"event", "schema_version"}:
+            raise MT5JournalError("journal envelope contains unknown or missing fields")
         schema_version = envelope.get("schema_version")
         if type(schema_version) is not int or schema_version not in _SUPPORTED_JOURNAL_SCHEMA_VERSIONS:
             raise MT5JournalError("unsupported journal schema_version")
         event = envelope.get("event")
         if not isinstance(event, dict):
             raise MT5JournalError("journal event payload must be an object")
+        _validate_event_shape(event, require_canonical_order=True)
         _text(event, "event_id")
         if schema_version == 1 and any(
             field in event for field in _TIMESTAMP_METADATA_FIELDS
