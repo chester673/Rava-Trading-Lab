@@ -986,6 +986,11 @@ def reconcile_execution_history(
         if not deal_ticket:
             return result("halted", reason="matched MT5 deal has no ticket")
         request = request_by_order[order_ticket]
+        if ("entry_type" not in broker_deal and
+                any(field in request for field in _V3_POSITION_FIELDS)):
+            return result(
+                "halted", reason=f"v3 deal {deal_ticket} has no explicit broker entry type"
+            )
         entry_type = str(broker_deal.get("entry_type", "in")).lower()
         if entry_type in ("out", "deal_entry_out", "1"):
             # Broker-generated exits are reconciled in a separate position-
