@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
-from contracts import (
+from news_contracts import (
     NewsContractError,
     validate_economic_calendar_event,
     validate_news_article,
