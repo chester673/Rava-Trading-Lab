@@ -32,9 +32,19 @@ class MT5CollectorEventSafetyContractTests(unittest.TestCase):
     def test_unmatched_owned_deal_halts_collector(self):
         self.assertRegex(
             self.handler,
-            r"if\s*\(snapshot_index\s*<\s*0\)\s*"
+            r"if\s*\(snapshot_index\s*<\s*0\s*\|\|\s*"
+            r"g_snapshots\[snapshot_index\]\.role\s*!=\s*\"entry\"\)\s*"
             r"\{[^}]*g_halted\s*=\s*true;",
-            "An owned deal without its pre-submission quote snapshot must fail closed.",
+            "An owned entry deal without its exact prepared entry snapshot must fail closed.",
+        )
+        self.assertIn(
+            "FindEntrySnapshotByPositionId(position_id, parent_index)",
+            self.handler,
+            "Broker exits must resolve through exact position lineage.",
+        )
+        self.assertIn(
+            "owned broker exit has no unique parent position lineage",
+            self.handler,
         )
 
 
