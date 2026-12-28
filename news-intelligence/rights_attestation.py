@@ -83,7 +83,11 @@ def verify_translation_rights_attestation(
         statement = json.loads(payload)
     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         raise PermissionError("malformed DSSE payload or signature encoding") from exc
-    if not isinstance(statement, dict) or statement.get("_type") != STATEMENT_TYPE:
+    if (
+        not isinstance(statement, dict)
+        or set(statement) != {"_type", "subject", "predicateType", "predicate"}
+        or statement.get("_type") != STATEMENT_TYPE
+    ):
         raise PermissionError("unsupported in-toto statement")
     if statement.get("predicateType") != PREDICATE_TYPE:
         raise PermissionError("unsupported rights predicate")
@@ -94,7 +98,7 @@ def verify_translation_rights_attestation(
         f"rni://{request.provider_id}/{request.provider_item_id}/"
         f"{request.source_revision}"
     )
-    if subject[0].get("name") != expected_name:
+    if set(subject[0]) != {"name", "digest"} or subject[0].get("name") != expected_name:
         raise PermissionError("rights attestation source identity mismatch")
     digest = subject[0].get("digest")
     if not isinstance(digest, dict) or digest != {"sha256": request.source_text_hash}:
@@ -111,13 +115,22 @@ def verify_translation_rights_attestation(
         raise PermissionError("rights predicate is missing")
     required = {
         "decision_id", "authorization_document_ref", "scope",
-        "approver_id", "issued_at", "expires_at", "rights_classification",
+        "approver_id", "issued_at", "expires_at", "rights_classification", "target_language",
     }
     if set(predicate) != required:
         raise PermissionError("rights predicate fields are incomplete or unexpected")
-    for field in ("decision_id", "authorization_document_ref", "scope", "approver_id"):
+    for field in ("decision_id", "authorization_document_ref", "approver_id"):
         if not isinstance(predicate[field], str) or not predicate[field].strip():
             raise PermissionError(f"rights predicate {field} is required")
+    scope = predicate["scope"]
+    if (
+        not isinstance(scope, dict)
+        or set(scope) != {"action", "target_language"}
+        or scope.get("action") != "translate"
+        or scope.get("target_language") != request.target_language
+        or predicate["target_language"] != request.target_language
+    ):
+        raise PermissionError("rights attestation does not authorize this translation scope")
     rights = predicate["rights_classification"]
     if (
         not isinstance(rights, dict) or set(rights) != REQUIRED_RIGHTS
