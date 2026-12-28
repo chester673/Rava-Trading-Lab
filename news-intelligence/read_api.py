@@ -71,7 +71,7 @@ def _record_rights(record: dict[str, Any]) -> dict[str, str]:
     rights = record.get("rights_classification")
     if not isinstance(rights, dict):
         raise NewsReadAccessError("source rights are unavailable")
-    required = {"collection", "storage", "translation", "display", "redistribution"}
+    required = {"collection", "storage", "internal_research", "translation", "display", "redistribution"}
     if set(rights) != required:
         raise NewsReadAccessError("source rights are incomplete")
     if any(not isinstance(value, str) for value in rights.values()):
