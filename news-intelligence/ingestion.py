@@ -31,7 +31,7 @@ def _utc(value):
 
 
 async def ingest_batch(provider, repository, cursor, *, now=None):
-    """Fetch one batch; commit its cursor only after every item is handled."""
+    """Fetch and atomically commit records, quarantine entries, health, and cursor."""
     observed_at = _utc(now)
     provider_id = provider.provider_id
 
@@ -43,8 +43,8 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
     if stored_cursor is not None and stored_cursor != cursor:
         raise IngestionError("requested cursor does not match the persisted provider checkpoint")
     if stored_cursor is None and cursor is not None:
-        # Establish the caller's known starting point; a failed batch must leave
-        # this checkpoint unchanged rather than appearing to have no history.
+        # Preserve the caller's known starting checkpoint. The batch transaction
+        # only replaces it after all records and quarantine entries are ready.
         await repository.commit_cursor(provider_id, cursor)
     try:
         batch = provider.fetch_updates(cursor)
@@ -63,10 +63,6 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
         )
         return IngestionReport(provider_id, "rate_limited", 0, 0, 0, cursor)
 
-    # A provider batch is untrusted until its declared identity matches the
-    # connector whose reviewed capabilities authorized this fetch. Reject the
-    # entire batch before inspecting, persisting, quarantining, or checkpointing
-    # any of its contents.
     if batch.provider_id != provider_id:
         await repository.record_provider_health(
             provider_id, fresh=False, last_attempt_at=observed_at,
@@ -74,7 +70,8 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
         )
         raise IngestionError("provider batch identity does not match connector identity")
 
-    inserted = duplicates = quarantined = 0
+    records = []
+    quarantined_items = []
     duplicate_keys = set()
     for provider_item in batch.items:
         try:
@@ -87,40 +84,40 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
                 first_seen_at=observed_at,
                 rights_classification=rights_classification,
             )
-        except (NewsContractError, TypeError, ValueError, KeyError) as exc:
-            await repository.quarantine(provider_item, exc)
-            quarantined += 1
-            continue
-
-        key = (record["provider_id"], record["provider_item_id"], record["revision_id"])
-        try:
-            was_inserted = await repository.persist_revision(record)
-        except Exception as exc:
-            await repository.record_provider_health(
-                provider_id, fresh=False, last_attempt_at=observed_at,
-                last_error="persistence_failed",
+            key = (
+                record["provider_id"], record["provider_item_id"],
+                record["revision_id"],
             )
-            raise IngestionError("revision persistence failed; cursor was not advanced") from exc
-        if was_inserted:
-            inserted += 1
-        elif key not in duplicate_keys:
-            duplicates += 1
+            if key in duplicate_keys:
+                continue
             duplicate_keys.add(key)
+            records.append(record)
+        except (NewsContractError, TypeError, ValueError, KeyError) as exc:
+            quarantined_items.append((provider_item, exc))
 
     next_cursor = batch.next_cursor if batch.next_cursor is not None else cursor
+    success_health = {
+        "fresh": True,
+        "last_attempt_at": observed_at,
+        "last_successful_fetch_at": observed_at,
+        "last_error": None,
+    }
     try:
-        await repository.commit_cursor(provider_id, next_cursor)
+        inserted_flags = await repository.commit_batch(
+            provider_id, records, quarantined_items, next_cursor, success_health
+        )
     except Exception as exc:
         await repository.record_provider_health(
             provider_id, fresh=False, last_attempt_at=observed_at,
-            last_error="checkpoint_failed",
+            last_error="persistence_failed",
         )
-        raise IngestionError("checkpoint commit failed") from exc
+        raise IngestionError(
+            "atomic batch commit failed; revisions and checkpoint were rolled back"
+        ) from exc
 
-    await repository.record_provider_health(
-        provider_id, fresh=True, last_attempt_at=observed_at,
-        last_successful_fetch_at=observed_at, last_error=None,
-    )
+    inserted = sum(1 for flag in inserted_flags if flag)
+    duplicates = len(inserted_flags) - inserted
     return IngestionReport(
-        provider_id, "success", inserted, duplicates, quarantined, next_cursor
+        provider_id, "success", inserted, duplicates,
+        len(quarantined_items), next_cursor
     )
