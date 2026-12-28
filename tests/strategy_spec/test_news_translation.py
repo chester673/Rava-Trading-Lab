@@ -189,6 +189,7 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         )
         corrected = await append_human_correction(
             repository, initial,
+            source_text=source,
             corrected_text="شاخص قیمت USD به میزان 2.0% افزایش یافت.",
             reviewer_id="reviewer-1", now=self.now,
         )
