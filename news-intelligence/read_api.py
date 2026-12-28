@@ -25,6 +25,42 @@ class NewsReadAccessError(PermissionError):
     """Raised when a source is absent or its recorded rights do not permit access."""
 
 
+_TIMESTAMP_PROVENANCE_FIELDS = frozenset({
+    "published_at", "provider_updated_at", "first_seen_at",
+    "available_at", "ingested_at",
+})
+_TIMESTAMP_PROVENANCE_DETAIL_FIELDS = frozenset({
+    "raw", "utc", "offset_seconds",
+})
+
+
+def _project_timestamp_provenance(value: Any) -> dict[str, dict[str, Any]]:
+    """Validate and project nested timestamp provenance without storage extras."""
+    if not isinstance(value, dict):
+        raise NewsReadAccessError("timestamp provenance is invalid")
+    if set(value) - _TIMESTAMP_PROVENANCE_FIELDS:
+        raise NewsReadAccessError("timestamp provenance contains unsupported fields")
+
+    projected = {}
+    for field, details in value.items():
+        if (
+            not isinstance(details, dict)
+            or set(details) != _TIMESTAMP_PROVENANCE_DETAIL_FIELDS
+            or not isinstance(details.get("raw"), str)
+            or not details["raw"].strip()
+            or not isinstance(details.get("utc"), str)
+            or not details["utc"].strip()
+            or type(details.get("offset_seconds")) is not int
+        ):
+            raise NewsReadAccessError("timestamp provenance details are invalid")
+        projected[field] = {
+            "raw": details["raw"],
+            "utc": details["utc"],
+            "offset_seconds": details["offset_seconds"],
+        }
+    return projected
+
+
 def _identity(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} must be a non-empty string")
@@ -77,11 +113,16 @@ class NewsReadService:
         # Explicit projection prevents internal JSONB fields from crossing the
         # HTTP boundary, while preserving all fields in the canonical article
         # contract (including optional revision lineage).
-        return {
+        response = {
             key: record[key]
             for key in _ARTICLE_RESPONSE_FIELDS
             if key in record
         }
+        if "timestamp_provenance" in response:
+            response["timestamp_provenance"] = _project_timestamp_provenance(
+                response["timestamp_provenance"]
+            )
+        return response
 
     async def get_translations(
         self, provider_id: str, provider_item_id: str, source_revision: str
