@@ -66,6 +66,8 @@ class ImpactRule:
 @dataclass(frozen=True)
 class ImpactAssessment:
     news_id: str
+    provider_id: str
+    provider_item_id: str
     source_revision: str
     instrument_id: str | None
     direction: str
@@ -76,6 +78,7 @@ class ImpactAssessment:
     evidence: tuple[str, ...]
     uncertainty: tuple[str, ...]
     assessed_at: str
+    available_at: str
 
 
 @dataclass(frozen=True)
@@ -123,16 +126,26 @@ def assess_news_impact(
         raise TypeError("event and instrument link must be mappings")
     assessed_time = _parse_datetime(assessed_at, "assessed_at")
     news_id = str(link.get("news_id") or event.get("news_id") or "")
+    provider_id = link.get("provider_id")
+    provider_item_id = link.get("provider_item_id")
     source_revision = str(link.get("revision_id") or "")
     instrument_id = link.get("instrument_id")
-    if not news_id or not source_revision:
-        raise ValueError("news_id and revision_id are required")
+    if (
+        not news_id or not source_revision
+        or not isinstance(provider_id, str) or not provider_id.strip()
+        or not isinstance(provider_item_id, str) or not provider_item_id.strip()
+    ):
+        raise ValueError(
+            "news_id, provider_id, provider_item_id and revision_id are required"
+        )
     if not isinstance(rule, ImpactRule):
         raise TypeError("rule must be an ImpactRule")
 
     def unknown(reason: str, evidence=()) -> ImpactAssessment:
         return ImpactAssessment(
             news_id=news_id,
+            provider_id=provider_id,
+            provider_item_id=provider_item_id,
             source_revision=source_revision,
             instrument_id=instrument_id if isinstance(instrument_id, str) else None,
             direction="unknown",
@@ -143,6 +156,7 @@ def assess_news_impact(
             evidence=tuple(evidence),
             uncertainty=(reason,),
             assessed_at=assessed_at,
+            available_at=assessed_at,
         )
 
     category = event.get("category")
@@ -217,6 +231,8 @@ def assess_news_impact(
     )
     return ImpactAssessment(
         news_id=news_id,
+        provider_id=provider_id,
+        provider_item_id=provider_item_id,
         source_revision=source_revision,
         instrument_id=instrument_id,
         direction=direction,
@@ -227,6 +243,7 @@ def assess_news_impact(
         evidence=evidence,
         uncertainty=tuple(uncertainty),
         assessed_at=assessed_at,
+        available_at=assessed_at,
     )
 
 
