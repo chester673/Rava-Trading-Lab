@@ -89,7 +89,7 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             raise MT5JournalError("missing journal field(s): " + ", ".join(missing))
 
         event_id = _text(row, "event_id")
-        fingerprint = tuple((field, row.get(field)) for field in MT5_JOURNAL_FIELDS)
+        fingerprint = tuple((field, row.get(field)) for field in MT5_JOURNAL_FIELDS) + (("state", row.get("state")),)
         if event_id in events:
             if events[event_id] != fingerprint:
                 raise MT5JournalError(f"conflicting duplicate event_id: {event_id}")
