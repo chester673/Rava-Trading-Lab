@@ -197,6 +197,7 @@ class MarketReactionTests(unittest.TestCase):
         self.assertEqual(by_horizon[5].spread_after_bps, "4")
         self.assertEqual(by_horizon[10].return_bps, "179.6407")
         self.assertEqual(by_horizon[5].measurement_status, "measured")
+        self.assertEqual(by_horizon[5].bar_count, 2)
 
     def test_future_or_not_yet_available_bars_are_excluded(self):
         bars = [
