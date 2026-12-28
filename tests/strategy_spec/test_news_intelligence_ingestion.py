@@ -152,5 +152,20 @@ class RevisionAwareIngestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["revision_id"] for row in revisions], ["rev-1", "rev-2"])
 
 
+    async def test_quarantine_does_not_persist_exception_message_or_raw_content(self):
+        repo = InMemoryNewsRepository()
+        payload = {
+            "kind": "article",
+            "provider_item_id": "unsafe-item",
+            "headline": "PRIVATE HEADLINE",
+            "body": "PRIVATE RAW BODY",
+        }
+        await repo.quarantine(ProviderItem(kind="article", payload=payload),
+                              ValueError("PRIVATE RAW BODY"))
+        serialized = repr(await repo.list_quarantine())
+        self.assertNotIn("PRIVATE HEADLINE", serialized)
+        self.assertNotIn("PRIVATE RAW BODY", serialized)
+
+
 if __name__ == "__main__":
     unittest.main()
