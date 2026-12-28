@@ -42,7 +42,7 @@ class BacktestCostModel:
     lot_step: float
     maximum_lot: float
     # When both directional values are supplied they override the legacy
-    # symmetric slippage value; otherwise the legacy value applies to both.
+    # symmetric value; partial directional pairs are rejected.
     buy_slippage_price_per_side: float | None = None
     sell_slippage_price_per_side: float | None = None
 
