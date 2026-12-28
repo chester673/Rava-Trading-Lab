@@ -158,7 +158,7 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "event-golden.journal"
-            path.write_bytes(header.encode("ascii") + payload + b"\\n")
+            path.write_bytes(header.encode("ascii") + payload + b"\n")
             self.assertEqual(replay_journal(path), [event])
 
 if __name__ == "__main__":
