@@ -22,7 +22,7 @@ class Repository:
             "body": "Fixture body",
             "rights_classification": {
                 "collection": "permitted", "storage": "permitted",
-                "translation": "permitted", "display": "permitted",
+                "internal_research": "unknown", "translation": "permitted", "display": "permitted",
                 "redistribution": "permitted",
             },
         }

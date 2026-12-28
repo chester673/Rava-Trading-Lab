@@ -72,11 +72,12 @@ def _record_rights(record: dict[str, Any]) -> dict[str, str]:
     if not isinstance(rights, dict):
         raise NewsReadAccessError("source rights are unavailable")
     required = {"collection", "storage", "translation", "display", "redistribution"}
-    if set(rights) != required:
+    allowed = required | {"internal_research"}
+    if not required.issubset(rights) or set(rights) - allowed:
         raise NewsReadAccessError("source rights are incomplete")
     if any(not isinstance(value, str) for value in rights.values()):
         raise NewsReadAccessError("source rights are invalid")
-    return rights
+    return {field: rights.get(field, "unknown") for field in allowed}
 
 
 def _require_source(record: dict[str, Any], provider_id: str, item_id: str) -> dict[str, str]:

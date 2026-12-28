@@ -26,6 +26,7 @@ def approved_capability():
             "content_type": "news_article",
             "collection": "permitted",
             "storage": "permitted",
+            "internal_research": "unknown",
             "translation": "permitted",
             "display": "permitted",
             "redistribution": "prohibited",
@@ -59,7 +60,7 @@ class ProviderAdapterTests(unittest.TestCase):
             first_seen_at="2026-12-28T07:02:00Z",
             rights_classification={
                 "collection": "permitted", "storage": "permitted",
-                "translation": "permitted", "display": "permitted",
+                "internal_research": "unknown", "translation": "permitted", "display": "permitted",
                 "redistribution": "prohibited",
             },
         )
@@ -120,7 +121,7 @@ class ProviderAdapterTests(unittest.TestCase):
                 "published_at": "2026-12-28T07:00:00Z",
                 "rights_classification": {
                     "collection": "permitted", "storage": "permitted",
-                    "translation": "permitted", "display": "permitted",
+                    "internal_research": "unknown", "translation": "permitted", "display": "permitted",
                     "redistribution": "permitted",
                 },
             }],
@@ -136,6 +137,15 @@ class ProviderAdapterTests(unittest.TestCase):
         provider = FixtureNewsProvider("fixture", [], capability=capability)
         self.assertFalse(provider.is_enabled())
 
+
+    def test_collection_storage_resolution_keeps_internal_research_unknown_by_default(self):
+        from providers.base import resolve_collection_storage_rights
+        rights = resolve_collection_storage_rights(
+            approved_capability(), provider_id="fixture", content_type="news_article"
+        )
+        self.assertEqual(rights["collection"], "permitted")
+        self.assertEqual(rights["storage"], "permitted")
+        self.assertEqual(rights["internal_research"], "unknown")
 
     def test_translation_requires_explicit_translation_and_storage_rights(self):
         rights = resolve_translation_rights(
