@@ -761,6 +761,21 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
 
       if(current.event_type == "DEAL_RECORDED")
       {
+         if(result.events[prepared_index].role == "entry")
+         {
+            for(int prior = 0; prior < i; prior++)
+            {
+               const RavaJournalEvent prior_entry = result.events[prior];
+               if(prior_entry.event_type == "DEAL_RECORDED" &&
+                  prior_entry.local_request_id == current.local_request_id &&
+                  ((current.schema_version == 3 && prior_entry.schema_version < 3) ||
+                   (current.schema_version < 3 && prior_entry.schema_version == 3)))
+               {
+                  reason = "mixed legacy entry fill for one request has no durable position lineage";
+                  return false;
+               }
+            }
+         }
          for(int prior = 0; prior < i; prior++)
          {
             if((result.events[prior].event_type == "DEAL_RECORDED" ||
