@@ -373,6 +373,8 @@ def run_backtest(
                         minimum_lot=cost_model.minimum_lot,
                         lot_step=cost_model.lot_step,
                         maximum_lot=effective_max_lot,
+                        buy_slippage_price_per_side=cost_model.buy_slippage_price_per_side,
+                        sell_slippage_price_per_side=cost_model.sell_slippage_price_per_side,
                     )
                     lots = calculate_position_size(
                         balance=balance,
