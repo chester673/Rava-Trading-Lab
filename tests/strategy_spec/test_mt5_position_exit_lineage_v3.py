@@ -329,5 +329,22 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
 
 
 
+    def test_rejects_one_entry_request_mapping_to_multiple_positions(self):
+        events = entry_journal(volume="0.10")
+        events[2]["fill_volume_lots"] = "0.05"
+        second_entry = dict(events[2])
+        second_entry.update({
+            "event_id": "EV-ENTRY-DEAL-OTHER-POS",
+            "deal_id": "30002",
+            "position_id": "9002",
+            "fill_volume_lots": "0.05",
+            "deal_time_msc": "1798452002000",
+            "deal_time_utc": "2026-12-28T10:00:02Z",
+        })
+        with self.assertRaisesRegex(MT5JournalError, "multiple position"):
+            recover_mt5_demo_journal(events + [second_entry])
+
+
+
 if __name__ == "__main__":
     unittest.main()
