@@ -8,6 +8,29 @@ from typing import Any, Mapping
 from news_contracts import SCHEMA_VERSION, validate_news_article
 
 
+
+def resolve_collection_storage_rights(
+    capability: Mapping[str, Any],
+    *,
+    provider_id: str,
+    content_type: str,
+) -> dict[str, str]:
+    """Return trusted reviewed rights for ingestion; never read rights from content."""
+    from provider_capabilities import evaluate_provider_capability
+
+    evaluated = evaluate_provider_capability(capability)
+    if evaluated.get("provider_id") != provider_id:
+        raise PermissionError("provider capability identity does not match connector identity")
+    rights = evaluated.get("content_rights", {}).get(content_type)
+    if not isinstance(rights, Mapping):
+        raise PermissionError("provider has no reviewed rights for this content type")
+    if rights.get("collection") != "permitted" or rights.get("storage") != "permitted":
+        raise PermissionError("provider lacks explicit collection and storage permission")
+    return {field: rights[field] for field in (
+        "collection", "storage", "translation", "display", "redistribution"
+    )}
+
+
 @dataclass(frozen=True)
 class ProviderItem:
     kind: str
