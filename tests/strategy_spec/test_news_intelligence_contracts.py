@@ -1,7 +1,10 @@
 """Canonical Rava News Intelligence source, article and calendar contracts."""
+import json
 import sys
 import unittest
 from pathlib import Path
+
+from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
@@ -107,6 +110,43 @@ def calendar_record(**overrides):
 
 
 class NewsIntelligenceContractTests(unittest.TestCase):
+    def _load_schema(self, filename):
+        path = ROOT / "contracts" / filename
+        with path.open(encoding="utf-8") as handle:
+            schema = json.load(handle)
+        Draft202012Validator.check_schema(schema)
+        return Draft202012Validator(schema)
+
+    def test_news_source_json_schema_accepts_canonical_source(self):
+        self._load_schema("news-source.schema.json").validate(source_record())
+
+    def test_news_article_json_schema_accepts_canonical_article(self):
+        self._load_schema("news-article.schema.json").validate(article_record())
+
+    def test_economic_calendar_json_schema_accepts_canonical_event(self):
+        self._load_schema("economic-calendar-event.schema.json").validate(calendar_record())
+
+    def test_news_json_schemas_reject_unknown_fields(self):
+        cases = (
+            ("news-source.schema.json", source_record(extra="no")),
+            ("news-article.schema.json", article_record(extra="no")),
+            ("economic-calendar-event.schema.json", calendar_record(extra="no")),
+        )
+        for filename, record in cases:
+            with self.subTest(schema=filename):
+                with self.assertRaises(Exception):
+                    self._load_schema(filename).validate(record)
+
+    def test_news_json_schemas_are_draft_2020_12(self):
+        for filename in (
+            "news-source.schema.json",
+            "news-article.schema.json",
+            "economic-calendar-event.schema.json",
+        ):
+            with self.subTest(schema=filename):
+                validator = self._load_schema(filename)
+                self.assertIsInstance(validator, Draft202012Validator)
+
     def test_valid_news_source_is_normalized_without_losing_metadata(self):
         result = validate_news_source(source_record())
         self.assertEqual(result["provider_id"], "provider-a")
