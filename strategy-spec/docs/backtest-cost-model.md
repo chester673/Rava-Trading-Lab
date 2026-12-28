@@ -9,7 +9,7 @@ This document defines the first independently testable backtesting primitive: ex
 All values are supplied by the research configuration; the engine does not guess broker specifications.
 
 - `spread_price`: spread expressed in the same price units as OHLC.
-- `slippage_price_per_side`: legacy symmetric adverse-slippage fallback.
+- `slippage_price_per_side`: legacy symmetric adverse-slippage fallback. This field remains required for backward-compatible construction; set it to `0` when supplying both directional values, which then take precedence.
 - `buy_slippage_price_per_side` and `sell_slippage_price_per_side`: optional broker/cohort-specific adverse slippage for executed buys and sells. Supply both together; when present they override the symmetric fallback.
 - `commission_per_lot_per_side`: commission in account currency, charged per lot on each side.
 - `price_value_per_unit_per_lot`: account-currency value of a one-unit price move for one lot.
