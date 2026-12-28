@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from news_contracts import NewsContractError
 from provider_capabilities import evaluate_provider_capability
-from providers.base import ProviderItem, normalize_provider_item
+from providers.base import ProviderItem, normalize_provider_item, resolve_translation_rights
 from providers.simulator import FixtureNewsProvider
 
 
@@ -135,6 +135,42 @@ class ProviderAdapterTests(unittest.TestCase):
         capability["provider_id"] = "different-provider"
         provider = FixtureNewsProvider("fixture", [], capability=capability)
         self.assertFalse(provider.is_enabled())
+
+
+    def test_translation_requires_explicit_translation_and_storage_rights(self):
+        rights = resolve_translation_rights(
+            approved_capability(), provider_id="fixture", content_type="news_article"
+        )
+        self.assertEqual(rights["translation"], "permitted")
+        self.assertEqual(rights["storage"], "permitted")
+
+    def test_translation_rights_fail_closed_for_unknown_or_limited_permissions(self):
+        for state in ("unknown", "unverified", "limited", "prohibited"):
+            capability = approved_capability()
+            capability["content_rights"][0]["translation"] = state
+            with self.subTest(state=state):
+                with self.assertRaises(PermissionError):
+                    resolve_translation_rights(
+                        capability, provider_id="fixture", content_type="news_article"
+                    )
+
+        capability = approved_capability()
+        capability["content_rights"][0]["storage"] = "limited"
+        with self.assertRaises(PermissionError):
+            resolve_translation_rights(
+                capability, provider_id="fixture", content_type="news_article"
+            )
+
+    def test_translation_rights_require_exact_provider_and_content_identity(self):
+        capability = approved_capability()
+        with self.assertRaises(PermissionError):
+            resolve_translation_rights(
+                capability, provider_id="other", content_type="news_article"
+            )
+        with self.assertRaises(PermissionError):
+            resolve_translation_rights(
+                capability, provider_id="fixture", content_type="article"
+            )
 
 
 if __name__ == "__main__":
