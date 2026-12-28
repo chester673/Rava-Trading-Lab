@@ -57,18 +57,20 @@ class FixtureNewsProvider:
 
     def is_enabled(self) -> bool:
         result = evaluate_provider_capability(self.capability)
-        if result.get("status") not in {"approved", "approved_with_limits"}:
-            return False
+        access = result.get("access_method", {})
         rights = result.get("content_rights", {}).get(self.content_type)
+        # Collection/storage activation is scoped to the operations ingestion
+        # performs. Unknown translation/display rights do not block raw intake.
         return bool(
-            rights
+            access.get("programmatic_access") == "permitted"
+            and rights
             and rights.get("collection") == "permitted"
             and rights.get("storage") == "permitted"
         )
 
     def assert_enabled(self) -> None:
         if not self.is_enabled():
-            raise PermissionError("provider is not approved for this content type and use")
+            raise PermissionError("provider is not approved for collection and storage of this content type")
 
     def fetch_updates(self, cursor: str | None) -> ProviderBatch:
         self.assert_enabled()
