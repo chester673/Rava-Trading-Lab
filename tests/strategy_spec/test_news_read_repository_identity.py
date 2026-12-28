@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
-from read_api import PostgresNewsReadRepository
+from read_api import NewsReadAccessError, PostgresNewsReadRepository
 
 
 class FakeConnection:
@@ -77,7 +77,7 @@ class ReadRepositoryIdentityIntegrityTests(unittest.IsolatedAsyncioTestCase):
                 row["record"] = dict(row["record"])
                 row["record"][field] = forged_value
                 repository = PostgresNewsReadRepository(FakePool(row))
-                with self.assertRaisesRegex(ValueError, "identity"):
+                with self.assertRaisesRegex(NewsReadAccessError, "identity"):
                     await repository.get_revision("provider-a", "story-a")
 
 
