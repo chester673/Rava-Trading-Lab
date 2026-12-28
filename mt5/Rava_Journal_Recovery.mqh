@@ -929,4 +929,370 @@ bool RavaCollectBrokerHistory(RavaBrokerSnapshot &snapshot,
    return true;
 }
 
+
+#define RAVA_NATIVE_RECOVERY_OK 0
+#define RAVA_NATIVE_RECOVERY_UNRESOLVED 1
+#define RAVA_NATIVE_RECOVERY_AMBIGUOUS 2
+#define RAVA_NATIVE_RECOVERY_CONFLICT 3
+#define RAVA_NATIVE_RECOVERY_VOLUME_MISMATCH 4
+
+struct RavaNativeRecoveryState
+{
+   int status;
+   int unresolved_requests;
+   int recovered_orders;
+   int recovered_deals;
+   int active_orders;
+   string reason;
+};
+
+string RavaNativeOrderSide(const long order_type)
+{
+   if(order_type == ORDER_TYPE_BUY) return "buy";
+   if(order_type == ORDER_TYPE_SELL) return "sell";
+   return "";
+}
+
+string RavaNativeDealSide(const long deal_type)
+{
+   if(deal_type == DEAL_TYPE_BUY) return "buy";
+   if(deal_type == DEAL_TYPE_SELL) return "sell";
+   return "";
+}
+
+bool RavaNativeFindOrderEvent(const RavaJournalReplayResult &replay,
+                              const string local_request_id,
+                              string &order_id)
+{
+   order_id = "";
+   for(int i = 0; i < ArraySize(replay.events); i++)
+   {
+      if((replay.events[i].event_type == "ORDER_BOUND" ||
+          replay.events[i].event_type == "ORDER_RECOVERED") &&
+         replay.events[i].local_request_id == local_request_id)
+      {
+         if(order_id != "" && order_id != replay.events[i].order_id)
+            return false;
+         order_id = replay.events[i].order_id;
+      }
+   }
+   return true;
+}
+
+bool RavaNativeHasDeal(const RavaJournalReplayResult &replay,
+                       const string deal_id,
+                       RavaJournalEvent &existing)
+{
+   for(int i = 0; i < ArraySize(replay.events); i++)
+   {
+      if(replay.events[i].event_type == "DEAL_RECORDED" &&
+         replay.events[i].deal_id == deal_id)
+      {
+         existing = replay.events[i];
+         return true;
+      }
+   }
+   return false;
+}
+
+bool RavaNativeAppendEvent(RavaJournalEvent &event, string &reason)
+{
+   string json = "";
+   if(!RavaJournalBuildCanonicalEvent(event, json))
+   {
+      reason = "native recovery generated an invalid journal event";
+      return false;
+   }
+   if(!RavaJournalAppendCanonicalEvent(json))
+   {
+      reason = "native recovery could not append recovered journal event";
+      return false;
+   }
+   return true;
+}
+
+// Reconcile only exact broker evidence. No time/price/volume fuzzy matching is
+// used for identity. Active orders remain distinct from historical orders.
+// This routine never sends, modifies, or closes a trading order.
+bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
+                                 const RavaBrokerSnapshot &snapshot,
+                                 const long expected_magic,
+                                 RavaNativeRecoveryState &state)
+{
+   state.status = RAVA_NATIVE_RECOVERY_OK;
+   state.unresolved_requests = 0;
+   state.recovered_orders = 0;
+   state.recovered_deals = 0;
+   state.active_orders = ArraySize(snapshot.active_orders);
+   state.reason = "";
+
+   for(int request_index = 0;
+       request_index < ArraySize(replay.events); request_index++)
+   {
+      const RavaJournalEvent prepared = replay.events[request_index];
+      if(prepared.event_type != "REQUEST_PREPARED")
+         continue;
+
+      string known_order_id = "";
+      if(!RavaNativeFindOrderEvent(replay, prepared.local_request_id,
+                                   known_order_id))
+      {
+         state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+         state.reason = "one local request has conflicting bound order tickets";
+         return false;
+      }
+
+      int candidate_count = 0;
+      RavaBrokerOrder candidate;
+      for(int i = 0; i < ArraySize(snapshot.active_orders); i++)
+      {
+         bool match = (known_order_id != "" ?
+            (string)snapshot.active_orders[i].ticket == known_order_id :
+            snapshot.active_orders[i].comment == prepared.client_tag);
+         if(match)
+         {
+            candidate = snapshot.active_orders[i];
+            candidate_count++;
+         }
+      }
+      for(int i = 0; i < ArraySize(snapshot.historical_orders); i++)
+      {
+         bool match = (known_order_id != "" ?
+            (string)snapshot.historical_orders[i].ticket == known_order_id :
+            snapshot.historical_orders[i].comment == prepared.client_tag);
+         if(match)
+         {
+            candidate = snapshot.historical_orders[i];
+            candidate_count++;
+         }
+      }
+
+      if(candidate_count == 0)
+      {
+         state.unresolved_requests++;
+         state.status = RAVA_NATIVE_RECOVERY_UNRESOLVED;
+         state.reason = "prepared request has no exact broker order match";
+         continue;
+      }
+      if(candidate_count != 1)
+      {
+         state.status = RAVA_NATIVE_RECOVERY_AMBIGUOUS;
+         state.reason = "ambiguous multiple exact order candidates for client_tag";
+         return false;
+      }
+
+      string ticket = (string)candidate.ticket;
+      if(candidate.comment != prepared.client_tag ||
+         candidate.symbol != prepared.symbol ||
+         candidate.symbol != "XAUUSD" ||
+         candidate.magic_number != expected_magic ||
+         RavaNativeOrderSide(candidate.order_type) != prepared.side)
+      {
+         state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+         state.reason = "exact broker order ticket conflicts with tag, symbol, magic, or side";
+         return false;
+      }
+
+      double requested_volume = StringToDouble(prepared.requested_volume_lots);
+      if(!MathIsValidNumber(requested_volume) || requested_volume <= 0.0 ||
+         !MathIsValidNumber(candidate.initial_volume) ||
+         MathAbs(candidate.initial_volume - requested_volume) > 0.00000001)
+      {
+         state.status = RAVA_NATIVE_RECOVERY_VOLUME_MISMATCH;
+         state.reason = "broker order initial volume differs from requested volume";
+         return false;
+      }
+
+      if(known_order_id == "")
+      {
+         RavaJournalEvent recovered;
+         recovered.account_mode = "";
+         recovered.account_type = "";
+         recovered.ask = "";
+         recovered.bid = "";
+         recovered.broker = "";
+         recovered.client_tag = prepared.client_tag;
+         recovered.deal_id = "";
+         recovered.deal_time_msc = "";
+         recovered.event_id = "RECOVERED-ORDER-" + ticket;
+         recovered.event_time_utc = prepared.event_time_utc;
+         recovered.event_type = "ORDER_RECOVERED";
+         recovered.fill_price = "";
+         recovered.fill_volume_lots = "";
+         recovered.local_request_id = prepared.local_request_id;
+         recovered.order_id = ticket;
+         recovered.pip_size = "";
+         recovered.request_time_utc = "";
+         recovered.requested_volume_lots = "";
+         recovered.role = "";
+         recovered.session = "";
+         recovered.side = "";
+         recovered.state = "";
+         recovered.symbol = "";
+         recovered.volatility_regime = "";
+         if(!RavaNativeAppendEvent(recovered, state.reason))
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            return false;
+         }
+         state.recovered_orders++;
+      }
+
+      double filled_volume = 0.0;
+      for(int deal_index = 0;
+          deal_index < ArraySize(snapshot.historical_deals); deal_index++)
+      {
+         const RavaBrokerDeal deal = snapshot.historical_deals[deal_index];
+         if(deal.order_ticket != candidate.ticket)
+            continue;
+         if(deal.magic_number != expected_magic ||
+            deal.symbol != prepared.symbol ||
+            RavaNativeDealSide(deal.deal_type) != prepared.side)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "deal linked by exact order ticket conflicts with symbol, magic, or side";
+            return false;
+         }
+         if(deal.volume <= 0.0 || deal.price <= 0.0 || deal.time_msc < 0 ||
+            !MathIsValidNumber(deal.volume) || !MathIsValidNumber(deal.price))
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "matched broker deal has invalid execution properties";
+            return false;
+         }
+         filled_volume += deal.volume;
+
+         RavaJournalEvent prior_deal;
+         string deal_id = (string)deal.ticket;
+         if(RavaNativeHasDeal(replay, deal_id, prior_deal))
+         {
+            if(prior_deal.order_id != ticket ||
+               MathAbs(StringToDouble(prior_deal.fill_price) - deal.price) > 0.00000001 ||
+               MathAbs(StringToDouble(prior_deal.fill_volume_lots) - deal.volume) > 0.00000001 ||
+               (long)StringToInteger(prior_deal.deal_time_msc) != deal.time_msc)
+            {
+               state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+               state.reason = "broker deal ticket conflicts with journaled fill";
+               return false;
+            }
+            continue;
+         }
+
+         RavaJournalEvent captured;
+         captured.account_mode = "";
+         captured.account_type = "";
+         captured.ask = "";
+         captured.bid = "";
+         captured.broker = "";
+         captured.client_tag = prepared.client_tag;
+         captured.deal_id = deal_id;
+         captured.deal_time_msc = (string)deal.time_msc;
+         captured.event_id = prepared.local_request_id + "-DEAL-" + deal_id;
+         captured.event_time_utc = prepared.event_time_utc;
+         captured.event_type = "DEAL_RECORDED";
+         captured.fill_price = DoubleToString(deal.price, 8);
+         captured.fill_volume_lots = DoubleToString(deal.volume, 8);
+         captured.local_request_id = prepared.local_request_id;
+         captured.order_id = ticket;
+         captured.pip_size = "";
+         captured.request_time_utc = "";
+         captured.requested_volume_lots = "";
+         captured.role = "";
+         captured.session = "";
+         captured.side = "";
+         captured.state = "";
+         captured.symbol = "";
+         captured.volatility_regime = "";
+         if(!RavaNativeAppendEvent(captured, state.reason))
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            return false;
+         }
+         state.recovered_deals++;
+      }
+
+      if(!MathIsValidNumber(filled_volume) ||
+         filled_volume > requested_volume + 0.00000001)
+      {
+         state.status = RAVA_NATIVE_RECOVERY_VOLUME_MISMATCH;
+         state.reason = "aggregate partial fill volume exceeds requested volume";
+         return false;
+      }
+
+      if(candidate.is_active)
+      {
+         // A live pending order must not be mistaken for an idle collector.
+         // Task 5 will restore its lifecycle before arming can be considered.
+         state.status = RAVA_NATIVE_RECOVERY_UNRESOLVED;
+         state.reason = "recognized active broker order requires lifecycle restoration";
+         state.unresolved_requests++;
+         continue;
+      }
+
+      if(candidate.order_state == ORDER_STATE_FILLED)
+      {
+         if(MathAbs(filled_volume - requested_volume) > 0.00000001)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_VOLUME_MISMATCH;
+            state.reason = "filled historical order does not have exact aggregate deal volume";
+            return false;
+         }
+
+         bool already_finalized = false;
+         for(int event_index = 0; event_index < ArraySize(replay.events); event_index++)
+         {
+            if(replay.events[event_index].event_type == "REQUEST_STATE" &&
+               replay.events[event_index].local_request_id == prepared.local_request_id &&
+               replay.events[event_index].order_id == ticket &&
+               replay.events[event_index].state == "finalized")
+               already_finalized = true;
+         }
+         if(!already_finalized)
+         {
+            RavaJournalEvent finalized;
+            finalized.account_mode = "";
+            finalized.account_type = "";
+            finalized.ask = "";
+            finalized.bid = "";
+            finalized.broker = "";
+            finalized.client_tag = "";
+            finalized.deal_id = "";
+            finalized.deal_time_msc = "";
+            finalized.event_id = prepared.local_request_id + "-FINAL-" + ticket;
+            finalized.event_time_utc = prepared.event_time_utc;
+            finalized.event_type = "REQUEST_STATE";
+            finalized.fill_price = "";
+            finalized.fill_volume_lots = "";
+            finalized.local_request_id = prepared.local_request_id;
+            finalized.order_id = ticket;
+            finalized.pip_size = "";
+            finalized.request_time_utc = "";
+            finalized.requested_volume_lots = "";
+            finalized.role = "";
+            finalized.session = "";
+            finalized.side = "";
+            finalized.state = "finalized";
+            finalized.symbol = "";
+            finalized.volatility_regime = "";
+            if(!RavaNativeAppendEvent(finalized, state.reason))
+            {
+               state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+               return false;
+            }
+         }
+      }
+      else
+      {
+         // Cancelled, rejected, expired, or otherwise terminal-but-underfilled
+         // states are not silently promoted to successful completion.
+         state.status = RAVA_NATIVE_RECOVERY_UNRESOLVED;
+         state.unresolved_requests++;
+         state.reason = "historical order is not FILLED; lifecycle outcome needs explicit handling";
+      }
+   }
+
+   return (state.status == RAVA_NATIVE_RECOVERY_OK);
+}
+
+
 #endif // RAVA_JOURNAL_RECOVERY_MQH
