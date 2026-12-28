@@ -23,7 +23,7 @@ No identifier is substituted for another. In particular, an exit order ticket mu
 
 ## 3. Journal framing and event schema
 
-The framed journal envelope version and event schema version advance together to v3 for newly written events. Existing v1 and v2 frames remain readable without mutation. Python and MQL5 must agree on the v3 sorted-key list, field count, string-only values, canonical JSON encoding, checksum framing, and event validation.
+The framed journal envelope version and event schema version advance together to v3 for newly written position-aware events. Legacy-shape v1/v2 appends remain available for exact compatibility paths; existing v1 and v2 frames remain readable without mutation. Python and MQL5 must agree on the v3 sorted-key list, field count, string-only values, canonical JSON encoding, checksum framing, and event validation. All new MQL5 EA events are emitted as v3.
 
 V3 adds five string fields to the event shape:
 
@@ -61,7 +61,7 @@ Keep the existing request CSV and entry-fill CSV contract stable for existing co
 
 `timestamp,broker,account_type,account_mode,symbol,position_id,entry_local_request_id,exit_local_request_id,exit_order_id,exit_deal_id,deal_reason,deal_reason_code,position_side,exit_side,fill_price,volume_lots,deal_time_msc,deal_time_utc,deal_server_utc_offset_seconds,deal_time_utc_status`
 
-The exit projection is rebuilt from the journal, never used as the source of truth. Staging and replacement must follow the existing fail-closed CSV recovery rules. Existing request/fill CSV headers and legacy 21-column MT5 input compatibility must not be silently changed.
+The exit projection is rebuilt from the journal, never used as the source of truth. Decimal strings are preserved exactly from the canonical event rather than reformatted from binary floating-point values. Staging and replacement must follow the existing fail-closed CSV recovery rules. Existing request/fill CSV headers and legacy 21-column MT5 input compatibility must not be silently changed.
 
 ## 6. Python replay and recovery
 
@@ -72,6 +72,7 @@ The exit projection is rebuilt from the journal, never used as the source of tru
 - Emit independent `POSITION_EXIT_RECORDED` events and exit projection rows.
 - Preserve deterministic event IDs and append idempotency across restart.
 - Reject duplicate, ambiguous, orphaned, over-volume and conflicting exit history.
+- Legacy v1/v2 timed-exit fill events remain replayable, but native MT5 recovery refuses to infer missing position lineage from them. If such a legacy timed-exit request is still unresolved, startup remains halted until its ownership can be established safely outside this collector.
 
 ## 7. MQL5 parity
 
