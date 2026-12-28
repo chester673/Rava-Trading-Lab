@@ -296,6 +296,7 @@ async def append_human_correction(
         provider_item_id=previous.provider_item_id,
         source_revision=previous.source_revision,
         source_text_hash=previous.source_text_hash,
+        target_language=previous.target_language,
     )
     attestation_json = verify_translation_rights_attestation(
         rights_attestation, source_request, trusted_public_keys, now=now
