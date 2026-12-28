@@ -64,6 +64,8 @@ class MT5RecoveryGateTests(unittest.TestCase):
                 "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
                 "order_id": "", "deal_id": "", "fill_price": "",
                 "fill_volume_lots": "", "deal_time_msc": "",
+                "server_utc_offset_seconds": "0", "deal_time_utc": "",
+                "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
             })
             result = run_mt5_recovery_gate(
                 journal, [], [], root / "r.csv", root / "f.csv", history_complete=True,
@@ -87,6 +89,8 @@ class MT5RecoveryGateTests(unittest.TestCase):
                 "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
                 "order_id": "", "deal_id": "", "fill_price": "",
                 "fill_volume_lots": "", "deal_time_msc": "",
+                "server_utc_offset_seconds": "0", "deal_time_utc": "",
+                "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
             })
             orders = [{"ticket": "7001", "comment": "RVREQ2", "symbol": "XAUUSD",
                        "side": "buy", "volume_lots": 0.01}]
@@ -120,6 +124,8 @@ class MT5RecoveryGateTests(unittest.TestCase):
                 "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
                 "order_id": "", "deal_id": "", "fill_price": "",
                 "fill_volume_lots": "", "deal_time_msc": "",
+                "server_utc_offset_seconds": "0", "deal_time_utc": "",
+                "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
             })
             orders = [{"ticket": "7002", "comment": "RVREQ3", "symbol": "XAUUSD",
                        "side": "sell", "volume_lots": 0.01}]
@@ -149,6 +155,8 @@ class MT5RecoveryGateTests(unittest.TestCase):
                 "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
                 "order_id": "", "deal_id": "", "fill_price": "",
                 "fill_volume_lots": "", "deal_time_msc": "",
+                "server_utc_offset_seconds": "0", "deal_time_utc": "",
+                "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
             })
             orders = [
                 {"ticket": "7101", "comment": "RV-DUP", "symbol": "XAUUSD",
@@ -179,6 +187,8 @@ class MT5RecoveryGateTests(unittest.TestCase):
                 "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
                 "order_id": "", "deal_id": "", "fill_price": "",
                 "fill_volume_lots": "", "deal_time_msc": "",
+                "server_utc_offset_seconds": "0", "deal_time_utc": "",
+                "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
             })
             orders = [
                 {"ticket": "7201", "comment": "RV-CONFLICT", "symbol": "EURUSD",
@@ -204,6 +214,8 @@ class MT5RecoveryGateTests(unittest.TestCase):
             "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
             "order_id": "", "deal_id": "", "fill_price": "",
             "fill_volume_lots": "", "deal_time_msc": "",
+                "server_utc_offset_seconds": "0", "deal_time_utc": "",
+                "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
         })
 
     def test_exact_order_rejects_side_and_initial_volume_conflicts(self):
