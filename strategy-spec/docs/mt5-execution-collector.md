@@ -105,6 +105,12 @@ There is no fuzzy matching by timestamp, price or volume. Ambiguous or
 conflicting evidence, unresolved active entry orders, a torn journal tail, or
 inconsistent fill volume halts startup. Recovery never sends a trade action.
 
+During live event capture, an unreadable deal-history record halts the
+collector because the event cannot be safely classified or reconciled. An
+owned XAUUSD deal without its pre-submission quote snapshot also halts the
+collector; it is not silently discarded and followed by another experiment.
+Both conditions require operator/restart reconciliation before new entries.
+
 ## CSV contracts and Python adapter
 
 The request CSV retains its 14-column contract.
@@ -176,6 +182,10 @@ python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
   downloadable logs; those runs are **inconclusive infrastructure evidence**,
   not proof of test failure or success.
 - The source-level tests do not prove MQL5 compilation or terminal behavior.
+- GitHub Actions MT5 collector test run #478 passed **246 tests** after
+  test-first coverage was added for unreadable deal history and owned deals
+  without quote snapshots. Strategy Specification run #649 passed **246 tests**
+  and validated Strategy Specification 1.0.0 on the same head.
 - The MQL5 source and golden scripts have not been compiled or run in MetaEditor
   or an MT5 terminal in this development environment.
 - Same-host two-terminal lock contention, crash-release behavior, and live
