@@ -27,7 +27,7 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
         )
         self.assertIn("ACCOUNT_MARGIN_MODE", body)
         self.assertIn("ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", body)
-        self.assertRegex(body, r"margin_mode\\s*!=\\s*ACCOUNT_MARGIN_MODE_RETAIL_HEDGING")
+        self.assertRegex(body, r"margin_mode\s*!=\s*ACCOUNT_MARGIN_MODE_RETAIL_HEDGING")
         self.assertRegex(body, r"return false")
 
     def test_entry_gate_distinguishes_position_found_from_enumeration_failure(self):
