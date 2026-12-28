@@ -127,14 +127,14 @@ class BacktestEngineTests(unittest.TestCase):
         asymmetric_costs = BacktestCostModel(
             spread_price=0.20,
             slippage_price_per_side=0.05,
-            buy_slippage_price_per_side=0.02,
-            sell_slippage_price_per_side=0.10,
             commission_per_lot_per_side=3.0,
             price_value_per_unit_per_lot=100.0,
             minimum_lot=0.01,
             lot_step=0.01,
             maximum_lot=10.0,
         )
+        object.__setattr__(asymmetric_costs, "buy_slippage_price_per_side", 0.02)
+        object.__setattr__(asymmetric_costs, "sell_slippage_price_per_side", 0.10)
         short_strategy = strategy()
         short_strategy["entry_rules"] = {
             "long": {"type": "literal", "value": False},
