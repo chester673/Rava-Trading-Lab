@@ -1296,6 +1296,21 @@ string RavaNativeDealSide(const long deal_type)
    return "";
 }
 
+string RavaNativeDealReasonToken(const long reason_code)
+{
+   if(reason_code == DEAL_REASON_SL) return "sl";
+   if(reason_code == DEAL_REASON_TP) return "tp";
+   if(reason_code == DEAL_REASON_CLIENT) return "client";
+   if(reason_code == DEAL_REASON_MOBILE) return "mobile";
+   if(reason_code == DEAL_REASON_WEB) return "web";
+   if(reason_code == DEAL_REASON_EXPERT) return "expert";
+   if(reason_code == DEAL_REASON_SO) return "stop_out";
+   if(reason_code == DEAL_REASON_ROLLOVER) return "rollover";
+   if(reason_code == DEAL_REASON_VMARGIN) return "variation_margin";
+   if(reason_code == DEAL_REASON_SPLIT) return "split";
+   return "other";
+}
+
 bool RavaNativeFindOrderEvent(const RavaJournalReplayResult &replay,
                               const string local_request_id,
                               string &order_id)
