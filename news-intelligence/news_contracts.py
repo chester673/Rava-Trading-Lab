@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 
 SCHEMA_VERSION = "1.0.0"
-_RIGHT_FIELDS = ("collection", "storage", "translation", "display", "redistribution")
+_RIGHT_FIELDS = ("collection", "storage", "internal_research", "translation", "display", "redistribution")
 _RIGHT_STATES = frozenset({"permitted", "prohibited", "limited", "unknown", "unverified"})
 _HASH_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
