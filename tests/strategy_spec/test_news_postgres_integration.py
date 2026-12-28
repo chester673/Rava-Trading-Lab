@@ -299,6 +299,25 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(item["reactions"]), 1)
         self.assertEqual(snapshot.source_coverage[0]["provider_id"], self.provider_id)
 
+        newer_record = {
+            **record,
+            "revision_id": "rev-2",
+            "revision_sequence": 2,
+            "supersedes_revision_id": "rev-1",
+            "available_at": (now + timedelta(seconds=3)).isoformat().replace("+00:00", "Z"),
+            "content_hash": "b" * 64,
+            "headline": "New revision without relevance yet",
+        }
+        await self.repository.commit_batch(
+            self.provider_id, [newer_record], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        latest_snapshot = await research.get_available_news(
+            NewsResearchQuery("research-fx-eurusd", now + timedelta(seconds=5))
+        )
+        self.assertEqual(latest_snapshot.items, ())
+        self.assertTrue(any("latest_revision" in item for item in latest_snapshot.limitations))
+
     async def test_translation_repository_is_idempotent_and_appends_human_revision(self):
         await self.repository.commit_batch(
             self.provider_id, [self.record("story-1")], [],
