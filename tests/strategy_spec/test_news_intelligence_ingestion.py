@@ -82,6 +82,26 @@ class RevisionAwareIngestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.status, "provider_unavailable")
         self.assertEqual(report.next_cursor, "cursor-before")
 
+    async def test_batch_provider_identity_must_match_connector_identity(self):
+        class MismatchedBatchProvider(FixtureNewsProvider):
+            def fetch_updates(self, cursor):
+                return ProviderBatch(
+                    provider_id="attacker-provider",
+                    items=(ProviderItem(kind="article", payload=item()),),
+                    next_cursor="attacker-cursor",
+                    fetched_at="2026-12-28T00:00:00Z",
+                )
+
+        repo = InMemoryNewsRepository()
+        provider = MismatchedBatchProvider("fixture", [])
+        with self.assertRaises(IngestionError):
+            await ingest_batch(
+                provider, repo, None,
+                now=datetime(2026, 12, 28, tzinfo=timezone.utc),
+            )
+        self.assertEqual(await repo.list_revisions(), [])
+        self.assertIsNone(await repo.get_cursor("fixture"))
+
     async def test_cursor_advances_only_after_all_valid_records_are_persisted(self):
         repo = InMemoryNewsRepository(fail_on_write_number=1)
         provider = FixtureNewsProvider("fixture", [item()], next_cursor="cursor-after")
