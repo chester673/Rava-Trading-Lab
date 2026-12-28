@@ -1096,6 +1096,21 @@ def reconcile_execution_history(
                 return result("halted", new_events=new_events, reason="journal exit order maps to multiple positions")
             exit_order_to_position[prior_order] = prior_position
 
+    unsupported_entry_types = {
+        "inout", "deal_entry_inout", "2",
+        "out_by", "deal_entry_out_by", "3",
+    }
+    for broker_deal in deal_rows:
+        if not isinstance(broker_deal, Mapping):
+            return result("halted", new_events=new_events, reason="MT5 history contains a non-object deal")
+        entry_type = str(broker_deal.get("entry_type", "")).lower()
+        position_id = str(broker_deal.get("position_id", ""))
+        if entry_type in unsupported_entry_types and position_id in position_owner:
+            return result(
+                "halted", new_events=new_events,
+                reason="owned position contains unsupported INOUT or close-by deal semantics",
+            )
+
     reason_tokens = {
         0: "client", 1: "mobile", 2: "web", 3: "expert", 4: "sl",
         5: "tp", 6: "stop_out", 7: "rollover", 8: "variation_margin",
