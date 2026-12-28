@@ -69,7 +69,7 @@ Expected: tests fail because the provider capability contract and evaluator do n
 
 - [ ] **Step 3: Implement the minimum behavior**
 
-Create a provider capability data contract and pure evaluator. Do not hardcode a provider as approved. Evaluate rights separately for raw content, translation/derived text, historical retention and in-app display. Record the exact terms/evidence reference and date. Forex Factory remains pending until its current permitted access and use rights are verified. Evaluate at least one potential calendar/news fallback before selecting a production combination.
+Create a provider capability data contract and pure evaluator. Do not hardcode a provider as approved. Evaluate collection, storage, internal research/analysis, translation/derived text, historical retention, display and redistribution as separate rights; storage never implies research use, and research use never implies user-facing display. Record the exact terms/evidence reference and date. Forex Factory remains pending until its current permitted access and use rights are verified. Evaluate at least one potential calendar/news fallback before selecting a production combination.
 
 - [ ] **Step 4: Verify the focused pass**
 
