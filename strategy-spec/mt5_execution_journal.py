@@ -523,20 +523,26 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 raise MT5JournalError("exit deal_time_msc must be a canonical non-negative integer")
             time_msc = int(time_raw, 10)
             exit_local_id = row["exit_local_request_id"] if is_v3 else ""
+            if exit_order_id == request["order_id"]:
+                raise MT5JournalError("position exit must use a distinct broker order ticket from its entry")
+            bound_owner = order_to_local.get(exit_order_id)
+            if bound_owner is not None and bound_owner != exit_local_id:
+                raise MT5JournalError("position exit order ticket conflicts with another prepared request")
             if exit_local_id:
                 exit_request = prepared.get(exit_local_id)
                 if exit_request is None or exit_request["role"] != "timed_exit":
                     raise MT5JournalError("exit_local_request_id must identify a prepared timed_exit request")
                 bound_exit_order = exit_request["order_id"]
-                if not bound_exit_order or bound_exit_order != exit_order_id:
+                if not bound_exit_order or bound_exit_order != exit_order_id or bound_owner != exit_local_id:
                     raise MT5JournalError("timed exit must match its exact bound broker order ticket")
                 if (exit_request["position_id"] != position_id or
                         exit_request["parent_local_request_id"] != local_id):
                     raise MT5JournalError(
                         "timed exit request is not bound to this exact parent position"
                     )
-                if exit_request["symbol"] != request["symbol"]:
-                    raise MT5JournalError("timed exit request symbol conflicts with parent position")
+                if (exit_request["symbol"] != request["symbol"] or
+                        exit_request["side"] != actual_exit_side):
+                    raise MT5JournalError("timed exit request symbol or side conflicts with parent position")
             prior_position = exit_order_to_position.get(exit_order_id)
             if prior_position is not None and prior_position != position_id:
                 raise MT5JournalError("one exit order ticket cannot be assigned to multiple positions")
