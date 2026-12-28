@@ -306,6 +306,7 @@
       "required": [
         "collection",
         "storage",
+        "internal_research",
         "translation",
         "display",
         "redistribution"
@@ -322,6 +323,16 @@
           ]
         },
         "storage": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "internal_research": {
           "type": "string",
           "enum": [
             "permitted",
