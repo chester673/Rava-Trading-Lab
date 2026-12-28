@@ -5,7 +5,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "news_id", "source_revision", "instrument_id", "event_time",
+    "news_id", "provider_id", "provider_item_id", "source_revision", "instrument_id", "event_time",
     "horizon_minutes", "measurement_status", "direction",
     "baseline_close", "observed_close", "return_bps", "range_bps",
     "spread_before_bps", "spread_after_bps", "market_data_source",
@@ -13,6 +13,8 @@
   ],
   "properties": {
     "news_id": {"type": "string", "minLength": 1},
+    "provider_id": {"type": "string", "minLength": 1},
+    "provider_item_id": {"type": "string", "minLength": 1},
     "source_revision": {"type": "string", "minLength": 1},
     "instrument_id": {"type": "string", "minLength": 1},
     "event_time": {"type": "string", "format": "date-time"},
