@@ -48,5 +48,17 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("input bool   EnableDemoExperiments       = false;", EA)
 
 
+
+    def test_request_identity_uses_persistent_monotonic_sequence(self):
+        identity = EA[EA.index("bool CreateRequestIdentity("):EA.index("bool AppendJournalEvent(")]
+        self.assertIn("GlobalVariableSetOnCondition(", identity)
+        self.assertIn("GlobalVariablesFlush();", identity)
+        self.assertIn("RequestSequenceKey()", identity)
+
+    def test_entry_comment_carries_the_generated_correlation_tag(self):
+        entry = EA[EA.index("void TrySubmitExperiment()"):EA.index("int OnInit()")]
+        self.assertIn('g_trade.Buy(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, client_tag)', entry)
+        self.assertIn('g_trade.Sell(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, client_tag)', entry)
+
 if __name__ == "__main__":
     unittest.main()
