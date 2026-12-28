@@ -44,7 +44,8 @@ Source delivery requires explicit `collection`, `storage`, `display` and
 `redistribution` permission. Translation delivery additionally requires
 explicit `translation` permission. Unknown, unverified, limited, prohibited
 or incomplete rights are denied. Never infer permission from a public URL or
-from successful ingestion.
+from successful ingestion. Legacy v1.0.0 records without `internal_research`
+are treated as `unknown`, never as permitted.
 
 ## Point-in-time research
 
