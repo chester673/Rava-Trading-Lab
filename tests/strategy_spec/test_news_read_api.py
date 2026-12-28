@@ -89,6 +89,41 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertNotIn("internal_review_notes", result)
         self.assertNotIn("tenant_secret", result)
 
+    def test_article_rejects_uncontracted_nested_timestamp_provenance_fields(self):
+        record = source_record()
+        record["timestamp_provenance"] = {
+            "published_at": {
+                "raw": "2026-12-28T08:00:00Z",
+                "utc": "2026-12-28T08:00:00Z",
+                "offset_seconds": 0,
+                "internal_review_notes": "must not cross the API boundary",
+            }
+        }
+        service = NewsReadService(FakeReadRepository(record))
+        with self.assertRaises(NewsReadAccessError):
+            asyncio.run(service.get_article("licensed-fixture", "story-1"))
+
+    def test_article_preserves_only_canonical_timestamp_provenance_fields(self):
+        record = source_record()
+        record["timestamp_provenance"] = {
+            "published_at": {
+                "raw": "2026-12-28T08:00:00Z",
+                "utc": "2026-12-28T08:00:00Z",
+                "offset_seconds": 0,
+            }
+        }
+        result = asyncio.run(NewsReadService(FakeReadRepository(record)).get_article(
+            "licensed-fixture", "story-1"
+        ))
+        self.assertEqual(
+            result["timestamp_provenance"]["published_at"],
+            {
+                "raw": "2026-12-28T08:00:00Z",
+                "utc": "2026-12-28T08:00:00Z",
+                "offset_seconds": 0,
+            },
+        )
+
     def test_translation_requires_separate_translation_permission(self):
         service = NewsReadService(FakeReadRepository(source_record(translation="unknown")))
         with self.assertRaises(NewsReadAccessError):
