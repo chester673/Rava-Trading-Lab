@@ -1,7 +1,6 @@
 """Provider-rights gate tests for Rava News Intelligence.
 
-These tests intentionally define the production approval boundary before the
-provider evaluator is implemented.
+These tests define the evidence and fail-closed production approval boundary.
 """
 import sys
 import unittest
