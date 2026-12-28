@@ -1,4 +1,5 @@
 """Cross-asset instrument identity and news relevance tests."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -145,6 +146,49 @@ class NewsInstrumentRelevanceTests(unittest.TestCase):
         self.assertTrue(all(link.evidence for link in links))
         self.assertTrue(all(link.assessed_at == AS_OF for link in links))
         self.assertTrue(all(link.confidence in {"high", "medium", "low"} for link in links))
+
+
+    def test_instrument_and_relevance_json_schemas_are_valid_and_strict(self):
+        from jsonschema import Draft202012Validator
+        instrument_schema = json.loads((ROOT / "contracts/instrument.schema.json").read_text())
+        link_schema = json.loads((ROOT / "contracts/news-instrument-link.schema.json").read_text())
+        Draft202012Validator.check_schema(instrument_schema)
+        Draft202012Validator.check_schema(link_schema)
+        Draft202012Validator(instrument_schema).validate({
+            "instrument_id": "fx-eurusd",
+            "asset_class": "fx",
+            "canonical_code": "EURUSD",
+            "metadata": {"base_currency": "EUR", "quote_currency": "USD"},
+            "valid_from": "2020-01-01",
+            "valid_to": None,
+        })
+        Draft202012Validator(link_schema).validate({
+            "news_id": "news-1",
+            "revision_id": "rev-1",
+            "instrument_id": "fx-eurusd",
+            "relevance_score": 0.9,
+            "confidence": "medium",
+            "rationale": "currency_quote_exposure",
+            "evidence": ["quote_currency:USD"],
+            "method_version": "1.0.0",
+            "assessed_at": AS_OF,
+        })
+        invalid_link = {
+            "news_id": "news-1", "revision_id": "rev-1", "instrument_id": None,
+            "relevance_score": 1.1, "confidence": "low", "rationale": "unknown",
+            "evidence": ["unsupported"], "method_version": "1.0.0", "assessed_at": AS_OF,
+        }
+        with self.assertRaises(Exception):
+            Draft202012Validator(link_schema).validate(invalid_link)
+
+    def test_migration_defines_effective_dated_aliases_and_explainable_links(self):
+        migration = (ROOT / "backend/migrations/0003_news_instruments.sql").read_text().lower()
+        self.assertIn("create table if not exists rni_instruments", migration)
+        self.assertIn("create table if not exists rni_instrument_aliases", migration)
+        self.assertIn("valid_from date not null", migration)
+        self.assertIn("valid_to date null", migration)
+        self.assertIn("create table if not exists rni_news_instrument_links", migration)
+        self.assertIn("foreign key (provider_id, provider_item_id, revision_id)", migration)
 
 
 if __name__ == "__main__":
