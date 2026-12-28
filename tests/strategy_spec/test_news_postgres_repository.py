@@ -115,7 +115,11 @@ class PostgresRepositoryContractTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_existing_revision_with_same_hash_is_idempotent(self):
         connection = FakeConnection(
-            cursor=None, existing={"content_hash": "a" * 64}
+            cursor=None, existing={
+                "content_hash": "a" * 64,
+                "revision_sequence": 1,
+                "supersedes_revision_id": None,
+            }
         )
         repository = PostgresNewsRepository(FakePool(connection))
         result = await repository.commit_batch(
