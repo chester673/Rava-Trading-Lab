@@ -242,7 +242,7 @@ class JournalWireCompatibilityTests(unittest.TestCase):
         expected = (
             b"000000eb:"
             b"6f57fa8898fd0e2b250702c7169341d4bcfbde21923b25e98e3c5108b3e3bb3f:"
-            b'{"event":{"deal_server_utc_offset_seconds":"","deal_time_utc":"","deal_time_utc_status":"","event_id":"WIRE-1","event_time_utc":"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED","server_utc_offset_seconds":"0"},"schema_version":2}\\n'
+            b'{"event":{"deal_server_utc_offset_seconds":"","deal_time_utc":"","deal_time_utc_status":"","event_id":"WIRE-1","event_time_utc":"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED","server_utc_offset_seconds":"0"},"schema_version":2}\n'
         )
         with tempfile.TemporaryDirectory() as directory:
             journal_path = Path(directory) / "wire-vector.journal"
