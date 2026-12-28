@@ -105,7 +105,7 @@ class InMemoryNewsRepository:
         safe = {
             "provider_item_id": payload.get("provider_item_id") if isinstance(payload, dict) else None,
             "kind": record.kind if hasattr(record, "kind") else payload.get("kind") if isinstance(payload, dict) else None,
-            "reason": str(reason),
+            "reason": type(reason).__name__,
         }
         self._quarantine.append(safe)
 
