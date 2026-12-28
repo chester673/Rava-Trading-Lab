@@ -23,7 +23,7 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
     def test_entry_gate_distinguishes_position_found_from_enumeration_failure(self):
         body = self.function_body(
             "bool HasAnyPositionOnSymbol(",
-            "int CountOurPositions(",
+            "bool CountOurPositions(",
         )
         self.assertIn("bool &has_position", body)
         self.assertRegex(body, r"PositionGetTicket\(i\)\s*;")
