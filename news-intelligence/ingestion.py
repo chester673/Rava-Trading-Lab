@@ -37,6 +37,13 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
 
     # Rights are checked before any provider fetch or content collection.
     provider.assert_enabled()
+    stored_cursor = await repository.get_cursor(provider_id)
+    if stored_cursor is not None and stored_cursor != cursor:
+        raise IngestionError("requested cursor does not match the persisted provider checkpoint")
+    if stored_cursor is None and cursor is not None:
+        # Establish the caller's known starting point; a failed batch must leave
+        # this checkpoint unchanged rather than appearing to have no history.
+        await repository.commit_cursor(provider_id, cursor)
     try:
         batch = provider.fetch_updates(cursor)
     except ConnectionError:
