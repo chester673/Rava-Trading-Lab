@@ -31,6 +31,7 @@ input string VolatilityRegimeLabel       = "unspecified";
 
 CTrade g_trade;
 bool   g_halted = false;
+bool   g_timed_close_submitted = false;
 int    g_experiments_sent = 0;
 datetime g_last_entry_time = 0;
 int    g_next_side = 0; // 0=buy, 1=sell; alternates after each accepted entry.
@@ -554,6 +555,8 @@ bool SubmitTimedClose(const ulong ticket)
       return false;
    }
 
+   // Never issue a second close while this request may still be executing.
+   g_timed_close_submitted = true;
    bool sent = OrderSend(request, result);
    if(!sent || !IsAcceptedRetcode(result.retcode))
    {
@@ -594,7 +597,7 @@ void ManageOurPosition()
          continue;
 
       datetime opened = (datetime)PositionGetInteger(POSITION_TIME);
-      if((TimeCurrent() - opened) >= HoldSeconds)
+      if((TimeCurrent() - opened) >= HoldSeconds && !g_timed_close_submitted)
          SubmitTimedClose(ticket);
       return;
    }
