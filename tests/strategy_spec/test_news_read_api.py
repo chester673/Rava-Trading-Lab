@@ -69,6 +69,13 @@ class NewsReadServiceTests(unittest.TestCase):
                 with self.assertRaises(NewsReadAccessError):
                     asyncio.run(service.get_article("licensed-fixture", "story-1"))
 
+    def test_article_rejects_invalid_internal_research_right_state(self):
+        record = source_record(internal_research="maybe")
+        with self.assertRaises(NewsReadAccessError):
+            asyncio.run(NewsReadService(FakeReadRepository(record)).get_article(
+                "licensed-fixture", "story-1"
+            ))
+
     def test_article_display_does_not_require_internal_research_permission(self):
         record = source_record(internal_research="prohibited")
         result = asyncio.run(NewsReadService(FakeReadRepository(record)).get_article(
