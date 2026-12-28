@@ -1,6 +1,6 @@
 # MT5 Position Exit Lineage and Journal Schema v3
 
-Status: approved design for implementation on PR #4. The PR remains Draft and unmerged.
+Status: implemented on PR #4; external MetaEditor/MT5 validation remains pending. The PR remains Draft and unmerged.
 
 ## 1. Problem
 
@@ -31,6 +31,7 @@ V3 adds five string fields to the event shape:
 - `deal_reason`
 - `deal_reason_code`
 - `exit_local_request_id`
+- `parent_local_request_id`
 
 For event types that do not use a field, its value is the empty string. A `REQUEST_PREPARED` event with role `timed_exit` must carry its target `position_id` and `parent_local_request_id`; an entry request carries neither. V1/v2 retain their exact historical field sets and canonical bytes.
 
@@ -99,6 +100,9 @@ Before production implementation, add tests that fail because the feature is mis
 9. Timed exit request linkage requires exact order ticket and unique position ownership.
 10. Exit CSV reconstruction is deterministic and does not change legacy request/fill CSV bytes.
 11. Restart replay is idempotent and produces byte-identical projections.
+12. One prepared entry request cannot map to multiple position identifiers.
+13. `DEAL_ENTRY_INOUT` and `DEAL_ENTRY_OUT_BY` are rejected for owned positions.
+14. Mixed legacy v1/v2 entry fills without position lineage cannot be combined with later v3 entry fills for the same request.
 
 ## 9. External validation limits
 
