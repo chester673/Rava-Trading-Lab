@@ -88,3 +88,40 @@ Impact direction requires an explicit reviewed rule; no universal macro
 polarity is assumed. Observed reaction records require completed, available
 market bars and do not infer slippage from OHLCV. No market-data provider or
 historical data license is selected by this migration.
+
+## RNI read-only API boundary
+
+The first HTTP surface is in `backend/rni_http_api.py`, backed by the
+rights-gated service and parameterized PostgreSQL reader in
+`news-intelligence/read_api.py`. It exposes only:
+- `GET /v1/news/{provider_id}/{provider_item_id}` (latest or exact revision);
+- `GET /v1/news/{provider_id}/{provider_item_id}/translations?source_revision=...`.
+
+The app factory refuses to start unless the host injects both:
+1. `authenticate(request)`, returning an authenticated principal with the
+   explicit `rni:read` permission;
+2. `authorize_source(principal, provider_id, provider_item_id)`, enforcing
+   the host's tenant/source ACL and returning literal `True` only when allowed.
+
+No local token/password mechanism, user store, tenant database, or identity
+provider is invented here. The host must connect these callbacks to its
+approved authentication and authorization system before deployment. An
+unauthenticated caller receives 401, a principal without the read permission
+receives 403, and a source outside its ACL is hidden as 404.
+
+At the data layer, source records are returned only when both storage and
+display rights are explicitly `permitted`; translation artifacts additionally
+require explicit translation permission for the exact source revision.
+Unknown, limited, prohibited or incomplete rights fail closed. Translation
+responses are projected to an allowlist and must match provider, item and
+source revision. SQL is parameterized. The HTTP module has no write routes,
+provider connector, strategy authorization or Trading Gateway access.
+
+Migration `0005_translation_source_identity.sql` adds exact provider/item
+foreign-key provenance to translation rows. It is safe to rerun. PostgreSQL
+JSONB reads are decoded explicitly for asyncpg's default text representation.
+
+This is an embeddable API boundary, not a deployed service: production
+authentication, tenant ACL callbacks, rate limits, audit logging, secret
+management, TLS termination, retention controls and Android integration still
+require host-level implementation and verification.
