@@ -38,9 +38,11 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             encoding="utf-8"
         )
         expected_payload = (
-            b'{"event":{"event_id":"WIRE-1","event_time_utc":'
-            b'"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED"},'
-            b'"schema_version":1}'
+            b'{"event":{"deal_server_utc_offset_seconds":"","deal_time_utc":"",'
+            b'"deal_time_utc_status":"","event_id":"WIRE-1",'
+            b'"event_time_utc":"2026-12-28T00:00:00Z",'
+            b'"event_type":"REQUEST_PREPARED","server_utc_offset_seconds":"0"},'
+            b'"schema_version":2}'
         )
         expected_header = (
             f"{len(expected_payload):08x}:"
@@ -59,9 +61,13 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             self.assertEqual(
                 replay_journal(path),
                 [{
+                    "deal_server_utc_offset_seconds": "",
+                    "deal_time_utc": "",
+                    "deal_time_utc_status": "",
                     "event_id": "WIRE-1",
                     "event_time_utc": "2026-12-28T00:00:00Z",
                     "event_type": "REQUEST_PREPARED",
+                    "server_utc_offset_seconds": "0",
                 }],
             )
 
@@ -79,7 +85,14 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             with self.subTest(required=required):
                 self.assertIn(required, source)
 
-        keys = sorted((*MT5_JOURNAL_FIELDS, "state"))
+        keys = sorted((
+            *MT5_JOURNAL_FIELDS,
+            "state",
+            "server_utc_offset_seconds",
+            "deal_time_utc",
+            "deal_server_utc_offset_seconds",
+            "deal_time_utc_status",
+        ))
         emitted = [
             line.split('"')[1]
             for line in source.splitlines()
@@ -120,7 +133,10 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             "broker": "Test Broker",
             "client_tag": "RAVA-TEST-1",
             "deal_id": "",
+            "deal_server_utc_offset_seconds": "",
             "deal_time_msc": "",
+            "deal_time_utc": "",
+            "deal_time_utc_status": "",
             "event_id": "WIRE-REQUEST-1",
             "event_time_utc": "2026-12-28T00:00:00Z",
             "event_type": "REQUEST_PREPARED",
@@ -132,6 +148,7 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             "request_time_utc": "2026-12-28T00:00:00Z",
             "requested_volume_lots": "0.01",
             "role": "entry",
+            "server_utc_offset_seconds": "0",
             "session": "london",
             "side": "buy",
             "state": "",
@@ -140,7 +157,7 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
         }
         payload = (
             __import__("json").dumps(
-                {"event": event, "schema_version": 1},
+                {"event": event, "schema_version": 2},
                 ensure_ascii=False,
                 sort_keys=True,
                 separators=(",", ":"),
