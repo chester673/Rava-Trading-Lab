@@ -90,6 +90,9 @@ class PostgresTranslationRepository:
             or len(envelope["signatures"]) != 1
         ):
             raise ValueError("translation rights attestation must be a DSSE envelope")
+        canonical_rights_attestation = json.dumps(
+            envelope, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        )
         try:
             translation_id = UUID(artifact.translation_id)
             supersedes_id = (
@@ -135,7 +138,7 @@ class PostgresTranslationRepository:
                     artifact.revision,
                     supersedes_id,
                     artifact.reviewer_id,
-                    artifact.rights_attestation_json,
+                    canonical_rights_attestation,
                 )
                 row = await connection.fetchrow(
                     """
@@ -158,8 +161,11 @@ class PostgresTranslationRepository:
                     "source_language", "target_language", "translated_text",
                     "engine_id", "engine_version", "glossary_version",
                     "quality_status", "review_status", "revision",
-                    "supersedes_translation_id", "reviewer_id", "rights_attestation_json",
+                    "supersedes_translation_id", "reviewer_id",
                 )
-                if any(getattr(stored, field) != getattr(artifact, field) for field in comparable):
+                if (
+                    any(getattr(stored, field) != getattr(artifact, field) for field in comparable)
+                    or stored.rights_attestation_json != canonical_rights_attestation
+                ):
                     raise ValueError("translation idempotency key reused with conflicting artifact")
                 return stored
