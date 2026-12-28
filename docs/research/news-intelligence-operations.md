@@ -11,7 +11,7 @@ No production news, calendar, translation or market-data provider is approved
 or enabled. The simulator/fixture path is for tests only. Do not scrape,
 collect, store, translate or redistribute Forex Factory or another provider's
 content until the rights matrix has been reviewed with explicit evidence for
-collection, storage, translation, display and redistribution.
+collection, storage, internal research, translation, display and redistribution.
 
 ## Database setup
 
