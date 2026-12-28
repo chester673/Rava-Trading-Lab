@@ -152,6 +152,7 @@ def map_news_to_instruments(
                 add(identity, 0.55, "low", "country_exposure_match", f"country:{country}")
 
     provider_id = record.get("provider_id")
+    alias_effective_value = record.get("published_at") or record.get("event_at")
     external_symbols = record.get("external_symbols", ())
     if isinstance(external_symbols, str):
         external_symbols = (external_symbols,)
@@ -160,13 +161,17 @@ def map_news_to_instruments(
             if not isinstance(provider_id, str) or not provider_id.strip():
                 unresolved.append(("missing_alias_provider", str(symbol)))
                 continue
-            resolved = instrument_master.resolve_alias(provider_id, str(symbol), effective_date)
+            if not alias_effective_value:
+                unresolved.append(("missing_alias_effective_timestamp", f"{provider_id}:{symbol}"))
+                continue
+            alias_effective_date = _timestamp_date(alias_effective_value)
+            resolved = instrument_master.resolve_alias(provider_id, str(symbol), alias_effective_date)
             if resolved is not None:
                 identity = instrument_master.get(resolved)
                 if identity is not None:
                     add(identity, 0.96, "high", "effective_dated_alias_match", f"alias:{provider_id}:{symbol}")
                 continue
-            aliases = instrument_master.active_alias_candidates(provider_id, str(symbol), effective_date)
+            aliases = instrument_master.active_alias_candidates(provider_id, str(symbol), alias_effective_date)
             reason = "ambiguous_external_symbol" if len(aliases) > 1 else "unmatched_external_symbol"
             unresolved.append((reason, f"{provider_id}:{symbol}"))
 
