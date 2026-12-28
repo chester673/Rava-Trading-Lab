@@ -9,11 +9,14 @@
 
 #define RAVA_REQUEST_CSV_FIELD_COUNT 14
 #define RAVA_FILL_CSV_FIELD_COUNT 24
+#define RAVA_EXIT_CSV_FIELD_COUNT 20
 
 #define RAVA_REQUEST_CSV_FILE "Rava_XAUUSD_requests.csv"
 #define RAVA_FILL_CSV_FILE "Rava_XAUUSD_fills.csv"
 #define RAVA_REQUEST_CSV_STAGE "Rava_XAUUSD_requests.csv.tmp"
 #define RAVA_FILL_CSV_STAGE "Rava_XAUUSD_fills.csv.tmp"
+#define RAVA_EXIT_CSV_FILE "Rava_XAUUSD_position_exits.csv"
+#define RAVA_EXIT_CSV_STAGE "Rava_XAUUSD_position_exits.csv.tmp"
 
 string RavaCsvEscapeField(const string value)
 {
@@ -318,6 +321,80 @@ bool RavaCsvFillRow(const RavaJournalReplayResult &journal,
    return true;
 }
 
+bool RavaCsvExitRow(const RavaJournalReplayResult &journal,
+                    const RavaJournalEvent &exit_event,
+                    string &row)
+{
+   if(exit_event.event_type != "POSITION_EXIT_RECORDED" ||
+      !RavaCsvRequired(exit_event.local_request_id) ||
+      !RavaCsvRequired(exit_event.position_id) ||
+      !RavaCsvRequired(exit_event.order_id) ||
+      !RavaCsvRequired(exit_event.deal_id) ||
+      !RavaCsvRequired(exit_event.deal_reason) ||
+      !RavaCsvRequired(exit_event.deal_reason_code) ||
+      !RavaCsvRequired(exit_event.side) ||
+      !RavaCsvPositiveNumber(exit_event.fill_price, fill_price) ||
+      !RavaCsvPositiveNumber(exit_event.fill_volume_lots, fill_volume) ||
+      !RavaCsvNonNegativeInteger(exit_event.deal_time_msc))
+      return false;
+
+   RavaJournalEvent prepared;
+   if(!RavaCsvFindPrepared(journal, exit_event.local_request_id, prepared) ||
+      prepared.role != "entry" || prepared.symbol != "XAUUSD" ||
+      prepared.account_mode != "demo")
+      return false;
+
+   string fields[RAVA_EXIT_CSV_FIELD_COUNT];
+   fields[0] = exit_event.event_time_utc;
+   fields[1] = prepared.broker;
+   fields[2] = prepared.account_type;
+   fields[3] = prepared.account_mode;
+   fields[4] = prepared.symbol;
+   fields[5] = exit_event.position_id;
+   fields[6] = exit_event.local_request_id;
+   fields[7] = exit_event.exit_local_request_id;
+   fields[8] = exit_event.order_id;
+   fields[9] = exit_event.deal_id;
+   fields[10] = exit_event.deal_reason;
+   fields[11] = exit_event.deal_reason_code;
+   fields[12] = prepared.side;
+   fields[13] = exit_event.side;
+   fields[14] = DoubleToString(fill_price, _Digits);
+   fields[15] = DoubleToString(fill_volume, 8);
+   fields[16] = exit_event.deal_time_msc;
+   fields[17] = exit_event.deal_time_utc;
+   fields[18] = exit_event.deal_server_utc_offset_seconds;
+   fields[19] = exit_event.deal_time_utc_status;
+   row = RavaCsvBuildRow(fields, RAVA_EXIT_CSV_FIELD_COUNT);
+   return true;
+}
+
+string RavaCsvExitHeader()
+{
+   string fields[RAVA_EXIT_CSV_FIELD_COUNT];
+   fields[0] = "timestamp";
+   fields[1] = "broker";
+   fields[2] = "account_type";
+   fields[3] = "account_mode";
+   fields[4] = "symbol";
+   fields[5] = "position_id";
+   fields[6] = "entry_local_request_id";
+   fields[7] = "exit_local_request_id";
+   fields[8] = "exit_order_id";
+   fields[9] = "exit_deal_id";
+   fields[10] = "deal_reason";
+   fields[11] = "deal_reason_code";
+   fields[12] = "position_side";
+   fields[13] = "exit_side";
+   fields[14] = "fill_price";
+   fields[15] = "volume_lots";
+   fields[16] = "deal_time_msc";
+   fields[17] = "deal_time_utc";
+   fields[18] = "deal_server_utc_offset_seconds";
+   fields[19] = "deal_time_utc_status";
+   return RavaCsvBuildRow(fields, RAVA_EXIT_CSV_FIELD_COUNT);
+}
+
 bool RavaCsvWriteUtf8(const string filename, const string content,
                       string &reason)
 {
@@ -356,6 +433,47 @@ bool RavaCsvWriteUtf8(const string filename, const string content,
    if(final_size != ArraySize(bytes))
    {
       reason = "CSV staging file size differs after flush: " + filename;
+      return false;
+   }
+   return true;
+}
+
+bool RavaCsvStagePositionExit(const RavaJournalReplayResult &journal,
+                              string &reason)
+{
+   string content = RavaCsvExitHeader();
+   for(int i = 0; i < ArraySize(journal.events); i++)
+   {
+      if(journal.events[i].event_type != "POSITION_EXIT_RECORDED")
+         continue;
+      string row = "";
+      if(!RavaCsvExitRow(journal, journal.events[i], row))
+      {
+         reason = "position exit CSV projection contains missing or conflicting journal fields";
+         return false;
+      }
+      content += row;
+   }
+   return RavaCsvWriteUtf8(RAVA_EXIT_CSV_STAGE, content, reason);
+}
+
+bool RavaCsvRebuildPositionExitCsv(const RavaJournalReplayResult &journal,
+                                   string &reason)
+{
+   reason = "";
+   if(journal.incomplete_final_record)
+   {
+      reason = "position exit CSV export refused while journal tail is incomplete";
+      return false;
+   }
+   if(!RavaCsvRemoveStage(RAVA_EXIT_CSV_STAGE) ||
+      !RavaCsvStagePositionExit(journal, reason))
+      return false;
+   if(!FileMove(RAVA_EXIT_CSV_STAGE, 0, RAVA_EXIT_CSV_FILE, FILE_REWRITE))
+   {
+      reason = "could not replace position exit CSV destination; error=" +
+               (string)GetLastError();
+      FileDelete(RAVA_EXIT_CSV_STAGE);
       return false;
    }
    return true;
@@ -480,7 +598,8 @@ bool RavaRebuildRecoveredCsvs(const RavaJournalReplayResult &journal,
    }
 
    if(!RavaCsvRemoveStage(RAVA_REQUEST_CSV_STAGE) ||
-      !RavaCsvRemoveStage(RAVA_FILL_CSV_STAGE))
+      !RavaCsvRemoveStage(RAVA_FILL_CSV_STAGE) ||
+      !RavaCsvRemoveStage(RAVA_EXIT_CSV_STAGE))
    {
       reason = "could not clear stale CSV staging files";
       return false;
@@ -499,6 +618,13 @@ bool RavaRebuildRecoveredCsvs(const RavaJournalReplayResult &journal,
       FileDelete(RAVA_FILL_CSV_STAGE);
       return false;
    }
+   if(!RavaCsvStagePositionExit(journal, reason))
+   {
+      FileDelete(RAVA_REQUEST_CSV_STAGE);
+      FileDelete(RAVA_FILL_CSV_STAGE);
+      FileDelete(RAVA_EXIT_CSV_STAGE);
+      return false;
+   }
 
    ResetLastError();
    if(!FileMove(RAVA_REQUEST_CSV_STAGE, 0, RAVA_REQUEST_CSV_FILE, FILE_REWRITE))
@@ -507,15 +633,26 @@ bool RavaRebuildRecoveredCsvs(const RavaJournalReplayResult &journal,
                (string)GetLastError();
       FileDelete(RAVA_REQUEST_CSV_STAGE);
       FileDelete(RAVA_FILL_CSV_STAGE);
+      FileDelete(RAVA_EXIT_CSV_STAGE);
       return false;
    }
 
    ResetLastError();
    if(!FileMove(RAVA_FILL_CSV_STAGE, 0, RAVA_FILL_CSV_FILE, FILE_REWRITE))
    {
-      reason = "could not replace fill CSV destination; rerun recovery to repair pair; error=" +
+      reason = "could not replace fill CSV destination; rerun recovery to repair projections; error=" +
                (string)GetLastError();
       FileDelete(RAVA_FILL_CSV_STAGE);
+      FileDelete(RAVA_EXIT_CSV_STAGE);
+      return false;
+   }
+
+   ResetLastError();
+   if(!FileMove(RAVA_EXIT_CSV_STAGE, 0, RAVA_EXIT_CSV_FILE, FILE_REWRITE))
+   {
+      reason = "could not replace position exit CSV destination; rerun recovery to repair projections; error=" +
+               (string)GetLastError();
+      FileDelete(RAVA_EXIT_CSV_STAGE);
       return false;
    }
    return true;
