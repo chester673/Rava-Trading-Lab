@@ -5,6 +5,8 @@ on:
     paths:
       - "strategy-spec/**"
       - "contracts/**"
+      - "news-intelligence/**"
+      - "backend/**"
       - "tests/strategy_spec/**"
       - "requirements-dev.txt"
       - ".github/workflows/strategy-spec.yml"
@@ -12,6 +14,8 @@ on:
     paths:
       - "strategy-spec/**"
       - "contracts/**"
+      - "news-intelligence/**"
+      - "backend/**"
       - "tests/strategy_spec/**"
       - "requirements-dev.txt"
       - ".github/workflows/strategy-spec.yml"
