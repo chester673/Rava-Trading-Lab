@@ -223,8 +223,11 @@ bool LoadPersistentCount()
 
 bool PersistCount()
 {
-   if(GlobalVariableSet(CountKey(), (double)g_experiments_sent) == 0 ||
-      GlobalVariableSet(LastEntryKey(), (double)g_last_entry_time) == 0)
+   // Persist the cooldown timestamp first. If the second write fails, the
+   // older count remains below the journal-recovered count and startup halts.
+   // Writing count first could leave a new count paired with a stale cooldown.
+   if(GlobalVariableSet(LastEntryKey(), (double)g_last_entry_time) == 0 ||
+      GlobalVariableSet(CountKey(), (double)g_experiments_sent) == 0)
       return false;
    GlobalVariablesFlush();
    return true;
