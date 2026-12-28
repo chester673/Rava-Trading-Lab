@@ -1,4 +1,4 @@
-""""Source-contract tests for the host-wide MT5 collector singleton lock."""
+"""Source-contract tests for the host-wide MT5 collector singleton lock."""
 import unittest
 from pathlib import Path
 
@@ -40,7 +40,7 @@ class MT5ExecutionLockSourceTests(unittest.TestCase):
         # FILE_READ | FILE_WRITE mode preserves it and creates only if absent.
         self.assertRegex(
             source,
-            r"FileOpen\\([\\s\\S]*?FILE_READ\\s*\\|\\s*FILE_WRITE\\s*\\|\\s*FILE_BIN\\s*\\|\\s*FILE_COMMON",
+            r"FileOpen\([\s\S]*?FILE_READ\s*\|\s*FILE_WRITE\s*\|\s*FILE_BIN\s*\|\s*FILE_COMMON",
         )
 
     def test_enabled_on_init_acquires_lock_before_recovery_and_timer(self):
@@ -64,7 +64,7 @@ class MT5ExecutionLockSourceTests(unittest.TestCase):
             "LoadPersistentCount(",
         ):
             self.assertIn(failure, after)
-        self.assertRegex(after, r"RavaExecutionLockRelease\\(")
+        self.assertRegex(after, r"RavaExecutionLockRelease\(")
 
     def test_deinit_releases_lock(self):
         source = self.ea_source()
