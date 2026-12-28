@@ -296,5 +296,39 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
             ])
 
 
+    def test_replay_rejects_noncanonical_schema_v2_event_key_order(self):
+        event = with_v2_metadata(prepared_v1(), request_offset="3600")
+        noncanonical_event = dict(reversed(list(event.items())))
+        payload = json.dumps(
+            {"event": noncanonical_event, "schema_version": 2},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        framed = (
+            f"{len(payload):08x}:".encode("ascii")
+            + hashlib.sha256(payload).hexdigest().encode("ascii")
+            + b":"
+            + payload
+            + bytes((10,))
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "noncanonical-order.journal"
+            journal.write_bytes(framed)
+            with self.assertRaises(MT5JournalError):
+                replay_journal(journal)
+
+    def test_semantic_replay_rejects_unknown_schema_v2_event_fields(self):
+        event = with_v2_metadata(prepared_v1(), request_offset="3600")
+        event["unexpected_metadata"] = "must-not-be-ignored"
+        with self.assertRaises(MT5JournalError):
+            recover_mt5_demo_journal([event])
+
+    def test_semantic_replay_rejects_non_string_optional_event_fields(self):
+        event = with_v2_metadata(prepared_v1(), request_offset="3600")
+        event["state"] = 7
+        with self.assertRaises(MT5JournalError):
+            recover_mt5_demo_journal([event])
+
+
 if __name__ == "__main__":
     unittest.main()
