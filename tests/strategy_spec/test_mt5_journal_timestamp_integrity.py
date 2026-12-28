@@ -116,7 +116,7 @@ def framed_record(event, version):
         + hashlib.sha256(payload).hexdigest().encode("ascii")
         + b":"
         + payload
-        + b"\\n"
+        + bytes((10,))
     )
 
 
