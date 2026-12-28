@@ -61,10 +61,56 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn('g_trade.Sell(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, client_tag)', entry)
 
 
-    def test_existing_journal_blocks_arming_until_reconciliation_exists(self):
+    def test_on_init_runs_native_recovery_before_loading_state_or_timer(self):
         on_init = EA[EA.index("int OnInit()"):EA.index("void OnDeinit(")]
-        self.assertIn("HasPriorJournalRecords()", on_init)
-        self.assertIn("startup reconciliation is not yet implemented", on_init)
+        self.assertIn("RavaRunNativeStartupRecovery(", on_init)
+        self.assertLess(on_init.index("RavaRunNativeStartupRecovery("),
+                        on_init.index("LoadPersistentCount("))
+        self.assertLess(on_init.index("RavaRunNativeStartupRecovery("),
+                        on_init.index("EventSetTimer("))
+        self.assertNotIn("startup reconciliation is not yet implemented", on_init)
+
+    def test_on_init_restores_snapshots_and_timed_close_before_timer(self):
+        on_init = EA[EA.index("int OnInit()"):EA.index("void OnDeinit(")]
+        self.assertIn("recovery.snapshots", on_init)
+        self.assertIn("recovery.timed_close_submitted", on_init)
+        self.assertLess(on_init.index("recovery.snapshots"), on_init.index("EventSetTimer("))
+        self.assertLess(on_init.index("recovery.timed_close_submitted"), on_init.index("EventSetTimer("))
+
+    def test_disabled_mode_skips_recovery_and_order_workflow(self):
+        on_init = EA[EA.index("int OnInit()"):EA.index("void OnDeinit(")]
+        disabled = on_init.index("if(!EnableDemoExperiments)")
+        recovery = on_init.index("RavaRunNativeStartupRecovery(")
+        self.assertLess(disabled, recovery)
+        self.assertLess(on_init.index("return INIT_SUCCEEDED;", disabled), recovery)
+
+    def test_startup_recovery_is_a_fail_closed_ordered_pipeline(self):
+        startup_path = ROOT / "mt5" / "Rava_Journal_Startup.mqh"
+        self.assertTrue(startup_path.exists())
+        startup = startup_path.read_text(encoding="utf-8")
+        steps = [
+            "RavaJournalReplay(",
+            "RavaCollectBrokerHistory(",
+            "RavaReconcileBrokerSnapshot(",
+            "RavaJournalReplay(",
+            "RavaNativeBuildRuntimeState(",
+            "RavaRebuildRecoveredCsvs("
+        ]
+        positions = [startup.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("return false;", startup)
+        for forbidden in ("OrderSend(", ".Buy(", ".Sell(", "PositionClose("):
+            self.assertNotIn(forbidden, startup)
+
+    def test_native_recovery_header_restores_only_correlated_active_exit(self):
+        recovery = (ROOT / "mt5" / "Rava_Journal_Recovery.mqh").read_text(encoding="utf-8")
+        self.assertIn("RavaRecoveredQuoteSnapshot", recovery)
+        self.assertIn("timed_close_submitted", recovery)
+        self.assertIn("RavaNativeBuildRuntimeState(", recovery)
+        active_branch = recovery[recovery.index("if(candidate.is_active)"):
+                                 recovery.index("if(candidate.order_state == ORDER_STATE_FILLED)")]
+        self.assertIn('prepared.role == "timed_exit"', active_branch)
+        self.assertIn("RAVA_NATIVE_RECOVERY_UNRESOLVED", active_branch)
 
     def test_rejected_prepared_requests_halt_the_current_ea(self):
         entry = EA[EA.index("void TrySubmitExperiment()"):EA.index("int OnInit()")]
