@@ -110,7 +110,12 @@ _REQUIRED_SOURCE_RIGHTS = frozenset({
 
 def _source_rights(source: Mapping[str, Any]) -> Mapping[str, Any] | None:
     rights = source.get("rights_classification")
-    if not isinstance(rights, Mapping) or set(rights) != _REQUIRED_SOURCE_RIGHTS:
+    states = {"permitted", "prohibited", "limited", "unknown", "unverified"}
+    if (
+        not isinstance(rights, Mapping)
+        or set(rights) != _REQUIRED_SOURCE_RIGHTS
+        or any(not isinstance(state, str) or state not in states for state in rights.values())
+    ):
         return None
     return rights
 
