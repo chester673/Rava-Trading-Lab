@@ -95,6 +95,7 @@ class MarketBar:
 class MarketReaction:
     horizon_minutes: int
     measurement_status: str
+    bar_count: int
     direction: str
     baseline_close: str | None
     observed_close: str | None
@@ -313,6 +314,7 @@ def measure_market_reaction(
             reactions.append(MarketReaction(
                 horizon_minutes=horizon,
                 measurement_status="insufficient_data",
+                bar_count=int(baseline is not None) + int(observed is not None),
                 direction="unknown",
                 baseline_close=format(baseline["close"], "f") if baseline else None,
                 observed_close=format(observed["close"], "f") if observed else None,
@@ -336,6 +338,7 @@ def measure_market_reaction(
         reactions.append(MarketReaction(
             horizon_minutes=horizon,
             measurement_status="measured",
+            bar_count=2,
             direction=direction,
             baseline_close=format(baseline["close"], "f"),
             observed_close=format(observed["close"], "f"),
