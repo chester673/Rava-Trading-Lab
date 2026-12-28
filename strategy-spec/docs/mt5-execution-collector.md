@@ -117,6 +117,16 @@ owned XAUUSD deal without its pre-submission quote snapshot also halts the
 collector; it is not silently discarded and followed by another experiment.
 Both conditions require operator/restart reconciliation before new entries.
 
+Native broker-history recovery also validates each deal's `DEAL_ENTRY`
+against the exact prepared request role: entry requests must reconcile to
+`DEAL_ENTRY_IN`, and timed exits to `DEAL_ENTRY_OUT`. Netting-only
+`DEAL_ENTRY_INOUT` and close-by semantics are not accepted by this
+hedging-only collector. After reconciling prepared requests, recovery scans
+all retained XAUUSD deals carrying the collector magic and requires each to
+belong to one exact claimed prepared-request order ticket. An unclaimed owned
+deal (including an unexpected broker-generated stop-loss/exit order) blocks
+startup rather than disappearing from the recovered execution record.
+
 Before each new entry, the EA enumerates all open positions and checks their
 symbols. A zero ticket or failed/empty symbol read halts the collector instead
 of being interpreted as "no XAUUSD position". The owned-position counter also
@@ -208,6 +218,13 @@ python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
   test-first coverage was added for unreadable deal history and owned deals
   without quote snapshots. Strategy Specification run #649 passed **246 tests**
   and validated Strategy Specification 1.0.0 on the same head.
+- The latest position-ownership and deal-recovery contracts were test-first:
+  the new owned-position count and netting-mode guard tests exposed missing
+  behavior before implementation; the new deal-entry/orphan-deal tests also
+  produced the expected Red before the native recovery changes.
+- MT5 collector CI run #511 passed **254 tests** and Strategy Specification
+  run #678 passed **254 tests**, validating Strategy Specification 1.0.0, on
+  exact head `53025413e99f5ac455dfc8d5f0411a040a8fefe0`.
 - The MQL5 source and golden scripts have not been compiled or run in MetaEditor
   or an MT5 terminal in this development environment.
 - Same-host two-terminal lock contention, crash-release behavior, and live
