@@ -186,18 +186,24 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
 
     limits["historical_access"] = history_access
     limits["historical_max_days"] = history_limit if history_access == "limited" else None
-    limited_rights = [
-        {
-            "content_type": content_type,
-            "right": field,
-            "detail": entry.get("limits", {}).get(field),
-        }
-        for content_type, rights in content_rights.items()
-        for field, state in rights.items()
-        if state == "limited"
-        for entry in raw_rights
-        if entry.get("content_type") == content_type
-    ]
+    limited_rights = []
+    for content_type, rights in content_rights.items():
+        source_entry = next(
+            item for item in raw_rights if item.get("content_type") == content_type
+        )
+        declared_limits = source_entry.get("limits")
+        for field, state in rights.items():
+            if state == "limited":
+                detail = (
+                    declared_limits.get(field)
+                    if isinstance(declared_limits, Mapping)
+                    else None
+                )
+                limited_rights.append({
+                    "content_type": content_type,
+                    "right": field,
+                    "detail": detail,
+                })
     if limited_rights:
         limits["content_rights"] = limited_rights
 
