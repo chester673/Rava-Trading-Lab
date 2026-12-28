@@ -30,6 +30,7 @@ def master_fixture():
         identity("fx-gbpusd", "fx", "GBPUSD", base_currency="GBP", quote_currency="USD"),
         identity("fx-usdjpy", "fx", "USDJPY", base_currency="USD", quote_currency="JPY"),
         identity("metal-xauusd", "precious_metal", "XAUUSD", commodity="gold", base_asset="XAU"),
+        identity("metal-copper", "industrial_metal", "HG", commodity="copper"),
         identity("energy-wti", "energy", "WTI", commodity="crude_oil", benchmark="WTI"),
         identity("equity-aapl", "equity", "AAPL", issuer_name="Apple Inc.", sector="technology", country="US"),
         identity("equity-msft", "equity", "MSFT", issuer_name="Microsoft Corporation", sector="technology", country="US"),
@@ -72,6 +73,22 @@ class NewsInstrumentRelevanceTests(unittest.TestCase):
         )
         self.assertEqual([link.instrument_id for link in gold], ["metal-xauusd"])
         self.assertEqual([link.instrument_id for link in oil], ["energy-wti"])
+
+
+    def test_industrial_metal_and_country_exposure_map_only_to_supported_assets(self):
+        copper = map_news_to_instruments(
+            {"news_id": "copper-news", "revision_id": "r1", "commodity": "copper", "published_at": AS_OF},
+            self.master, assessed_at=AS_OF,
+        )
+        country = map_news_to_instruments(
+            {"news_id": "country-news", "revision_id": "r1", "country": "US", "published_at": AS_OF},
+            self.master, assessed_at=AS_OF,
+        )
+        self.assertEqual([link.instrument_id for link in copper], ["metal-copper"])
+        self.assertEqual(
+            {link.instrument_id for link in country},
+            {"equity-aapl", "equity-msft", "index-spx"},
+        )
 
     def test_equity_issuer_and_sector_links_are_explainable(self):
         links = map_news_to_instruments(
