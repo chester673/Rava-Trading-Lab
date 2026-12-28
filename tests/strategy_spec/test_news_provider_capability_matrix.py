@@ -1,0 +1,136 @@
+"""Provider-rights gate tests for Rava News Intelligence.
+
+These tests intentionally define the production approval boundary before the
+provider evaluator is implemented.
+"""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "news-intelligence"))
+
+from provider_capabilities import (
+    ProviderCapabilityError,
+    evaluate_provider_capability,
+)
+
+
+def provider_record(**overrides):
+    record = {
+        "provider_id": "example-provider",
+        "reviewed_at": "2026-12-28",
+        "evidence_refs": ["https://provider.example/terms"],
+        "access_method": {
+            "programmatic_access": "permitted",
+            "method": "documented_api",
+            "evidence_ref": "https://provider.example/api",
+        },
+        "content_rights": [
+            {
+                "content_type": "calendar_event",
+                "collection": "permitted",
+                "storage": "permitted",
+                "translation": "permitted",
+                "display": "permitted",
+                "redistribution": "permitted",
+                "evidence_ref": "https://provider.example/calendar-license",
+            },
+            {
+                "content_type": "news_headline",
+                "collection": "permitted",
+                "storage": "permitted",
+                "translation": "permitted",
+                "display": "permitted",
+                "redistribution": "permitted",
+                "evidence_ref": "https://provider.example/news-license",
+            },
+            {
+                "content_type": "article_body",
+                "collection": "permitted",
+                "storage": "permitted",
+                "translation": "permitted",
+                "display": "permitted",
+                "redistribution": "permitted",
+                "evidence_ref": "https://provider.example/article-license",
+            },
+        ],
+        "historical_data": {
+            "access": "full",
+            "max_days": None,
+            "storage": "permitted",
+            "evidence_ref": "https://provider.example/history-license",
+        },
+    }
+    record.update(overrides)
+    return record
+
+
+class ProviderCapabilityGateTests(unittest.TestCase):
+    def test_unverified_programmatic_access_cannot_be_approved(self):
+        record = provider_record(
+            access_method={
+                "programmatic_access": "unverified",
+                "method": "website_interface",
+                "evidence_ref": "https://provider.example/terms",
+            }
+        )
+        result = evaluate_provider_capability(record)
+        self.assertNotEqual(result["status"], "approved")
+        self.assertIn("programmatic_access_unverified", result["reasons"])
+
+    def test_missing_storage_or_display_rights_prevents_production_approval(self):
+        for field in ("storage", "display"):
+            with self.subTest(field=field):
+                record = provider_record()
+                record["content_rights"][0][field] = "unknown"
+                result = evaluate_provider_capability(record)
+                self.assertNotEqual(result["status"], "approved")
+                self.assertIn(f"{field}_rights_unverified:calendar_event",
+                              result["reasons"])
+
+    def test_limited_history_is_reported_as_a_limit_not_full_history(self):
+        record = provider_record(
+            historical_data={
+                "access": "limited",
+                "max_days": 30,
+                "storage": "permitted",
+                "evidence_ref": "https://provider.example/limited-history",
+            }
+        )
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "approved_with_limits")
+        self.assertEqual(result["limits"]["historical_max_days"], 30)
+        self.assertNotEqual(result["limits"]["historical_access"], "full")
+
+    def test_evaluation_requires_evidence_and_review_date(self):
+        for field in ("evidence_refs", "reviewed_at"):
+            with self.subTest(field=field):
+                record = provider_record()
+                record.pop(field)
+                with self.assertRaises(ProviderCapabilityError):
+                    evaluate_provider_capability(record)
+
+    def test_content_types_have_independent_rights_and_translation_is_derivative(self):
+        record = provider_record()
+        record["content_rights"][1]["translation"] = "prohibited"
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["content_rights"]["calendar_event"]["translation"],
+                         "permitted")
+        self.assertEqual(result["content_rights"]["news_headline"]["translation"],
+                         "prohibited")
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("translation_not_permitted:news_headline",
+                      result["reasons"])
+
+    def test_unknown_rights_never_default_to_permitted(self):
+        record = provider_record()
+        del record["content_rights"][0]["redistribution"]
+        result = evaluate_provider_capability(record)
+        self.assertNotEqual(result["status"], "approved")
+        self.assertIn("redistribution_rights_unverified:calendar_event",
+                      result["reasons"])
+
+
+if __name__ == "__main__":
+    unittest.main()
