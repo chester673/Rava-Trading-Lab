@@ -80,10 +80,10 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
             "bool SubmitTimedClose(",
             "bool RefreshTimedCloseState(",
         )
-        self.assertRegex(body, r"if\\s*\\(!PositionSelectByTicket\\(ticket\\)\\)")
+        self.assertRegex(body, r"if\s*\(!PositionSelectByTicket\(ticket\)\)")
         self.assertIn("PositionGetInteger(POSITION_TYPE, position_type_value)", body)
         self.assertIn("PositionGetDouble(POSITION_VOLUME, position_volume)", body)
-        self.assertRegex(body, r"g_halted\\s*=\\s*true")
+        self.assertRegex(body, r"g_halted\s*=\s*true")
         self.assertRegex(body, r"return false")
 
     def test_timed_exit_management_halts_on_unreadable_position_properties(self):
