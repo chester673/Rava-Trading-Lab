@@ -720,6 +720,7 @@ struct RavaBrokerDeal
    ulong order_ticket;
    string symbol;
    long deal_type;
+   long entry_type;
    double volume;
    double price;
    long time_msc;
@@ -874,9 +875,11 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
    }
 
    long deal_type = -1;
-   if(!HistoryDealGetInteger(ticket, DEAL_TYPE, deal_type))
+   long entry_type = -1;
+   if(!HistoryDealGetInteger(ticket, DEAL_TYPE, deal_type) ||
+      !HistoryDealGetInteger(ticket, DEAL_ENTRY, entry_type))
    {
-      reason = "historical deal type property read failed";
+      reason = "historical deal type/entry property read failed";
       return false;
    }
 
@@ -915,6 +918,7 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
    item.order_ticket = (ulong)order_ticket_value;
    item.symbol = symbol;
    item.deal_type = deal_type;
+   item.entry_type = entry_type;
    item.volume = volume;
    item.price = price;
    item.time_msc = time_msc;
@@ -1181,6 +1185,36 @@ bool RavaNativeAppendEvent(RavaJournalEvent &event, string &reason)
    return true;
 }
 
+bool RavaNativeValidateOwnedDealClaims(
+   const RavaBrokerSnapshot &snapshot,
+   const long expected_magic,
+   const string &claimed_order_tickets[],
+   string &reason)
+{
+   for(int i = 0; i < ArraySize(snapshot.historical_deals); i++)
+   {
+      const RavaBrokerDeal deal = snapshot.historical_deals[i];
+      if(deal.magic_number != expected_magic || deal.symbol != "XAUUSD")
+         continue;
+
+      bool claimed = false;
+      for(int j = 0; j < ArraySize(claimed_order_tickets); j++)
+      {
+         if(claimed_order_tickets[j] == (string)deal.order_ticket)
+         {
+            claimed = true;
+            break;
+         }
+      }
+      if(!claimed)
+      {
+         reason = "owned XAUUSD deal has no exact prepared-request order correlation";
+         return false;
+      }
+   }
+   return true;
+}
+
 // Reconcile only exact broker evidence. No time/price/volume fuzzy matching is
 // used for identity. Active orders remain distinct from historical orders.
 // This routine never sends, modifies, or closes a trading order.
@@ -1349,12 +1383,17 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          const RavaBrokerDeal deal = snapshot.historical_deals[deal_index];
          if(deal.order_ticket != candidate.ticket)
             continue;
+         long expected_entry_type =
+            (prepared.role == "entry" ? DEAL_ENTRY_IN :
+             (prepared.role == "timed_exit" ? DEAL_ENTRY_OUT : -1));
          if(deal.magic_number != expected_magic ||
             deal.symbol != prepared.symbol ||
-            RavaNativeDealSide(deal.deal_type) != prepared.side)
+            RavaNativeDealSide(deal.deal_type) != prepared.side ||
+            expected_entry_type < 0 ||
+            deal.entry_type != expected_entry_type)
          {
             state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
-            state.reason = "deal linked by exact order ticket conflicts with symbol, magic, or side";
+            state.reason = "deal linked by exact order ticket conflicts with symbol, magic, side, or entry/exit role";
             return false;
          }
          if(deal.volume <= 0.0 || deal.price <= 0.0 || deal.time_msc < 0 ||
@@ -1538,6 +1577,12 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
       }
    }
 
+   if(!RavaNativeValidateOwnedDealClaims(snapshot, expected_magic,
+                                             claimed_order_tickets, state.reason))
+   {
+      state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+      return false;
+   }
    return (state.status == RAVA_NATIVE_RECOVERY_OK);
 }
 
