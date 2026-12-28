@@ -363,6 +363,8 @@ bool CreateRequestIdentity(string &local_request_id, string &client_tag)
 
 bool AppendJournalEvent(RavaJournalEvent &event)
 {
+   if(event.schema_version == 0)
+      event.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
    string event_json;
    if(!RavaJournalBuildCanonicalEvent(event, event_json))
    {
@@ -382,9 +384,11 @@ bool AppendPreparedRequest(const string local_request_id,
                            const string client_tag,
                            const string side, const string role,
                            const double bid, const double ask,
-                           const double volume, const string request_time)
+                           const double volume, const string request_time,
+                           const int server_utc_offset_seconds)
 {
    RavaJournalEvent event;
+   event.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
    event.account_mode = "demo";
    event.account_type = AccountTypeLabel;
    event.ask = DoubleToString(ask, _Digits);
@@ -392,7 +396,10 @@ bool AppendPreparedRequest(const string local_request_id,
    event.broker = AccountInfoString(ACCOUNT_COMPANY);
    event.client_tag = client_tag;
    event.deal_id = "";
+   event.deal_server_utc_offset_seconds = "";
    event.deal_time_msc = "";
+   event.deal_time_utc = "";
+   event.deal_time_utc_status = "";
    event.event_id = local_request_id + "-PREP";
    event.event_time_utc = request_time;
    event.event_type = "REQUEST_PREPARED";
@@ -404,6 +411,7 @@ bool AppendPreparedRequest(const string local_request_id,
    event.request_time_utc = request_time;
    event.requested_volume_lots = DoubleToString(volume, 8);
    event.role = role;
+   event.server_utc_offset_seconds = IntegerToString(server_utc_offset_seconds);
    event.session = SessionLabel;
    event.side = side;
    event.state = "";
@@ -417,6 +425,7 @@ bool AppendOrderBound(const string local_request_id,
                       const string event_time)
 {
    RavaJournalEvent event;
+   event.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
    event.account_mode = "";
    event.account_type = "";
    event.ask = "";
@@ -424,7 +433,10 @@ bool AppendOrderBound(const string local_request_id,
    event.broker = "";
    event.client_tag = client_tag;
    event.deal_id = "";
+   event.deal_server_utc_offset_seconds = "";
    event.deal_time_msc = "";
+   event.deal_time_utc = "";
+   event.deal_time_utc_status = "";
    event.event_id = local_request_id + "-BOUND-" + (string)order_id;
    event.event_time_utc = event_time;
    event.event_type = "ORDER_BOUND";
@@ -436,6 +448,7 @@ bool AppendOrderBound(const string local_request_id,
    event.request_time_utc = "";
    event.requested_volume_lots = "";
    event.role = "";
+   event.server_utc_offset_seconds = "";
    event.session = "";
    event.side = "";
    event.state = "";
@@ -447,9 +460,12 @@ bool AppendOrderBound(const string local_request_id,
 bool AppendDealRecorded(const QuoteSnapshot &snapshot,
                         const ulong deal_id, const double fill_price,
                         const double fill_volume, const long deal_time_msc,
+                        const string deal_time_utc,
+                        const int deal_server_utc_offset_seconds,
                         const string event_time)
 {
    RavaJournalEvent event;
+   event.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
    event.account_mode = "";
    event.account_type = "";
    event.ask = "";
@@ -457,7 +473,11 @@ bool AppendDealRecorded(const QuoteSnapshot &snapshot,
    event.broker = "";
    event.client_tag = snapshot.client_tag;
    event.deal_id = (string)deal_id;
+   event.deal_server_utc_offset_seconds =
+      IntegerToString(deal_server_utc_offset_seconds);
    event.deal_time_msc = (string)deal_time_msc;
+   event.deal_time_utc = deal_time_utc;
+   event.deal_time_utc_status = "observed";
    event.event_id = snapshot.local_request_id + "-DEAL-" + (string)deal_id;
    event.event_time_utc = event_time;
    event.event_type = "DEAL_RECORDED";
@@ -469,6 +489,7 @@ bool AppendDealRecorded(const QuoteSnapshot &snapshot,
    event.request_time_utc = "";
    event.requested_volume_lots = "";
    event.role = "";
+   event.server_utc_offset_seconds = "";
    event.session = "";
    event.side = "";
    event.state = "";
