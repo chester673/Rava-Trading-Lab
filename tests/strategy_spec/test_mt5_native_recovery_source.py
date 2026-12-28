@@ -174,5 +174,95 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
         self.assertRegex(source, r"(?i)incomplete final append.{0,100}(must not|refus|behind)")
 
 
+class NativeJournalCsvSourceTests(unittest.TestCase):
+    CSV = ROOT / "mt5" / "Rava_Journal_Csv.mqh"
+    GOLDEN = ROOT / "mt5" / "tests" / "Rava_Journal_Recovery_Golden.mq5"
+
+    def csv_source(self):
+        self.assertTrue(
+            self.CSV.is_file(),
+            "native journal CSV exporter is missing: mt5/Rava_Journal_Csv.mqh",
+        )
+        return self.CSV.read_text(encoding="utf-8")
+
+    def test_native_exporter_exposes_request_fill_and_combined_rebuild(self):
+        source = self.csv_source()
+        for token in (
+            "bool RavaRebuildRequestCsv(",
+            "bool RavaRebuildFillCsv(",
+            "bool RavaRebuildRecoveredCsvs(",
+            "RavaJournalReplayResult",
+            "RavaNativeRecoveryState",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+
+    def test_native_exporter_pins_python_csv_field_order(self):
+        source = self.csv_source()
+        request_fields = (
+            "request_time_utc", "broker", "account_type", "account_mode",
+            "symbol", "side", "role", "bid", "ask", "volume_lots",
+            "pip_size", "order_id", "session", "volatility_regime",
+        )
+        fill_fields = (
+            "timestamp", "broker", "account_type", "account_mode", "symbol",
+            "session", "side", "execution_type", "bid", "ask", "reference_price",
+            "fill_price", "spread_price", "volume_lots", "pip_size",
+            "volatility_regime", "deal_id", "order_id", "order_role",
+            "request_time_utc", "deal_time_msc",
+        )
+        for field in request_fields + fill_fields:
+            with self.subTest(field=field):
+                self.assertIn('"' + field + '"', source)
+        self.assertIn("RAVA_REQUEST_CSV_FIELD_COUNT", source)
+        self.assertIn("RAVA_FILL_CSV_FIELD_COUNT", source)
+
+    def test_native_exporter_uses_utf8_binary_csv_escaping_and_lf(self):
+        source = self.csv_source()
+        for token in (
+            "FILE_BIN",
+            "CP_UTF8",
+            "StringToCharArray",
+            "RavaCsvEscapeField",
+            "\\n",
+            '""',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+
+    def test_native_exporter_projects_each_deal_event_independently(self):
+        source = self.csv_source()
+        self.assertIn('event_type == "DEAL_RECORDED"', source)
+        self.assertIn("deal_id", source)
+        self.assertIn("deal_time_msc", source)
+        self.assertIn("RavaJournalReplayResult", source)
+
+    def test_native_exporter_stages_both_files_before_replacing_destinations(self):
+        source = self.csv_source()
+        for token in (
+            "Rava_XAUUSD_requests.csv.tmp",
+            "Rava_XAUUSD_fills.csv.tmp",
+            "FileMove(",
+            "FileFlush(",
+            "FileDelete(",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+        self.assertRegex(source, r"(?s)RavaRebuildRecoveredCsvs\\(.*?stage.*?request.*?stage.*?fill")
+
+    def test_native_exporter_refuses_unresolved_or_torn_journal(self):
+        source = self.csv_source()
+        self.assertIn("incomplete_final_record", source)
+        self.assertIn("unresolved_requests", source)
+        self.assertRegex(source, r"(?i)(unresolved|incomplete).{0,120}(refus|fail|return false)")
+
+    def test_native_exporter_is_deterministic_and_does_not_read_old_csv_rows(self):
+        source = self.csv_source()
+        self.assertIn("ArraySize(journal.events)", source)
+        self.assertIn("FileOpen(", source)
+        self.assertNotIn("FILE_READ", source)
+        self.assertIn("RavaRebuildRecoveredCsvs(", source)
+
+
 if __name__ == "__main__":
     unittest.main()
