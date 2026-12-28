@@ -15,13 +15,11 @@ BEGIN
         ALTER TABLE rni_news_translations
             ADD CONSTRAINT rni_news_translations_rights_attestation_ck
             CHECK (
-                rights_attestation IS NULL
-                OR (
-                    jsonb_typeof(rights_attestation) = 'object'
-                    AND rights_attestation ? 'payloadType'
-                    AND rights_attestation ? 'payload'
-                    AND rights_attestation ? 'signatures'
-                )
+                rights_attestation IS NOT NULL
+                AND jsonb_typeof(rights_attestation) = 'object'
+                AND rights_attestation ? 'payloadType'
+                AND rights_attestation ? 'payload'
+                AND rights_attestation ? 'signatures'
             ) NOT VALID;
     END IF;
 END;
