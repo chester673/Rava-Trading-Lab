@@ -591,6 +591,9 @@ bool AppendRequest(const ulong order_id, const string side, const string role,
 bool AppendFill(const ulong deal_id, const ulong order_id, const string side,
                 const double bid, const double ask, const double fill_price,
                 const double volume, const long deal_time_msc,
+                const string event_time, const string deal_time_utc,
+                const int deal_server_utc_offset_seconds,
+                const string deal_time_utc_status,
                 const string role, const string request_time)
 {
    int handle = OpenCsv("Rava_XAUUSD_fills.csv");
@@ -604,14 +607,17 @@ bool AppendFill(const ulong deal_id, const ulong order_id, const string side,
                                  "symbol", "session", "side", "execution_type", "bid", "ask",
                                  "reference_price", "fill_price", "spread_price", "volume_lots",
                                  "pip_size", "volatility_regime", "deal_id", "order_id",
-                                 "order_role", "request_time_utc", "deal_time_msc");
+                                 "order_role", "request_time_utc", "deal_time_msc",
+                                 "deal_time_utc", "deal_server_utc_offset_seconds",
+                                 "deal_time_utc_status");
    double reference_price = (side == "buy" ? ask : bid);
-   datetime deal_server_time = (datetime)(deal_time_msc / 1000);
-   uint row_written = FileWrite(handle, IsoUtc(deal_server_time), AccountInfoString(ACCOUNT_COMPANY),
+   uint row_written = FileWrite(handle, event_time, AccountInfoString(ACCOUNT_COMPANY),
                                 AccountTypeLabel, "demo", RAVA_SYMBOL, SessionLabel, side, "market",
                                 bid, ask, reference_price, fill_price, ask - bid, volume, PipSize,
                                 VolatilityRegimeLabel, deal_id, order_id, role, request_time,
-                                deal_time_msc);
+                                deal_time_msc, deal_time_utc,
+                                IntegerToString(deal_server_utc_offset_seconds),
+                                deal_time_utc_status);
    int write_error = GetLastError();
    ResetLastError();
    FileFlush(handle);
@@ -674,7 +680,15 @@ bool SubmitTimedClose(const ulong ticket)
    // The spread cap gates new entries only. Timed exits prioritize reducing exposure.
 
    double position_volume = PositionGetDouble(POSITION_VOLUME);
-   string request_time = IsoUtc(TimeTradeServer());
+   int server_utc_offset_seconds = ServerUtcOffsetSeconds();
+   if(server_utc_offset_seconds == 2147483647)
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not capture a valid server UTC offset for timed exit.");
+      return false;
+   }
+   string request_time = IsoUtcWithOffset(TimeTradeServer(),
+                                          server_utc_offset_seconds);
    datetime request_time_utc = 0;
    if(!ParseIsoUtc(request_time, request_time_utc))
    {
@@ -707,7 +721,8 @@ bool SubmitTimedClose(const ulong ticket)
 
    // Journal intent before asking the broker to close the position.
    if(!AppendPreparedRequest(local_request_id, client_tag, side, "timed_exit",
-                             tick.bid, tick.ask, position_volume, request_time))
+                             tick.bid, tick.ask, position_volume, request_time,
+                             server_utc_offset_seconds))
    {
       g_halted = true;
       Print("Rava collector halted: timed-exit intent was not journaled; close was not sent.");
@@ -858,7 +873,15 @@ void TrySubmitExperiment()
       Print("Rava experiment skipped: emergency stop is invalid for the current executable quote.");
       return;
    }
-   string request_time = IsoUtc(TimeTradeServer());
+   int server_utc_offset_seconds = ServerUtcOffsetSeconds();
+   if(server_utc_offset_seconds == 2147483647)
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not capture a valid server UTC offset for entry.");
+      return;
+   }
+   string request_time = IsoUtcWithOffset(TimeTradeServer(),
+                                          server_utc_offset_seconds);
    datetime request_time_utc = 0;
    if(!ParseIsoUtc(request_time, request_time_utc))
    {
@@ -876,7 +899,8 @@ void TrySubmitExperiment()
 
    // Write-ahead intent: no broker request may be sent if this append fails.
    if(!AppendPreparedRequest(local_request_id, client_tag, side, "entry",
-                             tick.bid, tick.ask, LotsPerExperiment, request_time))
+                             tick.bid, tick.ask, LotsPerExperiment, request_time,
+                             server_utc_offset_seconds))
    {
       g_halted = true;
       Print("Rava collector halted: entry intent was not journaled; order was not sent.");
