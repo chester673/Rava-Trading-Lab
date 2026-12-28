@@ -132,5 +132,51 @@ class ProviderCapabilityGateTests(unittest.TestCase):
                       result["reasons"])
 
 
+    def test_prohibited_programmatic_access_is_rejected(self):
+        record = provider_record(
+            access_method={
+                "programmatic_access": "prohibited",
+                "method": "website_interface",
+                "evidence_ref": "https://provider.example/terms",
+            }
+        )
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("programmatic_access_not_permitted", result["reasons"])
+
+    def test_missing_entire_content_rights_matrix_stays_pending(self):
+        result = evaluate_provider_capability(provider_record(content_rights=[]))
+        self.assertEqual(result["status"], "pending_verification")
+        self.assertIn("content_rights_unverified", result["reasons"])
+
+    def test_limited_content_right_is_exposed_as_an_explicit_limit(self):
+        record = provider_record()
+        record["content_rights"][0]["storage"] = "limited"
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "approved_with_limits")
+        self.assertIn(
+            {"content_type": "calendar_event", "right": "storage"},
+            result["limits"]["content_rights"],
+        )
+
+    def test_prohibited_historical_storage_rejects_historical_capability(self):
+        record = provider_record()
+        record["historical_data"]["storage"] = "prohibited"
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("historical_storage_not_permitted", result["reasons"])
+
+    def test_invalid_review_date_is_rejected(self):
+        record = provider_record(reviewed_at="not-a-date")
+        with self.assertRaises(ProviderCapabilityError):
+            evaluate_provider_capability(record)
+
+    def test_unsupported_rights_state_is_rejected_as_malformed_input(self):
+        record = provider_record()
+        record["content_rights"][0]["display"] = "probably"
+        with self.assertRaises(ProviderCapabilityError):
+            evaluate_provider_capability(record)
+
+
 if __name__ == "__main__":
     unittest.main()
