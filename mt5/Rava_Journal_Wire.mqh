@@ -29,9 +29,17 @@ bool RavaJournalAppendCanonicalEvent(const string event_json,
       StringGetCharacter(event_json, StringLen(event_json) - 1) != 125)
       return false;
 
+   // Preserve the exact historical envelope version for v1/v2 golden
+   // events. New v3 event objects carry the position_id key even when blank.
+   int schema_version = 1;
+   if(StringFind(event_json, "\"position_id\":") >= 0)
+      schema_version = 3;
+   else if(StringFind(event_json, "\"server_utc_offset_seconds\":") >= 0)
+      schema_version = 2;
+
    string payload = "{\"event\":" + event_json +
                     ",\"schema_version\":" +
-                    IntegerToString(RAVA_JOURNAL_SCHEMA_VERSION) + "}";
+                    IntegerToString(schema_version) + "}";
 
    uchar payload_bytes[];
    int payload_count = StringToCharArray(payload, payload_bytes, 0,
