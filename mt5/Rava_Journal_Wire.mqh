@@ -67,6 +67,23 @@ bool RavaJournalAppendCanonicalEvent(const string event_json,
                          FILE_READ | FILE_WRITE | FILE_BIN | FILE_SHARE_READ);
    if(handle == INVALID_HANDLE)
       return false;
+   // Never append behind a torn final record. Python replay deliberately
+   // ignores an incomplete tail, but a later append would turn that tail
+   // into interior corruption. Require an empty file or a complete LF boundary.
+   ulong existing_size = FileSize(handle);
+   if(existing_size > 0)
+   {
+      uchar last_byte[1];
+      if(!FileSeek(handle, (long)(existing_size - 1), SEEK_SET) ||
+         FileReadArray(handle, last_byte, 0, 1) != 1 ||
+         last_byte[0] != 10)
+      {
+         FileClose(handle);
+         return false;
+      }
+      FileFlush(handle);
+   }
+
    if(!FileSeek(handle, 0, SEEK_END))
    {
       FileClose(handle);
