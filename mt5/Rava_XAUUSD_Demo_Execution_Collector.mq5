@@ -1058,7 +1058,14 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    if(trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0)
       return;
    if(!HistoryDealSelect(trans.deal))
+   {
+      // The event cannot be classified or reconciled without broker history.
+      // Stop new experiments; startup recovery must resolve the journal state.
+      g_halted = true;
+      Print("Rava collector halted: could not read transaction deal history; deal=", trans.deal,
+            "; error=", GetLastError());
       return;
+   }
 
    string symbol = HistoryDealGetString(trans.deal, DEAL_SYMBOL);
    ulong magic = (ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
@@ -1073,9 +1080,11 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    int snapshot_index = FindSnapshot(order_id);
    if(snapshot_index < 0)
    {
-      Print("Rava unmatched deal ignored for slippage analysis; deal=", trans.deal,
-            " order=", order_id,
-            ". No pre-submission quote snapshot is available.");
+      // An owned deal without its prepared quote cannot be safely analyzed or
+      // fully correlated. Do not silently continue with further experiments.
+      g_halted = true;
+      Print("Rava collector halted: owned deal has no pre-submission quote snapshot; deal=", trans.deal,
+            " order=", order_id);
       return;
    }
 
