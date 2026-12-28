@@ -241,7 +241,7 @@ async def translate_text(
         engine_version=engine_version,
         glossary_version=glossary.version,
         translated_at=translated_at,
-        quality_status="verified" if integrity.valid else "integrity_failed",
+        quality_status="integrity_passed" if integrity.valid else "integrity_failed",
         review_status="pending" if integrity.valid else "needs_review",
     )
     return await repository.append_translation(artifact)
@@ -256,6 +256,7 @@ async def append_human_correction(
     reviewer_id: str,
     now: datetime,
     protected_entities=(),
+    glossary: Glossary | None = None,
 ) -> TranslationArtifact:
     """Append a human-reviewed translation revision; never mutate source or prior revision."""
     if not isinstance(reviewer_id, str) or not reviewer_id.strip():
@@ -265,14 +266,13 @@ async def append_human_correction(
     if _sha256(source_text) != previous.source_text_hash:
         raise ValueError("human correction source does not match original source hash")
     integrity = validate_translation_integrity(
-        source_text, corrected_text, protected_entities=protected_entities
+        source_text, corrected_text, protected_entities=protected_entities, glossary=glossary
     )
     if not integrity.valid:
         raise ValueError("human correction does not preserve protected source tokens")
     corrected_hash = _sha256(corrected_text)
-    key = _sha256(
-        f"{previous.translation_id}:{corrected_hash}:{reviewer_id}".encode("utf-8").hex()
-    )
+    key_material = f"{previous.translation_id}:{corrected_hash}:{reviewer_id}".encode("utf-8")
+    key = hashlib.sha256(key_material).hexdigest()
     existing = await repository.get_translation(key)
     if existing is not None:
         return existing
@@ -289,7 +289,7 @@ async def append_human_correction(
         engine_version="1",
         glossary_version=previous.glossary_version,
         translated_at=_utc_iso(now),
-        quality_status="verified",
+        quality_status="integrity_passed",
         review_status="human_reviewed",
         revision=previous.revision + 1,
         supersedes_translation_id=previous.translation_id,
