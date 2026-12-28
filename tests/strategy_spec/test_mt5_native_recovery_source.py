@@ -37,8 +37,10 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
             "RAVA_JOURNAL_SCHEMA_VERSION",
             "RAVA_JOURNAL_EVENT_FIELD_COUNT_V1 24",
             "RAVA_JOURNAL_EVENT_FIELD_COUNT_V2 28",
+            "RAVA_JOURNAL_EVENT_FIELD_COUNT_V3 33",
             "suffix_v1",
             "suffix_v2",
+            "suffix_v3",
             "schema_version",
             "CP_UTF8",
         ):
@@ -351,6 +353,23 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         self.assertIn("RavaCsvFillHeader()", golden)
         self.assertIn("RavaCsvEscapeField(", golden)
         self.assertNotIn("RavaRebuildRecoveredCsvs(", golden)
+
+
+    def test_v3_position_exit_lineage_and_close_by_guards_are_present(self):
+        source = self.recovery_source()
+        for token in (
+            "DEAL_POSITION_ID",
+            "DEAL_REASON",
+            "POSITION_EXIT_RECORDED",
+            "one entry request maps to multiple position identifiers",
+            "DEAL_ENTRY_OUT_BY",
+            "owned position contains unsupported INOUT or close-by deal semantics",
+            "claimed_entry_order_tickets",
+            "claimed_timed_exit_position_ids",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+
 
 
 if __name__ == "__main__":
