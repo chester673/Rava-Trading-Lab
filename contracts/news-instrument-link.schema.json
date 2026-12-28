@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ravatronix.dev/contracts/news-instrument-link.schema.json",
+  "title": "Rava News Instrument Relevance Link",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "news_id", "revision_id", "instrument_id", "relevance_score",
+    "confidence", "rationale", "evidence", "method_version", "assessed_at"
+  ],
+  "properties": {
+    "news_id": {"type": "string", "minLength": 1},
+    "revision_id": {"type": "string", "minLength": 1},
+    "instrument_id": {"type": ["string", "null"]},
+    "relevance_score": {"type": "number", "minimum": 0, "maximum": 1},
+    "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+    "rationale": {"type": "string", "minLength": 1},
+    "evidence": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "method_version": {"type": "string", "minLength": 1},
+    "assessed_at": {"type": "string", "format": "date-time"}
+  }
+}

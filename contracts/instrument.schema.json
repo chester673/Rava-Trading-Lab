@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ravatronix.dev/contracts/instrument.schema.json",
+  "title": "Rava Canonical Instrument",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["instrument_id", "asset_class", "canonical_code", "metadata", "valid_from"],
+  "properties": {
+    "instrument_id": {"type": "string", "minLength": 1},
+    "asset_class": {
+      "type": "string",
+      "enum": ["fx", "precious_metal", "industrial_metal", "energy", "equity_index", "equity", "crypto", "other"]
+    },
+    "canonical_code": {"type": "string", "minLength": 1},
+    "metadata": {"type": "object"},
+    "valid_from": {"type": "string", "format": "date"},
+    "valid_to": {"type": ["string", "null"], "format": "date"}
+  }
+}
