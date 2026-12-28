@@ -95,6 +95,8 @@ def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
             raise MT5JournalError(f"{field} must be a string")
 
     event_type = _text(event, "event_type")
+    if event_type == "FILL_CAPTURED":
+        event_type = "DEAL_RECORDED"
     request_offset = event["server_utc_offset_seconds"]
     deal_utc = event["deal_time_utc"]
     deal_offset = event["deal_server_utc_offset_seconds"]
@@ -539,9 +541,23 @@ def reconcile_execution_history(
     events: Iterable[Mapping[str, Any]],
     orders: Iterable[Mapping[str, Any]],
     deals: Iterable[Mapping[str, Any]],
+    *,
+    observed_at_utc: str | None = None,
 ) -> dict[str, Any]:
-    """Reconcile journal state with MT5 history using exact identifiers only."""
+    """Reconcile journal state with MT5 history using exact identifiers only.
+
+    observed_at_utc is the UTC time at which this recovery pass observes
+    broker history; it is distinct from each deal's server execution time.
+    """
     from datetime import datetime, timezone
+
+    if observed_at_utc is None:
+        recovery_time = datetime.now(timezone.utc)
+        observed_at_utc = recovery_time.isoformat(
+            timespec="milliseconds"
+        ).replace("+00:00", "Z")
+    else:
+        _canonical_utc(observed_at_utc, "observed_at_utc")
 
     def result(status: str, *, new_events=None, new_fill_rows=None,
                unresolved=None, reason: str = "") -> dict[str, Any]:
@@ -654,6 +670,8 @@ def reconcile_execution_history(
                 "deal_time_msc",
             ):
                 recovered[field] = ""
+            for field in _TIMESTAMP_METADATA_FIELDS:
+                recovered[field] = ""
             recovered["client_tag"] = str(prepared_event["client_tag"])
             recovered["order_id"] = ticket
             new_events.append(recovered)
@@ -720,19 +738,20 @@ def reconcile_execution_history(
             return result("halted", reason=f"duplicate deal ticket in MT5 history: {deal_ticket}")
         new_deal_ids.add(deal_ticket)
 
-        event_time = datetime.fromtimestamp(
-            time_msc / 1000, tz=timezone.utc
-        ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         captured = dict(request)
         captured.update({
             "event_id": f"RECOVERED-DEAL-{deal_ticket}",
             "event_type": "DEAL_RECORDED",
-            "event_time_utc": event_time,
+            "event_time_utc": observed_at_utc,
             "order_id": order_ticket,
             "deal_id": deal_ticket,
             "fill_price": str(price),
             "fill_volume_lots": str(volume),
             "deal_time_msc": str(time_msc),
+            "server_utc_offset_seconds": "",
+            "deal_time_utc": "",
+            "deal_server_utc_offset_seconds": "",
+            "deal_time_utc_status": "unknown",
         })
         new_events.append(captured)
 
