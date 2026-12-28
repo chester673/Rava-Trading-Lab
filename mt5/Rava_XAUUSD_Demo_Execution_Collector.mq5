@@ -7,6 +7,8 @@
 #property description "Bounded demo-only XAUUSD execution research collector."
 
 #include <Trade/Trade.mqh>
+#include "Rava_Journal_Event.mqh"
+#include "Rava_Journal_Wire.mqh"
 
 input bool   EnableDemoExperiments       = false;
 input double LotsPerExperiment           = 0.01;
@@ -41,6 +43,8 @@ struct QuoteSnapshot
    string side;
    string role;
    string request_time;
+   string local_request_id;
+   string client_tag;
 };
 
 QuoteSnapshot g_snapshots[];
@@ -204,6 +208,137 @@ bool PersistCount()
    return true;
 }
 
+string NewLocalRequestId()
+{
+   // Terminal-local unique correlation token; no account identifier is used.
+   return "R" + (string)GetMicrosecondCount() + "_" + (string)(GetTickCount() % 100000);
+}
+
+string NewClientTag(const string local_request_id)
+{
+   // Keep within common broker comment limits while retaining exact correlation.
+   string tag = "RV" + local_request_id;
+   if(StringLen(tag) > 31)
+      tag = StringSubstr(tag, 0, 31);
+   return tag;
+}
+
+bool AppendJournalEvent(RavaJournalEvent &event)
+{
+   string event_json;
+   if(!RavaJournalBuildCanonicalEvent(event, event_json))
+   {
+      Print("Rava journal rejected invalid event contract: ", event.event_type);
+      return false;
+   }
+   if(!RavaJournalAppendCanonicalEvent(event_json))
+   {
+      Print("Rava journal append failed: ", event.event_type,
+            "; error=", GetLastError());
+      return false;
+   }
+   return true;
+}
+
+bool AppendPreparedRequest(const string local_request_id,
+                           const string client_tag,
+                           const string side, const string role,
+                           const double bid, const double ask,
+                           const double volume, const string request_time)
+{
+   RavaJournalEvent event;
+   event.account_mode = "demo";
+   event.account_type = AccountTypeLabel;
+   event.ask = DoubleToString(ask, _Digits);
+   event.bid = DoubleToString(bid, _Digits);
+   event.broker = AccountInfoString(ACCOUNT_COMPANY);
+   event.client_tag = client_tag;
+   event.deal_id = "";
+   event.deal_time_msc = "";
+   event.event_id = local_request_id + "-PREP";
+   event.event_time_utc = request_time;
+   event.event_type = "REQUEST_PREPARED";
+   event.fill_price = "";
+   event.fill_volume_lots = "";
+   event.local_request_id = local_request_id;
+   event.order_id = "";
+   event.pip_size = DoubleToString(PipSize, 8);
+   event.request_time_utc = request_time;
+   event.requested_volume_lots = DoubleToString(volume, 8);
+   event.role = role;
+   event.session = SessionLabel;
+   event.side = side;
+   event.state = "";
+   event.symbol = RAVA_SYMBOL;
+   event.volatility_regime = VolatilityRegimeLabel;
+   return AppendJournalEvent(event);
+}
+
+bool AppendOrderBound(const string local_request_id,
+                      const string client_tag, const ulong order_id,
+                      const string event_time)
+{
+   RavaJournalEvent event;
+   event.account_mode = "";
+   event.account_type = "";
+   event.ask = "";
+   event.bid = "";
+   event.broker = "";
+   event.client_tag = client_tag;
+   event.deal_id = "";
+   event.deal_time_msc = "";
+   event.event_id = local_request_id + "-BOUND-" + (string)order_id;
+   event.event_time_utc = event_time;
+   event.event_type = "ORDER_BOUND";
+   event.fill_price = "";
+   event.fill_volume_lots = "";
+   event.local_request_id = local_request_id;
+   event.order_id = (string)order_id;
+   event.pip_size = "";
+   event.request_time_utc = "";
+   event.requested_volume_lots = "";
+   event.role = "";
+   event.session = "";
+   event.side = "";
+   event.state = "";
+   event.symbol = "";
+   event.volatility_regime = "";
+   return AppendJournalEvent(event);
+}
+
+bool AppendDealRecorded(const QuoteSnapshot &snapshot,
+                        const ulong deal_id, const double fill_price,
+                        const double fill_volume, const long deal_time_msc,
+                        const string event_time)
+{
+   RavaJournalEvent event;
+   event.account_mode = "";
+   event.account_type = "";
+   event.ask = "";
+   event.bid = "";
+   event.broker = "";
+   event.client_tag = snapshot.client_tag;
+   event.deal_id = (string)deal_id;
+   event.deal_time_msc = (string)deal_time_msc;
+   event.event_id = snapshot.local_request_id + "-DEAL-" + (string)deal_id;
+   event.event_time_utc = event_time;
+   event.event_type = "DEAL_RECORDED";
+   event.fill_price = DoubleToString(fill_price, _Digits);
+   event.fill_volume_lots = DoubleToString(fill_volume, 8);
+   event.local_request_id = snapshot.local_request_id;
+   event.order_id = (string)snapshot.order_id;
+   event.pip_size = "";
+   event.request_time_utc = "";
+   event.requested_volume_lots = "";
+   event.role = "";
+   event.session = "";
+   event.side = "";
+   event.state = "";
+   event.symbol = "";
+   event.volatility_regime = "";
+   return AppendJournalEvent(event);
+}
+
 int FindSnapshot(const ulong order_id)
 {
    for(int i = 0; i < ArraySize(g_snapshots); i++)
@@ -213,7 +348,8 @@ int FindSnapshot(const ulong order_id)
 }
 
 bool AddSnapshot(const ulong order_id, const double bid, const double ask,
-                 const string side, const string role, const string request_time)
+                 const string side, const string role, const string request_time,
+                 const string local_request_id, const string client_tag)
 {
    if(order_id == 0 || ask < bid || bid <= 0.0 || ask <= 0.0)
       return false;
@@ -230,6 +366,8 @@ bool AddSnapshot(const ulong order_id, const double bid, const double ask,
    g_snapshots[size].side = side;
    g_snapshots[size].role = role;
    g_snapshots[size].request_time = request_time;
+   g_snapshots[size].local_request_id = local_request_id;
+   g_snapshots[size].client_tag = client_tag;
    return true;
 }
 
