@@ -7,13 +7,16 @@ It is not a live-trading connector and contains no live-account order path.
 `EnableDemoExperiments=false` remains the default. No orders have been sent by
 this development work.
 
-The EA requires an exact MT5 DEMO account, exact `XAUUSD` symbol, explicit
-broker-specific spread/stop/pip settings, bounded lot size and experiment
-count, a server-side emergency stop, and a timed exit. It permits only one
-XAUUSD position at a time. Position enumeration and property-read failures
-halt the collector; an unreadable position is never treated as an empty
-account or skipped during timed-exit management. Recovery code is read-only
-with respect to trading:
+The EA requires an exact MT5 DEMO account, exact `XAUUSD` symbol, an
+isolated retail-hedging account, explicit broker-specific spread/stop/pip
+settings, bounded lot size and experiment count, a server-side emergency stop,
+and a timed exit. Netting and exchange margin modes are rejected: MT5 merges
+same-symbol trades into one position in those modes, so manual or external
+exposure could be included in a collector timed close. The collector permits
+only one XAUUSD position at a time for new entries. Position enumeration,
+identity reads and owned-position counting fail closed; an unreadable position
+is never treated as an empty account or skipped during timed-exit management.
+Recovery code is read-only with respect to trading:
 it may inspect broker history and append journal evidence, but it does not
 submit, modify, or close orders.
 
@@ -116,10 +119,19 @@ Both conditions require operator/restart reconciliation before new entries.
 
 Before each new entry, the EA enumerates all open positions and checks their
 symbols. A zero ticket or failed/empty symbol read halts the collector instead
-of being interpreted as "no XAUUSD position". Timed-exit management likewise
-requires successful reads of each enumerated position's ticket, symbol, magic
-number and open time; any failure halts management rather than skipping a
-possibly owned position.
+of being interpreted as "no XAUUSD position". The owned-position counter also
+requires successful reads of every enumerated ticket, symbol and magic number;
+it returns a separate success flag and halts on any read failure rather than
+returning a misleading zero. This checked counter is used both by the timer
+entry gate and after a reported filled timed-exit order.
+
+Timed-exit management likewise requires successful reads of each enumerated
+position's ticket, symbol, magic number and open time; any failure halts
+management rather than skipping a possibly owned position. On hedging accounts,
+a timed close is submitted against the exact owned position ticket. If the
+broker reports the close order FILLED but any collector-owned position remains,
+the collector halts for reconciliation; it does not guess which remaining
+ticket to close or automatically send a second close.
 
 ## CSV contracts and Python adapter
 
