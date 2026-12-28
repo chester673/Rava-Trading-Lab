@@ -716,3 +716,65 @@ def write_recovered_csvs(
                 pass
 
     return {"request_rows": len(request_rows), "fill_rows": len(fill_rows)}
+
+
+def run_mt5_recovery_gate(
+    journal_path: str | os.PathLike[str],
+    orders: Iterable[Mapping[str, Any]] | None,
+    deals: Iterable[Mapping[str, Any]] | None,
+    request_csv_path: str | os.PathLike[str],
+    fill_csv_path: str | os.PathLike[str],
+    *,
+    history_complete: bool,
+) -> dict[str, Any]:
+    """Reconcile MT5 history, persist recovered events, rebuild CSVs, and gate arming.
+
+    history_complete must come from the MT5 adapter after it positively
+    confirms that the relevant order and deal history queries succeeded.
+    Empty lists are valid only when that confirmation is true. This prevents
+    an unavailable history query from being mistaken for an empty account.
+    This function never submits orders; ready only means local state is
+    internally consistent and contains no unresolved prepared request.
+    """
+    def halted(reason: str) -> dict[str, Any]:
+        return {
+            "status": "halted", "ready": False,
+            "unresolved_local_request_ids": [], "halt_reason": reason,
+            "request_rows": 0, "fill_rows": 0,
+        }
+
+    if history_complete is not True:
+        return halted("MT5 order/deal history is not confirmed complete")
+    if orders is None or deals is None:
+        return halted("MT5 order/deal history data is unavailable")
+    try:
+        events = replay_journal(journal_path)
+        reconciliation = reconcile_execution_history(events, orders, deals)
+        if reconciliation["status"] != "recovered":
+            return {
+                "status": reconciliation["status"], "ready": False,
+                "unresolved_local_request_ids": reconciliation["unresolved_local_request_ids"],
+                "halt_reason": reconciliation["halt_reason"],
+                "request_rows": 0, "fill_rows": 0,
+            }
+        for event in reconciliation["new_events"]:
+            append_event(journal_path, event)
+        final_events = replay_journal(journal_path)
+        rebuilt = recover_mt5_demo_journal(final_events)
+        if rebuilt["unresolved_local_request_ids"]:
+            return {
+                "status": "unresolved", "ready": False,
+                "unresolved_local_request_ids": rebuilt["unresolved_local_request_ids"],
+                "halt_reason": "journal replay still contains unresolved requests",
+                "request_rows": 0, "fill_rows": 0,
+            }
+        counts = write_recovered_csvs(rebuilt, request_csv_path, fill_csv_path)
+    except (MT5JournalError, OSError, TypeError) as exc:
+        return halted(f"recovery gate failed closed: {exc}")
+
+    return {
+        "status": "ready", "ready": True,
+        "unresolved_local_request_ids": [], "halt_reason": "",
+        "request_rows": counts["request_rows"],
+        "fill_rows": counts["fill_rows"],
+    }
