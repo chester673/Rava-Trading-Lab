@@ -819,14 +819,14 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
    if(deal_type != DEAL_TYPE_BUY && deal_type != DEAL_TYPE_SELL)
       return true;
 
-   ulong order_ticket = 0;
+   long order_ticket_value = 0;
    long magic_number = -1;
    long time_msc = -1;
    string symbol = "";
    double volume = 0.0;
    double price = 0.0;
 
-   if(!HistoryDealGetInteger(ticket, DEAL_ORDER, order_ticket) ||
+   if(!HistoryDealGetInteger(ticket, DEAL_ORDER, order_ticket_value) ||
       !HistoryDealGetInteger(ticket, DEAL_MAGIC, magic_number) ||
       !HistoryDealGetInteger(ticket, DEAL_TIME_MSC, time_msc) ||
       !HistoryDealGetString(ticket, DEAL_SYMBOL, symbol) ||
@@ -837,7 +837,7 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
       return false;
    }
 
-   if(order_ticket == 0 || symbol == "" || time_msc < 0 ||
+   if(order_ticket_value <= 0 || symbol == "" || time_msc < 0 ||
       !MathIsValidNumber(volume) || !MathIsValidNumber(price) ||
       volume <= 0.0 || price <= 0.0)
    {
@@ -846,7 +846,7 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
    }
 
    item.ticket = ticket;
-   item.order_ticket = order_ticket;
+   item.order_ticket = (ulong)order_ticket_value;
    item.symbol = symbol;
    item.deal_type = deal_type;
    item.volume = volume;
