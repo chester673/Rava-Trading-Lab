@@ -6,26 +6,6 @@
 
 #include "Rava_Journal_Csv.mqh"
 
-struct RavaRecoveredQuoteSnapshot
-{
-   ulong order_id;
-   double bid;
-   double ask;
-   string side;
-   string role;
-   string request_time;
-   string local_request_id;
-   string client_tag;
-};
-
-struct RavaRecoveryResult
-{
-   RavaRecoveredQuoteSnapshot snapshots[];
-   bool timed_close_submitted;
-   ulong timed_close_order_id;
-   int entry_request_count;
-};
-
 // The EA is not allowed to arm until every stage succeeds. Recovery reads
 // broker evidence and appends exact missing journal facts; it never trades.
 bool RavaRunNativeStartupRecovery(const long expected_magic, RavaRecoveryResult &result, string &reason)
