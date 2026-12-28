@@ -242,6 +242,8 @@ async def translate_text(
         translation_id=str(uuid4()),
         idempotency_key=key,
         source_id=request.source_id,
+        provider_id=request.provider_id,
+        provider_item_id=request.provider_item_id,
         source_revision=request.source_revision,
         source_text_hash=request.source_text_hash,
         source_language=request.source_language,
