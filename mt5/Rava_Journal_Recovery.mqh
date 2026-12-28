@@ -943,6 +943,8 @@ struct RavaNativeRecoveryState
    int recovered_orders;
    int recovered_deals;
    int active_orders;
+   bool timed_close_submitted;
+   ulong timed_close_order_id;
    string reason;
 };
 
@@ -1037,6 +1039,8 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
    state.recovered_orders = 0;
    state.recovered_deals = 0;
    state.active_orders = ArraySize(snapshot.active_orders);
+   state.timed_close_submitted = false;
+   state.timed_close_order_id = 0;
    state.reason = "";
 
    if(replay.incomplete_final_record)
@@ -1278,10 +1282,26 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
 
       if(candidate.is_active)
       {
-         // A live pending order must not be mistaken for an idle collector.
-         // Task 5 will restore its lifecycle before arming can be considered.
+         // A uniquely correlated active timed-exit order is restored as pending.
+         // It must never be resubmitted merely because the EA restarted.
+         if(prepared.role == "timed_exit")
+         {
+            if(candidate.current_volume <= 0.0 ||
+               (state.timed_close_submitted &&
+                state.timed_close_order_id != candidate.ticket))
+            {
+               state.status = RAVA_NATIVE_RECOVERY_AMBIGUOUS;
+               state.reason = "multiple or invalid active timed-exit orders";
+               return false;
+            }
+            state.timed_close_submitted = true;
+            state.timed_close_order_id = candidate.ticket;
+            continue;
+         }
+
+         // Active entry orders are not safe to adopt as an idle collector.
          state.status = RAVA_NATIVE_RECOVERY_UNRESOLVED;
-         state.reason = "recognized active broker order requires lifecycle restoration";
+         state.reason = "recognized active entry order remains unresolved";
          state.unresolved_requests++;
          continue;
       }
