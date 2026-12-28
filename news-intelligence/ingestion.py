@@ -63,6 +63,17 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
         )
         return IngestionReport(provider_id, "rate_limited", 0, 0, 0, cursor)
 
+    # A provider batch is untrusted until its declared identity matches the
+    # connector whose reviewed capabilities authorized this fetch. Reject the
+    # entire batch before inspecting, persisting, quarantining, or checkpointing
+    # any of its contents.
+    if batch.provider_id != provider_id:
+        await repository.record_provider_health(
+            provider_id, fresh=False, last_attempt_at=observed_at,
+            last_error="provider_identity_mismatch",
+        )
+        raise IngestionError("provider batch identity does not match connector identity")
+
     inserted = duplicates = quarantined = 0
     duplicate_keys = set()
     for provider_item in batch.items:
