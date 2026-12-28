@@ -5,8 +5,13 @@
 #ifndef RAVA_JOURNAL_EVENT_MQH
 #define RAVA_JOURNAL_EVENT_MQH
 
+#ifndef RAVA_JOURNAL_SCHEMA_VERSION
+#define RAVA_JOURNAL_SCHEMA_VERSION 2
+#endif
+
 struct RavaJournalEvent
 {
+   int schema_version;
    string account_mode;
    string account_type;
    string ask;
@@ -14,7 +19,10 @@ struct RavaJournalEvent
    string broker;
    string client_tag;
    string deal_id;
+   string deal_server_utc_offset_seconds;
    string deal_time_msc;
+   string deal_time_utc;
+   string deal_time_utc_status;
    string event_id;
    string event_time_utc;
    string event_type;
@@ -26,6 +34,7 @@ struct RavaJournalEvent
    string request_time_utc;
    string requested_volume_lots;
    string role;
+   string server_utc_offset_seconds;
    string session;
    string side;
    string state;
@@ -101,13 +110,170 @@ bool RavaJournalRequired(const string value)
    return (StringLen(value) > 0);
 }
 
+// Parse a canonical signed decimal UTC offset in seconds. Civil offsets
+// outside the broadest legal zone range are rejected.
+bool RavaJournalParseUtcOffset(const string value, long &offset)
+{
+   offset = 0;
+   int length = StringLen(value);
+   if(length == 0)
+      return false;
+   int position = 0;
+   bool negative = false;
+   if(StringGetCharacter(value, 0) == 45)
+   {
+      negative = true;
+      position = 1;
+   }
+   if(position >= length)
+      return false;
+   if(StringGetCharacter(value, position) == 48 &&
+      (length - position > 1 || negative))
+      return false;
+
+   long magnitude = 0;
+   for(int i = position; i < length; i++)
+   {
+      ushort ch = (ushort)StringGetCharacter(value, i);
+      if(ch < 48 || ch > 57)
+         return false;
+      int digit = (int)ch - 48;
+      if(magnitude > (50400 - digit) / 10)
+         return false;
+      magnitude = magnitude * 10 + digit;
+   }
+   if(magnitude > 50400)
+      return false;
+   offset = (negative ? -magnitude : magnitude);
+   return true;
+}
+
+// Parse canonical UTC as YYYY-MM-DDTHH:MM:SSZ or with exactly three
+// millisecond digits. Returns epoch milliseconds without local-time guessing.
+bool RavaJournalParseCanonicalUtcMilliseconds(const string value,
+                                             long &utc_milliseconds)
+{
+   utc_milliseconds = 0;
+   int length = StringLen(value);
+   if(length != 20 && length != 24)
+      return false;
+   if(StringGetCharacter(value, 4) != 45 ||
+      StringGetCharacter(value, 7) != 45 ||
+      StringGetCharacter(value, 10) != 84 ||
+      StringGetCharacter(value, 13) != 58 ||
+      StringGetCharacter(value, 16) != 58)
+      return false;
+   if((length == 20 && StringGetCharacter(value, 19) != 90) ||
+      (length == 24 && (StringGetCharacter(value, 19) != 46 ||
+                        StringGetCharacter(value, 23) != 90)))
+      return false;
+
+   for(int i = 0; i < 19; i++)
+   {
+      if(i == 4 || i == 7 || i == 10 || i == 13 || i == 16)
+         continue;
+      ushort ch = (ushort)StringGetCharacter(value, i);
+      if(ch < 48 || ch > 57)
+         return false;
+   }
+
+   int milliseconds = 0;
+   if(length == 24)
+   {
+      for(int i = 20; i < 23; i++)
+      {
+         ushort ch = (ushort)StringGetCharacter(value, i);
+         if(ch < 48 || ch > 57)
+            return false;
+         milliseconds = milliseconds * 10 + (int)ch - 48;
+      }
+   }
+
+   string normalized = StringSubstr(value, 0, 4) + "." +
+                       StringSubstr(value, 5, 2) + "." +
+                       StringSubstr(value, 8, 2) + " " +
+                       StringSubstr(value, 11, 8);
+   datetime parsed = StringToTime(normalized);
+   if(parsed <= 0)
+      return false;
+   string canonical = TimeToString(parsed, TIME_DATE | TIME_SECONDS);
+   StringReplace(canonical, ".", "-");
+   StringReplace(canonical, " ", "T");
+   if(canonical != StringSubstr(value, 0, 19))
+      return false;
+
+   utc_milliseconds = (long)parsed * 1000 + milliseconds;
+   return true;
+}
+
+bool RavaJournalV2MetadataValid(const RavaJournalEvent &event)
+{
+   if(event.event_type == "REQUEST_PREPARED")
+   {
+      long request_offset = 0;
+      return (RavaJournalParseUtcOffset(
+                 event.server_utc_offset_seconds, request_offset) &&
+              event.deal_time_utc == "" &&
+              event.deal_server_utc_offset_seconds == "" &&
+              event.deal_time_utc_status == "");
+   }
+
+   if(event.event_type == "DEAL_RECORDED")
+   {
+      if(event.server_utc_offset_seconds != "")
+         return false;
+      if(event.deal_time_utc_status == "unknown")
+         return (event.deal_time_utc == "" &&
+                 event.deal_server_utc_offset_seconds == "");
+      if(event.deal_time_utc_status != "observed")
+         return false;
+
+      long deal_offset = 0;
+      long observed_utc_milliseconds = 0;
+      if(!RavaJournalParseUtcOffset(
+            event.deal_server_utc_offset_seconds, deal_offset) ||
+         !RavaJournalParseCanonicalUtcMilliseconds(
+            event.deal_time_utc, observed_utc_milliseconds))
+         return false;
+
+      long deal_server_milliseconds = StringToInteger(event.deal_time_msc);
+      if(deal_server_milliseconds < 0 ||
+         IntegerToString(deal_server_milliseconds) != event.deal_time_msc)
+         return false;
+      long expected_utc_milliseconds =
+         deal_server_milliseconds - deal_offset * 1000;
+      return (expected_utc_milliseconds == observed_utc_milliseconds);
+   }
+
+   return (event.server_utc_offset_seconds == "" &&
+           event.deal_time_utc == "" &&
+           event.deal_server_utc_offset_seconds == "" &&
+           event.deal_time_utc_status == "");
+}
+
 // Validate the fields consumed by the Python replay contract before a
 // semantically incomplete event is allowed into the append-only journal.
 bool RavaJournalEventContractValid(const RavaJournalEvent &event)
 {
+   int schema_version = event.schema_version;
+   if(schema_version == 0)
+      schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
+   if(schema_version != 1 && schema_version != RAVA_JOURNAL_SCHEMA_VERSION)
+      return false;
    if(!RavaJournalRequired(event.event_id) ||
       !RavaJournalRequired(event.event_time_utc) ||
       !RavaJournalRequired(event.local_request_id))
+      return false;
+
+   if(schema_version == 1)
+   {
+      if(event.server_utc_offset_seconds != "" ||
+         event.deal_time_utc != "" ||
+         event.deal_server_utc_offset_seconds != "" ||
+         event.deal_time_utc_status != "")
+         return false;
+   }
+   else if(!RavaJournalV2MetadataValid(event))
       return false;
 
    if(event.event_type == "REQUEST_PREPARED")
@@ -151,13 +317,17 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
    return false;
 }
 
-// All values are strings by contract. This mirrors Python's sorted-key,
-// compact JSON envelope and avoids locale-dependent numeric serialization.
+// All values are strings by contract. Schema v1 keeps its exact 24-key
+// canonical wire shape; schema v2 adds four lexically sorted timestamp fields.
 bool RavaJournalBuildCanonicalEvent(const RavaJournalEvent &event,
                                     string &event_json)
 {
    if(!RavaJournalEventContractValid(event))
       return false;
+
+   int schema_version = event.schema_version;
+   if(schema_version == 0)
+      schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
 
    event_json = "{";
    bool first = true;
@@ -168,7 +338,16 @@ bool RavaJournalBuildCanonicalEvent(const RavaJournalEvent &event,
    RavaJsonAppendStringField(event_json, "broker", event.broker, first);
    RavaJsonAppendStringField(event_json, "client_tag", event.client_tag, first);
    RavaJsonAppendStringField(event_json, "deal_id", event.deal_id, first);
+   if(schema_version == 2)
+      RavaJsonAppendStringField(event_json, "deal_server_utc_offset_seconds",
+                                event.deal_server_utc_offset_seconds, first);
    RavaJsonAppendStringField(event_json, "deal_time_msc", event.deal_time_msc, first);
+   if(schema_version == 2)
+   {
+      RavaJsonAppendStringField(event_json, "deal_time_utc", event.deal_time_utc, first);
+      RavaJsonAppendStringField(event_json, "deal_time_utc_status",
+                                event.deal_time_utc_status, first);
+   }
    RavaJsonAppendStringField(event_json, "event_id", event.event_id, first);
    RavaJsonAppendStringField(event_json, "event_time_utc", event.event_time_utc, first);
    RavaJsonAppendStringField(event_json, "event_type", event.event_type, first);
@@ -180,6 +359,9 @@ bool RavaJournalBuildCanonicalEvent(const RavaJournalEvent &event,
    RavaJsonAppendStringField(event_json, "request_time_utc", event.request_time_utc, first);
    RavaJsonAppendStringField(event_json, "requested_volume_lots", event.requested_volume_lots, first);
    RavaJsonAppendStringField(event_json, "role", event.role, first);
+   if(schema_version == 2)
+      RavaJsonAppendStringField(event_json, "server_utc_offset_seconds",
+                                event.server_utc_offset_seconds, first);
    RavaJsonAppendStringField(event_json, "session", event.session, first);
    RavaJsonAppendStringField(event_json, "side", event.side, first);
    RavaJsonAppendStringField(event_json, "state", event.state, first);
