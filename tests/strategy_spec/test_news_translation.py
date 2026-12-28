@@ -80,6 +80,8 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         request = make_request(source)
         request = TranslationRequest(
             source_id=request.source_id,
+            provider_id=request.provider_id,
+            provider_item_id=request.provider_item_id,
             source_revision=request.source_revision,
             source_text_hash="0" * 64,
             source_language="en",
