@@ -281,5 +281,14 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         self.assertIn("captured.event_time_utc = RavaRecoveryDealTimestampUtc(deal.time_msc)", source)
 
 
+    def test_order_free_golden_script_checks_native_csv_headers_and_escaping(self):
+        golden = self.GOLDEN.read_text(encoding="utf-8")
+        self.assertIn('#include "../Rava_Journal_Csv.mqh"', golden)
+        self.assertIn("RavaCsvRequestHeader()", golden)
+        self.assertIn("RavaCsvFillHeader()", golden)
+        self.assertIn("RavaCsvEscapeField(", golden)
+        self.assertNotIn("RavaRebuildRecoveredCsvs(", golden)
+
+
 if __name__ == "__main__":
     unittest.main()
