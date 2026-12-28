@@ -621,3 +621,98 @@ def reconcile_execution_history(
         "recovered", new_events=new_events, new_fill_rows=new_fill_rows,
         unresolved=unresolved,
     )
+
+
+# Canonical CSV export field order. These files are rebuildable projections of
+# the journal and must never be treated as the source of truth.
+_FILL_FIELDS = (
+    "timestamp", "broker", "account_type", "account_mode", "symbol",
+    "session", "side", "execution_type", "bid", "ask", "reference_price",
+    "fill_price", "spread_price", "volume_lots", "pip_size",
+    "volatility_regime", "deal_id", "order_id", "order_role",
+    "request_time_utc", "deal_time_msc",
+)
+
+
+def write_recovered_csvs(
+    recovery: Mapping[str, Any],
+    request_path: str | os.PathLike[str],
+    fill_path: str | os.PathLike[str],
+) -> dict[str, int]:
+    """Deterministically rebuild request/fill CSV projections from journal replay.
+
+    Both files are fully rendered and staged in their destination directories
+    before either destination is replaced. Each replacement is atomic on the
+    destination filesystem. A process interruption between the two replaces
+    can leave generations mixed; rerunning this idempotent export repairs the
+    pair from the same journal replay. The append-only journal remains source
+    of truth and must be replayed again after any interrupted export.
+    """
+    import csv
+    import io
+    import tempfile
+
+    if not isinstance(recovery, Mapping):
+        raise MT5JournalError("recovery result must be an object")
+    unresolved = recovery.get("unresolved_local_request_ids", [])
+    if unresolved:
+        raise MT5JournalError("cannot export CSVs while requests remain unresolved")
+    request_rows = recovery.get("request_rows")
+    fill_rows = recovery.get("fill_rows")
+    if not isinstance(request_rows, list) or not isinstance(fill_rows, list):
+        raise MT5JournalError("recovery result must contain request_rows and fill_rows lists")
+
+    request_destination = Path(request_path)
+    fill_destination = Path(fill_path)
+    if request_destination.resolve() == fill_destination.resolve():
+        raise MT5JournalError("request and fill CSV destinations must be different")
+    for destination in (request_destination, fill_destination):
+        if not destination.parent.is_dir():
+            raise MT5JournalError(f"CSV destination directory does not exist: {destination.parent}")
+
+    def render(rows: list[Any], fields: tuple[str, ...], label: str) -> bytes:
+        output = io.StringIO(newline="")
+        writer = csv.DictWriter(
+            output, fieldnames=fields, extrasaction="raise", lineterminator="\\n"
+        )
+        writer.writeheader()
+        for index, row in enumerate(rows):
+            if not isinstance(row, Mapping):
+                raise MT5JournalError(f"{label} row {index} must be an object")
+            missing = [field for field in fields if field not in row]
+            if missing:
+                raise MT5JournalError(
+                    f"{label} row {index} is missing fields: " + ", ".join(missing)
+                )
+            writer.writerow({field: row[field] for field in fields})
+        return output.getvalue().encode("utf-8")
+
+    request_bytes = render(request_rows, _REQUEST_FIELDS, "request")
+    fill_bytes = render(fill_rows, _FILL_FIELDS, "fill")
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for destination, content in (
+            (request_destination, request_bytes),
+            (fill_destination, fill_bytes),
+        ):
+            with tempfile.NamedTemporaryFile(
+                mode="wb", dir=destination.parent,
+                prefix=f".{destination.name}.", suffix=".tmp", delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            staged.append((temporary, destination))
+        for temporary, destination in staged:
+            os.replace(temporary, destination)
+    except OSError as exc:
+        raise MT5JournalError(f"could not replace recovered CSV export: {exc}") from exc
+    finally:
+        for temporary, _ in staged:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    return {"request_rows": len(request_rows), "fill_rows": len(fill_rows)}
