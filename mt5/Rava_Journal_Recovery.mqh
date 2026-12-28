@@ -1978,8 +1978,213 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
       }
    }
 
+   // Re-read the journal after request reconciliation so newly recovered
+   // entry fills participate in exact position-to-request exit lineage.
+   RavaJournalReplayResult lineage_replay;
+   string lineage_replay_reason = "";
+   if(!RavaJournalReplay(lineage_replay, lineage_replay_reason))
+   {
+      state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+      state.reason = "journal replay after entry recovery failed: " + lineage_replay_reason;
+      return false;
+   }
+
+   for(int exit_index = 0; exit_index < ArraySize(snapshot.historical_deals); exit_index++)
+   {
+      const RavaBrokerDeal exit_deal = snapshot.historical_deals[exit_index];
+      if(exit_deal.entry_type != DEAL_ENTRY_OUT &&
+         exit_deal.entry_type != DEAL_ENTRY_OUT_BY)
+         continue;
+      if(exit_deal.symbol != "XAUUSD" || exit_deal.position_id <= 0)
+         continue;
+
+      string parent_local_id = "";
+      for(int entry_index = 0;
+          entry_index < ArraySize(snapshot.historical_deals); entry_index++)
+      {
+         const RavaBrokerDeal entry_deal = snapshot.historical_deals[entry_index];
+         if(entry_deal.entry_type != DEAL_ENTRY_IN ||
+            entry_deal.position_id != exit_deal.position_id ||
+            entry_deal.symbol != "XAUUSD" ||
+            entry_deal.magic_number != expected_magic)
+            continue;
+         for(int claim_index = 0;
+             claim_index < ArraySize(claimed_entry_order_tickets); claim_index++)
+         {
+            if(claimed_entry_order_tickets[claim_index] !=
+               (string)entry_deal.order_ticket)
+               continue;
+            string candidate_parent = claimed_entry_local_ids[claim_index];
+            if(parent_local_id != "" && parent_local_id != candidate_parent)
+            {
+               state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+               state.reason = "broker position identifier maps to multiple prepared entry requests";
+               return false;
+            }
+            parent_local_id = candidate_parent;
+         }
+      }
+
+      if(parent_local_id == "")
+      {
+         if(exit_deal.magic_number == expected_magic)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "owned broker exit has no exact parent entry position lineage";
+            return false;
+         }
+         continue;
+      }
+
+      int parent_prepared_index = -1;
+      if(!RavaJournalFindPrepared(lineage_replay.events,
+                                  ArraySize(lineage_replay.events),
+                                  parent_local_id, parent_prepared_index) ||
+         lineage_replay.events[parent_prepared_index].role != "entry")
+      {
+         state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+         state.reason = "position exit parent request is not a prepared entry";
+         return false;
+      }
+      const RavaJournalEvent parent_prepared =
+         lineage_replay.events[parent_prepared_index];
+      string expected_exit_side =
+         (parent_prepared.side == "buy" ? "sell" : "buy");
+      if(RavaNativeDealSide(exit_deal.deal_type) != expected_exit_side ||
+         !MathIsValidNumber(exit_deal.volume) || exit_deal.volume <= 0.0 ||
+         !MathIsValidNumber(exit_deal.price) || exit_deal.price <= 0.0 ||
+         exit_deal.time_msc < 0 || exit_deal.ticket == 0 ||
+         exit_deal.order_ticket == 0)
+      {
+         state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+         state.reason = "broker exit has invalid direction or execution properties";
+         return false;
+      }
+
+      string exit_local_id = "";
+      for(int timed_index = 0;
+          timed_index < ArraySize(claimed_timed_exit_order_tickets); timed_index++)
+      {
+         if(claimed_timed_exit_order_tickets[timed_index] !=
+            (string)exit_deal.order_ticket)
+            continue;
+         if(claimed_timed_exit_position_ids[timed_index] !=
+               (string)exit_deal.position_id)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "timed-exit order ticket is bound to another position identifier";
+            return false;
+         }
+         string timed_local_id = claimed_timed_exit_local_ids[timed_index];
+         int timed_prepared_index = -1;
+         if(!RavaJournalFindPrepared(lineage_replay.events,
+                                    ArraySize(lineage_replay.events),
+                                    timed_local_id, timed_prepared_index) ||
+            lineage_replay.events[timed_prepared_index].parent_local_request_id !=
+               parent_local_id ||
+            lineage_replay.events[timed_prepared_index].position_id !=
+               (string)exit_deal.position_id)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "timed-exit order does not identify this exact parent position";
+            return false;
+         }
+         if(exit_local_id != "" && exit_local_id != timed_local_id)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "broker exit order maps to multiple timed-exit requests";
+            return false;
+         }
+         exit_local_id = timed_local_id;
+      }
+
+      string deal_id = (string)exit_deal.ticket;
+      RavaJournalEvent prior_exit;
+      if(RavaNativeHasPositionExit(lineage_replay, deal_id, prior_exit))
+      {
+         if(prior_exit.local_request_id != parent_local_id ||
+            prior_exit.order_id != (string)exit_deal.order_ticket ||
+            prior_exit.position_id != (string)exit_deal.position_id ||
+            prior_exit.exit_local_request_id != exit_local_id ||
+            prior_exit.deal_reason_code != (string)exit_deal.reason_code ||
+            prior_exit.side != RavaNativeDealSide(exit_deal.deal_type) ||
+            MathAbs(StringToDouble(prior_exit.fill_price) - exit_deal.price) > 0.00000001 ||
+            MathAbs(StringToDouble(prior_exit.fill_volume_lots) - exit_deal.volume) > 0.00000001 ||
+            (long)StringToInteger(prior_exit.deal_time_msc) != exit_deal.time_msc)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "broker exit deal conflicts with its position-linked journal event";
+            return false;
+         }
+         continue;
+      }
+
+      RavaJournalEvent legacy_deal;
+      if(RavaNativeHasDeal(lineage_replay, deal_id, legacy_deal))
+      {
+         state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+         state.reason = "legacy deal event lacks position lineage; recovery refuses duplicate or inferred exit ownership";
+         return false;
+      }
+
+      RavaJournalEvent captured_exit;
+      ZeroMemory(captured_exit);
+      captured_exit.schema_version = 3;
+      captured_exit.account_mode = "";
+      captured_exit.account_type = "";
+      captured_exit.ask = "";
+      captured_exit.bid = "";
+      captured_exit.broker = "";
+      captured_exit.client_tag = "";
+      captured_exit.deal_id = deal_id;
+      captured_exit.deal_reason =
+         RavaNativeDealReasonToken(exit_deal.reason_code);
+      captured_exit.deal_reason_code = (string)exit_deal.reason_code;
+      captured_exit.deal_server_utc_offset_seconds = "";
+      captured_exit.deal_time_msc = (string)exit_deal.time_msc;
+      captured_exit.deal_time_utc = "";
+      captured_exit.deal_time_utc_status = "unknown";
+      captured_exit.event_id = parent_local_id + "-EXIT-" + deal_id;
+      captured_exit.event_time_utc = RavaRecoveryObservationUtc();
+      captured_exit.event_type = "POSITION_EXIT_RECORDED";
+      captured_exit.exit_local_request_id = exit_local_id;
+      captured_exit.fill_price = DoubleToString(exit_deal.price, 8);
+      captured_exit.fill_volume_lots = DoubleToString(exit_deal.volume, 8);
+      captured_exit.local_request_id = parent_local_id;
+      captured_exit.order_id = (string)exit_deal.order_ticket;
+      captured_exit.parent_local_request_id = "";
+      captured_exit.pip_size = "";
+      captured_exit.position_id = (string)exit_deal.position_id;
+      captured_exit.request_time_utc = "";
+      captured_exit.requested_volume_lots = "";
+      captured_exit.role = "";
+      captured_exit.server_utc_offset_seconds = "";
+      captured_exit.session = "";
+      captured_exit.side = RavaNativeDealSide(exit_deal.deal_type);
+      captured_exit.state = "";
+      captured_exit.symbol = "";
+      captured_exit.volatility_regime = "";
+      if(!RavaNativeAppendEvent(captured_exit, state.reason))
+      {
+         state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+         return false;
+      }
+      state.recovered_deals++;
+   }
+
+   RavaJournalReplayResult final_replay;
+   string final_replay_reason = "";
+   if(!RavaJournalReplay(final_replay, final_replay_reason))
+   {
+      state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+      state.reason = "final v3 position-lineage replay failed: " + final_replay_reason;
+      return false;
+   }
+
    if(!RavaNativeValidateOwnedDealClaims(snapshot, expected_magic,
-                                             claimed_order_tickets, state.reason))
+                                             claimed_order_tickets,
+                                             claimed_entry_order_tickets,
+                                             state.reason))
    {
       state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
       return false;
