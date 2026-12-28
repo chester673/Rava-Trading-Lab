@@ -286,3 +286,138 @@ def build_research_snapshot(
         limitations=normalized_limitations,
         dataset_version=version,
     )
+
+def _decode_jsonb(value: Any, field: str):
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"database JSONB field {field} is invalid") from exc
+    return value
+
+
+class PostgresNewsResearchRepository:
+    """Read-only PostgreSQL loader for source, relevance and exact derivatives."""
+
+    def __init__(self, pool):
+        self._pool = pool
+
+    async def list_research_candidates(self, instrument_id: str):
+        if not isinstance(instrument_id, str) or not instrument_id.strip():
+            raise ValueError("instrument_id must be a non-empty string")
+        async with self._pool.acquire() as connection:
+            rows = await connection.fetch(
+                """
+                SELECT
+                    r.provider_id, r.provider_item_id, r.revision_id,
+                    r.revision_sequence, r.record,
+                    l.instrument_id, l.relevance_score, l.confidence,
+                    l.rationale, l.evidence, l.method_version,
+                    l.assessed_at, l.created_at,
+                    COALESCE((
+                        SELECT jsonb_agg(to_jsonb(t) ORDER BY t.revision DESC, t.created_at DESC)
+                        FROM rni_news_translations t
+                        WHERE t.provider_id = r.provider_id
+                          AND t.provider_item_id = r.provider_item_id
+                          AND t.source_revision = r.revision_id
+                    ), '[]'::jsonb) AS translations,
+                    COALESCE((
+                        SELECT jsonb_agg(to_jsonb(i) ORDER BY i.assessed_at DESC, i.created_at DESC)
+                        FROM rni_news_impact_assessments i
+                        WHERE i.provider_id = r.provider_id
+                          AND i.provider_item_id = r.provider_item_id
+                          AND i.revision_id = r.revision_id
+                          AND i.instrument_id = l.instrument_id
+                    ), '[]'::jsonb) AS impacts,
+                    COALESCE((
+                        SELECT jsonb_agg(to_jsonb(m) ORDER BY m.horizon_minutes, m.measured_at DESC)
+                        FROM rni_news_market_reactions m
+                        WHERE m.provider_id = r.provider_id
+                          AND m.provider_item_id = r.provider_item_id
+                          AND m.revision_id = r.revision_id
+                          AND m.instrument_id = l.instrument_id
+                    ), '[]'::jsonb) AS reactions
+                FROM rni_news_instrument_links l
+                JOIN rni_news_revisions r
+                  ON r.provider_id = l.provider_id
+                 AND r.provider_item_id = l.provider_item_id
+                 AND r.revision_id = l.revision_id
+                WHERE l.instrument_id = $1
+                ORDER BY r.provider_id, r.provider_item_id,
+                         r.revision_sequence DESC, l.assessed_at DESC
+                """,
+                instrument_id,
+            )
+
+        candidates = []
+        for row in rows:
+            source = _decode_jsonb(row["record"], "record")
+            if not isinstance(source, dict):
+                raise ValueError("source revision record must be a JSON object")
+            relevance = {
+                "instrument_id": row["instrument_id"],
+                "source_revision": row["revision_id"],
+                "relevance_score": row["relevance_score"],
+                "confidence": row["confidence"],
+                "rationale": row["rationale"],
+                "evidence": _decode_jsonb(row["evidence"], "relevance.evidence"),
+                "method_version": row["method_version"],
+                "assessed_at": row["assessed_at"],
+                "created_at": row["created_at"],
+            }
+            translations = _decode_jsonb(row["translations"], "translations")
+            impacts = _decode_jsonb(row["impacts"], "impacts")
+            reactions = _decode_jsonb(row["reactions"], "reactions")
+            if not all(isinstance(value, list) for value in (translations, impacts, reactions)):
+                raise ValueError("research derivative collections must be JSON arrays")
+            candidates.append({
+                "source": source,
+                "relevance": relevance,
+                "translations": translations,
+                "impacts": impacts,
+                "reactions": reactions,
+            })
+        return candidates
+
+    async def get_source_coverage(self, instrument_id: str):
+        async with self._pool.acquire() as connection:
+            rows = await connection.fetch(
+                """
+                SELECT DISTINCT s.provider_id, s.fresh, s.last_attempt_at,
+                       s.last_successful_fetch_at
+                FROM rni_provider_state s
+                JOIN rni_news_revisions r ON r.provider_id = s.provider_id
+                JOIN rni_news_instrument_links l
+                  ON l.provider_id = r.provider_id
+                 AND l.provider_item_id = r.provider_item_id
+                 AND l.revision_id = r.revision_id
+                WHERE l.instrument_id = $1
+                ORDER BY s.provider_id
+                """,
+                instrument_id,
+            )
+        return [
+            {
+                "provider_id": row["provider_id"],
+                "fresh": row["fresh"],
+                "last_attempt_at": row["last_attempt_at"],
+                "last_successful_fetch_at": row["last_successful_fetch_at"],
+            }
+            for row in rows
+        ]
+
+
+class NewsResearchService:
+    """Loads a point-in-time candidate set and returns its immutable snapshot."""
+
+    def __init__(self, repository):
+        self._repository = repository
+
+    async def get_available_news(self, query: NewsResearchQuery) -> NewsResearchSnapshot:
+        if not isinstance(query, NewsResearchQuery):
+            raise TypeError("query must be a NewsResearchQuery")
+        candidates = await self._repository.list_research_candidates(query.instrument_id)
+        coverage_loader = getattr(self._repository, "get_source_coverage", None)
+        coverage = await coverage_loader(query.instrument_id) if coverage_loader else ()
+        return build_research_snapshot(query, candidates, source_coverage=coverage)
+
