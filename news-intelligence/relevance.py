@@ -210,9 +210,11 @@ def map_news_to_instruments(
             confidence="low",
             rationale=reason,
             evidence=tuple(
-                f"{key}:{record[key]}"
-                for key in ("asset_class", "commodity", "currency")
-                if record.get(key) is not None
+                [
+                    f"{key}:{record[key]}"
+                    for key in ("asset_class", "commodity", "currency")
+                    if record.get(key) is not None
+                ] or ["no_matching_exposure_evidence"]
             ),
             method_version=METHOD_VERSION,
             assessed_at=assessed_at,
