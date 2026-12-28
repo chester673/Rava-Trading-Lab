@@ -136,6 +136,14 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
         self.assertEqual(fill.get("deal_server_utc_offset_seconds"), "")
         self.assertEqual(fill.get("deal_time_utc_status"), "unknown")
 
+    def test_schema_v1_record_rejects_v2_timestamp_metadata(self):
+        event = with_v2_metadata(prepared_v1(), request_offset="0")
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "wrong-version.journal"
+            journal.write_bytes(framed_record(event, 1))
+            with self.assertRaisesRegex(MT5JournalError, "schema v1"):
+                replay_journal(journal)
+
     def test_mixed_v1_and_v2_records_replay_in_append_order(self):
         bound = with_v2_metadata(order_bound_v1())
         deal = with_v2_metadata(
