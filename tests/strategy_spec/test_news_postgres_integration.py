@@ -6,7 +6,7 @@ isolated PostgreSQL service; ordinary local runs safely skip this module.
 import asyncio
 import json
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import sys
 import unittest
@@ -20,6 +20,7 @@ from postgres_repository import PostgresNewsRepository, StaleCheckpointError
 from translation import TranslationArtifact
 from translation_repository import PostgresTranslationRepository
 from read_api import PostgresNewsReadRepository
+from research import NewsResearchQuery, NewsResearchService, PostgresNewsResearchRepository
 
 
 DATABASE_URL = os.environ.get("RNI_TEST_DATABASE_URL")
@@ -61,7 +62,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             await connection.execute(
                 "DELETE FROM rni_instruments WHERE instrument_id = ANY($1::text[])",
-                ["metal-xauusd", "impact-fx-eurusd", "impact-guard"],
+                ["metal-xauusd", "impact-fx-eurusd", "impact-guard", "research-fx-eurusd"],
             )
             await connection.execute(
                 "DELETE FROM rni_news_revisions WHERE provider_id = $1",
@@ -192,6 +193,111 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["translated_text"], "ترجمهٔ آزمایشی")
         self.assertEqual(rows[0]["provider_item_id"], "story-read")
+
+    async def test_postgres_research_loader_builds_point_in_time_snapshot(self):
+        now = datetime.now(timezone.utc)
+        available = now - timedelta(minutes=5)
+        published = now - timedelta(minutes=10)
+        record = {
+            "provider_id": self.provider_id,
+            "provider_item_id": "story-research",
+            "revision_id": "rev-1",
+            "revision_sequence": 1,
+            "published_at": published.isoformat().replace("+00:00", "Z"),
+            "available_at": available.isoformat().replace("+00:00", "Z"),
+            "headline": "Research fixture",
+            "content_hash": "a" * 64,
+            "rights_classification": {
+                "collection": "permitted", "storage": "permitted",
+                "translation": "permitted", "display": "permitted",
+                "redistribution": "permitted",
+            },
+        }
+        await self.repository.commit_batch(
+            self.provider_id, [record], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        async with self.pool.acquire() as connection:
+            await connection.execute(
+                """
+                INSERT INTO rni_instruments
+                    (instrument_id, asset_class, canonical_code, metadata, valid_from)
+                VALUES ($1, 'fx', 'EURUSD', $2::jsonb, $3::date)
+                """,
+                "research-fx-eurusd", json.dumps({}), date(2020, 1, 1),
+            )
+            await connection.execute(
+                """
+                INSERT INTO rni_news_instrument_links
+                    (provider_id, provider_item_id, revision_id, news_id,
+                     instrument_id, relevance_score, confidence, rationale,
+                     evidence, method_version, assessed_at, created_at)
+                VALUES ($1, $2, 'rev-1', 'fixture:research', $3, 0.8, 'high',
+                        'USD quote exposure', $4::jsonb, '1.0.0', $5, $5)
+                """,
+                self.provider_id, "story-research", "research-fx-eurusd",
+                json.dumps(["quote_currency:USD"]), now - timedelta(minutes=2),
+            )
+            await connection.execute(
+                """
+                INSERT INTO rni_news_impact_assessments
+                    (assessment_key, provider_id, provider_item_id, revision_id, news_id,
+                     instrument_id, direction, impact_score, confidence, horizon_minutes,
+                     rule_version, evidence, uncertainty, assessed_at, available_at)
+                VALUES ($1, $2, $3, 'rev-1', 'fixture:research', $4, 'bearish',
+                        0.8, 'medium', 60, '1.0.0', $5::jsonb, $6::jsonb, $7, $7)
+                """,
+                "a" * 64, self.provider_id, "story-research", "research-fx-eurusd",
+                json.dumps(["currency:USD"]), json.dumps(["heuristic"]),
+                now - timedelta(minutes=1),
+            )
+            await connection.execute(
+                """
+                INSERT INTO rni_news_market_reactions
+                    (provider_id, provider_item_id, revision_id, news_id, instrument_id,
+                     event_time, horizon_minutes, measurement_status, direction,
+                     baseline_close, observed_close, return_bps, range_bps,
+                     market_data_source, market_data_version, bar_count,
+                     measured_at, available_at)
+                VALUES ($1, $2, 'rev-1', 'fixture:research', $3, $4, 5, 'measured',
+                        'bullish', 1.1, 1.101, 9.09, 12.0, 'fixture-market',
+                        '1.0', 2, $5, $5)
+                """,
+                self.provider_id, "story-research", "research-fx-eurusd",
+                now - timedelta(minutes=1), now,
+            )
+
+        translation = TranslationArtifact(
+            translation_id=str(uuid4()),
+            idempotency_key="9" * 64,
+            source_id=f"{self.provider_id}:story-research",
+            provider_id=self.provider_id,
+            provider_item_id="story-research",
+            source_revision="rev-1",
+            source_text_hash="a" * 64,
+            source_language="en",
+            target_language="fa",
+            translated_text="خبر آزمایشی",
+            engine_id="fixture",
+            engine_version="1",
+            glossary_version="fa-1",
+            translated_at=now.isoformat().replace("+00:00", "Z"),
+            quality_status="integrity_passed",
+            review_status="pending",
+        )
+        await PostgresTranslationRepository(self.pool).append_translation(translation)
+
+        research = NewsResearchService(PostgresNewsResearchRepository(self.pool))
+        snapshot = await research.get_available_news(
+            NewsResearchQuery("research-fx-eurusd", now + timedelta(seconds=2))
+        )
+        self.assertEqual(len(snapshot.items), 1)
+        item = snapshot.items[0]
+        self.assertEqual(item["source"]["revision_id"], "rev-1")
+        self.assertEqual(item["translation"]["translated_text"], "خبر آزمایشی")
+        self.assertEqual(item["impact"]["direction"], "bearish")
+        self.assertEqual(len(item["reactions"]), 1)
+        self.assertEqual(snapshot.source_coverage[0]["provider_id"], self.provider_id)
 
     async def test_translation_repository_is_idempotent_and_appends_human_revision(self):
         await self.repository.commit_batch(
