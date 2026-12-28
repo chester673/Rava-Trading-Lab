@@ -80,6 +80,11 @@ class InMemoryNewsRepository:
         self._cursors[provider_id] = cursor
 
     async def record_provider_health(self, provider_id, **kwargs):
-        current = self._health.get(provider_id, {})
+        current = self._health.setdefault(provider_id, {
+            "fresh": False,
+            "last_successful_fetch_at": None,
+            "last_attempt_at": None,
+            "last_error": None,
+        })
         current.update(kwargs)
         self._health[provider_id] = current
