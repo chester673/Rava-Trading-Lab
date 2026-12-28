@@ -27,7 +27,7 @@ MT5_JOURNAL_FIELDS = (
     "fill_price", "fill_volume_lots", "deal_time_msc",
 )
 
- _TIMESTAMP_METADATA_FIELDS = (
+_TIMESTAMP_METADATA_FIELDS = (
     "server_utc_offset_seconds",
     "deal_time_utc",
     "deal_server_utc_offset_seconds",
@@ -63,7 +63,7 @@ def _number(row: Mapping[str, Any], field: str, *, positive: bool = False) -> fl
 
 def _canonical_utc(value: Any, field: str) -> datetime:
     if not isinstance(value, str) or not re.fullmatch(
-        r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z", value
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z", value
     ):
         raise MT5JournalError(f"{field} must be canonical UTC")
     fmt = "%Y-%m-%dT%H:%M:%S.%fZ" if "." in value else "%Y-%m-%dT%H:%M:%SZ"
@@ -657,7 +657,7 @@ def reconcile_execution_history(
             recovered.update({
                 "event_id": f"RECOVERED-ORDER-{ticket}",
                 "event_type": "ORDER_RECOVERED",
-                "event_time_utc": str(prepared_event["event_time_utc"]),
+                "event_time_utc": observed_at_utc,
                 "order_id": ticket,
                 "deal_id": "",
                 "client_tag": str(prepared_event["client_tag"]),
