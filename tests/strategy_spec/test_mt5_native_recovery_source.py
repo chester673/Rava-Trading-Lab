@@ -224,7 +224,7 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
             "CP_UTF8",
             "StringToCharArray",
             "RavaCsvEscapeField",
-            "\\\\n",
+            "\\n",
             '""',
         ):
             with self.subTest(token=token):
