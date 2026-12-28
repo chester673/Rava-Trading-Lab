@@ -4,6 +4,7 @@ Set RNI_TEST_DATABASE_URL to enable these tests. The CI workflow provisions an
 isolated PostgreSQL service; ordinary local runs safely skip this module.
 """
 import asyncio
+import json
 import os
 import sys
 import unittest
@@ -209,6 +210,74 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     __import__("uuid").UUID(stored.translation_id),
                     "tampered",
                 )
+
+
+    async def test_instrument_migration_persists_effective_dated_alias_and_news_link(self):
+        await self.repository.commit_batch(
+            self.provider_id, [self.record("story-instrument")], [],
+            next_cursor=None, health=self.health(), expected_cursor=None,
+        )
+        async with self.pool.acquire() as connection:
+            await connection.execute(
+                """
+                INSERT INTO rni_instruments
+                    (instrument_id, asset_class, canonical_code, metadata, valid_from)
+                VALUES ($1, $2, $3, $4::jsonb, $5::date)
+                """,
+                "metal-xauusd", "precious_metal", "XAUUSD",
+                json.dumps({"commodity": "gold"}), "2020-01-01",
+            )
+            await connection.execute(
+                """
+                INSERT INTO rni_instrument_aliases
+                    (provider_or_broker, external_symbol, instrument_id, valid_from, valid_to)
+                VALUES ($1, $2, $3, $4::date, $5::date)
+                """,
+                "BrokerA", "GOLD.pro", "metal-xauusd", "2025-01-01", "2026-06-30",
+            )
+            active = await connection.fetchval(
+                """
+                SELECT instrument_id FROM rni_instrument_aliases
+                WHERE provider_or_broker = $1 AND external_symbol = $2
+                  AND valid_from <= DATE '2026-03-01'
+                  AND (valid_to IS NULL OR valid_to >= DATE '2026-03-01')
+                """,
+                "BrokerA", "GOLD.pro",
+            )
+            expired = await connection.fetchval(
+                """
+                SELECT instrument_id FROM rni_instrument_aliases
+                WHERE provider_or_broker = $1 AND external_symbol = $2
+                  AND valid_from <= DATE '2026-12-28'
+                  AND (valid_to IS NULL OR valid_to >= DATE '2026-12-28')
+                """,
+                "BrokerA", "GOLD.pro",
+            )
+            await connection.execute(
+                """
+                INSERT INTO rni_news_instrument_links
+                    (provider_id, provider_item_id, revision_id, news_id,
+                     instrument_id, relevance_score, confidence, rationale,
+                     evidence, method_version, assessed_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::timestamptz)
+                """,
+                self.provider_id, "story-instrument", "rev-1", "fixture:story-instrument",
+                "metal-xauusd", 0.95, "high", "commodity_exposure_match",
+                json.dumps(["commodity:gold"]), "1.0.0", "2026-12-28T12:00:00Z",
+            )
+            linked = await connection.fetchrow(
+                """
+                SELECT instrument_id, relevance_score, evidence
+                FROM rni_news_instrument_links
+                WHERE provider_id = $1 AND provider_item_id = $2
+                """,
+                self.provider_id, "story-instrument",
+            )
+        self.assertEqual(active, "metal-xauusd")
+        self.assertIsNone(expired)
+        self.assertEqual(linked["instrument_id"], "metal-xauusd")
+        self.assertEqual(float(linked["relevance_score"]), 0.95)
+        self.assertEqual(linked["evidence"], ["commodity:gold"])
 
 
 if __name__ == "__main__":
