@@ -1120,7 +1120,7 @@ void OnTimer()
       return;
    }
 
-   // A halted collector must still manage an already-open experiment position.
+   // Run exit management before evaluating the entry gate; any halted state remains fail-closed.
    ManageOurPosition();
    if(g_halted || g_timed_close_submitted)
       return;
