@@ -43,6 +43,7 @@ class FixtureNewsProvider:
         content_type: str = "news_article",
     ):
         self.provider_id = provider_id
+        self.connector_version = "fixture/1.0.0"
         self._items = tuple(
             item if isinstance(item, ProviderItem) else ProviderItem(
                 kind=str(item.get("kind", "article")), payload=item
