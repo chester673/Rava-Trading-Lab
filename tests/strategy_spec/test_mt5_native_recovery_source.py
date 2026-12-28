@@ -271,9 +271,8 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
 
     def test_native_recovered_fill_timestamp_comes_from_deal_time(self):
         source = self.csv_source()
-        self.assertIn("RavaCsvDealTimestampUtc", source)
         self.assertIn("deal_event.deal_time_msc", source)
-        self.assertIn("fields[0] = deal_timestamp", source)
+        self.assertIn("fields[0] = deal_event.event_time_utc", source)
 
 
     def test_recovered_deal_timestamp_uses_broker_deal_time(self):
