@@ -89,7 +89,7 @@ bool RavaNativeBuildRuntimeState(const RavaJournalReplayResult &journal,
 
 // The EA is not allowed to arm until every stage succeeds. Recovery reads
 // broker evidence and appends exact missing journal facts; it never trades.
-bool RavaRunNativeStartupRecovery(RavaRecoveryResult &result, string &reason)
+bool RavaRunNativeStartupRecovery(const long expected_magic, RavaRecoveryResult &result, string &reason)
 {
    reason = "";
    ArrayResize(result.snapshots, 0);
@@ -107,7 +107,7 @@ bool RavaRunNativeStartupRecovery(RavaRecoveryResult &result, string &reason)
 
    RavaNativeRecoveryState recovery_state;
    if(!RavaReconcileBrokerSnapshot(initial_replay, broker_snapshot,
-                                   (long)MagicNumber, recovery_state))
+                                   expected_magic, recovery_state))
    {
       reason = recovery_state.reason;
       return false;
