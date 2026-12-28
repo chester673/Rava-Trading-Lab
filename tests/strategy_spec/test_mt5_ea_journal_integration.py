@@ -96,7 +96,13 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
             "RavaNativeBuildRuntimeState(",
             "RavaRebuildRecoveredCsvs("
         ]
-        positions = [startup.index(step) for step in steps]
+        positions = []
+        cursor = 0
+        for step in steps:
+            position = startup.find(step, cursor)
+            self.assertNotEqual(position, -1, f"missing or out-of-order startup step: {step}")
+            positions.append(position)
+            cursor = position + len(step)
         self.assertEqual(positions, sorted(positions))
         self.assertIn("return false;", startup)
         for forbidden in ("OrderSend(", ".Buy(", ".Sell(", "PositionClose("):
