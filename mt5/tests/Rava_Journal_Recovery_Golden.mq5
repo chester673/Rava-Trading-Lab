@@ -3,7 +3,7 @@
 //| Order-free script: writes a fixture and replays it locally.      |
 //+------------------------------------------------------------------+
 #property strict
-#include "../Rava_Journal_Recovery.mqh"
+#include "../Rava_Journal_Csv.mqh"
 
 void OnStart()
 {
@@ -96,5 +96,25 @@ void OnStart()
    }
 
    FileDelete(filename);
-   Print("PASS: native journal replay validates the golden event and isolates a torn final record.");
+
+   // CSV golden checks are order-free and do not touch the production exports.
+   string expected_request_header =
+      "request_time_utc,broker,account_type,account_mode,symbol,side,role,bid,ask,volume_lots,pip_size,order_id,session,volatility_regime\n";
+   string expected_fill_header =
+      "timestamp,broker,account_type,account_mode,symbol,session,side,execution_type,bid,ask,reference_price,fill_price,spread_price,volume_lots,pip_size,volatility_regime,deal_id,order_id,order_role,request_time_utc,deal_time_msc\n";
+   if(RavaCsvRequestHeader() != expected_request_header ||
+      RavaCsvFillHeader() != expected_fill_header)
+   {
+      Print("FAIL: native CSV headers do not match the canonical field order.");
+      return;
+   }
+   if(RavaCsvEscapeField("Broker, A") != "\"Broker, A\"" ||
+      RavaCsvEscapeField("A\"B") != "\"A\"\"B\"" ||
+      RavaCsvEscapeField("Börse") != "Börse")
+   {
+      Print("FAIL: native CSV quoting or Unicode preservation is incorrect.");
+      return;
+   }
+
+   Print("PASS: native journal replay, CSV headers, and CSV escaping match golden contracts.");
 }
