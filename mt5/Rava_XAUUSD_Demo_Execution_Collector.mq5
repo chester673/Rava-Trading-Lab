@@ -551,6 +551,25 @@ int FindSnapshot(const ulong order_id)
    return -1;
 }
 
+bool FindEntrySnapshotByPositionId(const long position_id, int &snapshot_index)
+{
+   snapshot_index = -1;
+   if(position_id <= 0)
+      return false;
+   for(int i = 0; i < ArraySize(g_snapshots); i++)
+   {
+      if(g_snapshots[i].role != "entry" ||
+         g_snapshots[i].position_id != position_id)
+         continue;
+      if(snapshot_index >= 0 &&
+         g_snapshots[snapshot_index].local_request_id !=
+            g_snapshots[i].local_request_id)
+         return false;
+      snapshot_index = i;
+   }
+   return (snapshot_index >= 0);
+}
+
 bool AddSnapshot(const ulong order_id, const double bid, const double ask,
                  const string side, const string role, const string request_time,
                  const string local_request_id, const string client_tag,
@@ -740,11 +759,14 @@ bool SubmitTimedClose(const ulong ticket)
    }
 
    long position_type_value = -1;
+   long position_identifier = 0;
    double position_volume = 0.0;
    if(!PositionGetInteger(POSITION_TYPE, position_type_value) ||
+      !PositionGetInteger(POSITION_IDENTIFIER, position_identifier) ||
       !PositionGetDouble(POSITION_VOLUME, position_volume) ||
       (position_type_value != POSITION_TYPE_BUY &&
        position_type_value != POSITION_TYPE_SELL) ||
+      position_identifier <= 0 ||
       !MathIsValidNumber(position_volume) || position_volume <= 0.0)
    {
       g_halted = true;
@@ -754,6 +776,15 @@ bool SubmitTimedClose(const ulong ticket)
    ENUM_POSITION_TYPE position_type =
       (ENUM_POSITION_TYPE)position_type_value;
    string side = (position_type == POSITION_TYPE_BUY ? "sell" : "buy");
+   int parent_snapshot_index = -1;
+   if(!FindEntrySnapshotByPositionId(position_identifier, parent_snapshot_index))
+   {
+      g_halted = true;
+      Print("Rava collector halted: timed exit position identifier has no unique parent entry lineage.");
+      return false;
+   }
+   string parent_local_request_id =
+      g_snapshots[parent_snapshot_index].local_request_id;
 
    MqlTick tick;
    if(!SymbolInfoTick(_Symbol, tick) || tick.bid <= 0.0 ||
@@ -803,7 +834,8 @@ bool SubmitTimedClose(const ulong ticket)
    // Journal intent before asking the broker to close the position.
    if(!AppendPreparedRequest(local_request_id, client_tag, side, "timed_exit",
                              tick.bid, tick.ask, position_volume, request_time,
-                             server_utc_offset_seconds))
+                             server_utc_offset_seconds, position_identifier,
+                             parent_local_request_id))
    {
       g_halted = true;
       Print("Rava collector halted: timed-exit intent was not journaled; close was not sent.");
@@ -825,7 +857,8 @@ bool SubmitTimedClose(const ulong ticket)
    if(order_id == 0 ||
       !AppendOrderBound(local_request_id, client_tag, order_id, CurrentUtcIso()) ||
       !AddSnapshot(order_id, tick.bid, tick.ask, side, "timed_exit",
-                   request_time, local_request_id, client_tag))
+                   request_time, local_request_id, client_tag,
+                   position_identifier, parent_local_request_id))
    {
       g_halted = true;
       Print("Rava collector halted: accepted timed exit could not be journaled/correlated.");
@@ -1091,7 +1124,8 @@ int OnInit()
       const RavaRecoveredQuoteSnapshot restored = recovery.snapshots[i];
       if(!AddSnapshot(restored.order_id, restored.bid, restored.ask,
                       restored.side, restored.role, restored.request_time,
-                      restored.local_request_id, restored.client_tag))
+                      restored.local_request_id, restored.client_tag,
+                      restored.position_id, restored.parent_local_request_id))
       {
          Print("Rava collector halted: recovered quote snapshot is invalid or duplicated.");
          RavaExecutionLockRelease();
