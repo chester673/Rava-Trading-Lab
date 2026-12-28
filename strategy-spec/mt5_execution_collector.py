@@ -6,7 +6,9 @@ MT5, send orders, inspect credentials, or persist account identifiers.
 from __future__ import annotations
 
 from typing import Any, Mapping
+from datetime import datetime, timedelta, timezone
 import math
+import re
 
 from execution_research import (
     ExecutionResearchError,
@@ -38,13 +40,19 @@ MT5_REQUEST_CSV_FIELDS = (
     "session", "volatility_regime",
 )
 
-MT5_FILL_CSV_FIELDS = (
+MT5_FILL_CSV_FIELDS_V1 = (
     "timestamp", "broker", "account_type", "account_mode", "symbol",
     "session", "side", "execution_type", "bid", "ask", "reference_price",
     "fill_price", "spread_price", "volume_lots", "pip_size",
     "volatility_regime", "deal_id", "order_id", "order_role",
     "request_time_utc", "deal_time_msc",
 )
+
+MT5_FILL_CSV_TIMESTAMP_FIELDS = (
+    "deal_time_utc", "deal_server_utc_offset_seconds", "deal_time_utc_status",
+)
+
+MT5_FILL_CSV_FIELDS = MT5_FILL_CSV_FIELDS_V1 + MT5_FILL_CSV_TIMESTAMP_FIELDS
 
 
 def _csv_text(row: Mapping[str, Any], field: str) -> str:
@@ -65,6 +73,91 @@ def _csv_float(row: Mapping[str, Any], field: str) -> float:
     return value
 
 
+
+
+def _csv_timestamp_provenance(
+    row: Mapping[str, Any], deal_time_msc: int
+) -> dict[str, str]:
+    present = [field in row for field in MT5_FILL_CSV_TIMESTAMP_FIELDS]
+    if any(present) and not all(present):
+        raise ExecutionResearchError(
+            "timestamp provenance columns must be supplied together"
+        )
+    if not any(present):
+        # Legacy 21-column CSVs have no trustworthy execution UTC metadata.
+        return {
+            "deal_time_utc": "",
+            "deal_server_utc_offset_seconds": "",
+            "deal_time_utc_status": "unknown",
+        }
+
+    deal_utc = row["deal_time_utc"]
+    offset_raw = row["deal_server_utc_offset_seconds"]
+    status = row["deal_time_utc_status"]
+    if not all(isinstance(value, str) for value in (deal_utc, offset_raw, status)):
+        raise ExecutionResearchError("timestamp provenance values must be CSV strings")
+
+    if status == "unknown":
+        if deal_utc != "" or offset_raw != "":
+            raise ExecutionResearchError(
+                "unknown deal timestamp must have empty UTC and offset fields"
+            )
+        return {
+            "deal_time_utc": "",
+            "deal_server_utc_offset_seconds": "",
+            "deal_time_utc_status": "unknown",
+        }
+
+    if status != "observed":
+        raise ExecutionResearchError(
+            "deal_time_utc_status must be observed or unknown"
+        )
+    if not re.fullmatch(
+        r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z",
+        deal_utc,
+    ):
+        raise ExecutionResearchError("deal_time_utc must be canonical UTC")
+    try:
+        fmt = "%Y-%m-%dT%H:%M:%S.%fZ" if "." in deal_utc else "%Y-%m-%dT%H:%M:%SZ"
+        parsed_utc = datetime.strptime(deal_utc, fmt).replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ExecutionResearchError("deal_time_utc must be a valid UTC timestamp") from exc
+
+    if not re.fullmatch(r"(?:0|-[1-9][0-9]*|[1-9][0-9]*)", offset_raw):
+        raise ExecutionResearchError(
+            "deal_server_utc_offset_seconds must be a canonical integer"
+        )
+    offset = int(offset_raw, 10)
+    if abs(offset) > 14 * 60 * 60:
+        raise ExecutionResearchError(
+            "deal_server_utc_offset_seconds is outside the supported range"
+        )
+
+    try:
+        seconds, remainder = divmod(deal_time_msc, 1000)
+        expected = (
+            datetime.fromtimestamp(seconds, tz=timezone.utc)
+            + timedelta(milliseconds=remainder)
+            - timedelta(seconds=offset)
+        )
+    except (OverflowError, OSError, ValueError) as exc:
+        raise ExecutionResearchError(
+            "deal_time_msc is outside the supported timestamp range"
+        ) from exc
+    timespec = "milliseconds" if remainder else "seconds"
+    expected_text = expected.isoformat(timespec=timespec).replace("+00:00", "Z")
+    actual_text = parsed_utc.isoformat(timespec=timespec).replace("+00:00", "Z")
+    if actual_text != expected_text:
+        raise ExecutionResearchError(
+            "deal_time_utc does not match deal_time_msc and its observed offset"
+        )
+    return {
+        "deal_time_utc": deal_utc,
+        "deal_server_utc_offset_seconds": offset_raw,
+        "deal_time_utc_status": "observed",
+    }
+
+
 def normalize_mt5_demo_csv_row(row: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize one DictReader row from the EA fills CSV.
 
@@ -75,7 +168,7 @@ def normalize_mt5_demo_csv_row(row: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(row, Mapping):
         raise ExecutionResearchError("MT5 fill CSV row must be an object")
 
-    missing = [field for field in MT5_FILL_CSV_FIELDS if field not in row]
+    missing = [field for field in MT5_FILL_CSV_FIELDS_V1 if field not in row]
     if missing:
         raise ExecutionResearchError(
             "missing required CSV field(s): " + ", ".join(missing)
@@ -90,6 +183,9 @@ def normalize_mt5_demo_csv_row(row: Mapping[str, Any]) -> dict[str, Any]:
         raise ExecutionResearchError("deal_time_msc must be an integer CSV value") from exc
     if deal_time_msc < 0:
         raise ExecutionResearchError("deal_time_msc must be non-negative")
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)", deal_time_msc_raw):
+        raise ExecutionResearchError("deal_time_msc must be a canonical non-negative integer")
+    timestamp_provenance = _csv_timestamp_provenance(row, deal_time_msc)
 
     event = {
         "timestamp": _csv_text(row, "timestamp"),
@@ -126,9 +222,11 @@ def normalize_mt5_demo_csv_row(row: Mapping[str, Any]) -> dict[str, Any]:
     ):
         raise ExecutionResearchError("spread_price does not match ask minus bid")
 
-    # The role, request timestamp and deal timestamp are required CSV metadata,
-    # but intentionally are not added to the execution-research observation.
-    _ = role, request_time, deal_time_msc
+    # The role and request timestamp remain correlation metadata. Keep execution
+    # UTC provenance separately from the observation timestamp used by the
+    # execution-research report; unknown execution UTC is never inferred.
+    normalized.update(timestamp_provenance)
+    _ = role, request_time
     return normalized
 
 
