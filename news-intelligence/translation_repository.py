@@ -42,8 +42,12 @@ def _artifact_from_row(row) -> TranslationArtifact:
         ),
         reviewer_id=row["reviewer_id"],
         rights_attestation_json=(
-            json.dumps(row["rights_attestation"], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-            if isinstance(row["rights_attestation"], dict) else row["rights_attestation"]
+            json.dumps(
+                json.loads(row["rights_attestation"])
+                if isinstance(row["rights_attestation"], str) else row["rights_attestation"],
+                sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+            )
+            if row["rights_attestation"] is not None else None
         ),
     )
 
@@ -139,7 +143,7 @@ class PostgresTranslationRepository:
                            source_text_hash, source_language, target_language,
                            translated_text, engine_id, engine_version, glossary_version,
                            translated_at, quality_status, review_status, revision,
-                           supersedes_translation_id, reviewer_id
+                           supersedes_translation_id, reviewer_id, rights_attestation
                     FROM rni_news_translations
                     WHERE idempotency_key = $1
                     """,
