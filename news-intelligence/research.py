@@ -274,7 +274,22 @@ def build_research_snapshot(
     for item in source_coverage:
         if not isinstance(item, Mapping):
             raise ValueError("source_coverage entries must be mappings")
-        coverage_items.append(_jsonable(dict(item)))
+        coverage = _jsonable(dict(item))
+        health_fields = {"fresh", "last_attempt_at", "last_successful_fetch_at"}
+        if health_fields.intersection(coverage):
+            provider = coverage.get("provider_id", "unknown")
+            observed_at = _parse_time(coverage.get("updated_at"))
+            if observed_at is None or observed_at > cutoff:
+                limitations.add(f"source_health_not_available_at_cutoff:{provider}")
+                coverage = {"provider_id": provider, "health_available_at_cutoff": False}
+            else:
+                for timestamp_field in ("last_attempt_at", "last_successful_fetch_at"):
+                    timestamp = coverage.get(timestamp_field)
+                    if timestamp is not None and not _at_or_before(timestamp, cutoff):
+                        coverage[timestamp_field] = None
+                        limitations.add(f"source_health_timestamp_after_cutoff:{provider}:{timestamp_field}")
+                coverage["health_available_at_cutoff"] = True
+        coverage_items.append(coverage)
     normalized_coverage = tuple(sorted(
         coverage_items,
         key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str),
@@ -415,7 +430,7 @@ class PostgresNewsResearchRepository:
             rows = await connection.fetch(
                 """
                 SELECT DISTINCT s.provider_id, s.fresh, s.last_attempt_at,
-                       s.last_successful_fetch_at
+                       s.last_successful_fetch_at, s.updated_at
                 FROM rni_provider_state s
                 JOIN rni_news_revisions r ON r.provider_id = s.provider_id
                 JOIN rni_news_instrument_links l
@@ -433,6 +448,7 @@ class PostgresNewsResearchRepository:
                 "fresh": row["fresh"],
                 "last_attempt_at": row["last_attempt_at"],
                 "last_successful_fetch_at": row["last_successful_fetch_at"],
+                "updated_at": row["updated_at"],
             }
             for row in rows
         ]
