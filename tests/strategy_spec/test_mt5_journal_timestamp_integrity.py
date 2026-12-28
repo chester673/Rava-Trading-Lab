@@ -178,6 +178,44 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
         self.assertEqual(list(payload["event"]), sorted(payload["event"]))
         self.assertEqual(replay_journal(journal), [event])
 
+    def test_observed_deal_utc_preserves_millisecond_precision(self):
+        rows = [
+            with_v2_metadata(prepared_v1(), request_offset="3600"),
+            with_v2_metadata(order_bound_v1()),
+            with_v2_metadata(
+                deal_v1(),
+                deal_utc="2026-12-27T09:00:01.123Z",
+                deal_offset="3600",
+                utc_status="observed",
+            ),
+        ]
+        rows[2]["deal_time_msc"] = "1798365601123"
+        result = recover_mt5_demo_journal(rows)
+        self.assertEqual(
+            result["fill_rows"][0]["deal_time_utc"],
+            "2026-12-27T09:00:01.123Z",
+        )
+
+    def test_unknown_deal_rejects_noncanonical_raw_server_milliseconds(self):
+        rows = [
+            with_v2_metadata(prepared_v1(), request_offset="3600"),
+            with_v2_metadata(order_bound_v1()),
+            with_v2_metadata(deal_v1(), utc_status="unknown"),
+        ]
+        rows[2]["deal_time_msc"] = "01798365601000"
+        with self.assertRaises(MT5JournalError):
+            recover_mt5_demo_journal(rows)
+
+    def test_legacy_v1_event_retry_remains_idempotent_after_upgrade(self):
+        event = prepared_v1()
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "legacy-retry.journal"
+            journal.write_bytes(framed_record(event, 1))
+            original_size = journal.stat().st_size
+            append_event(journal, event)
+            self.assertEqual(journal.stat().st_size, original_size)
+            self.assertEqual(replay_journal(journal), [event])
+
     def test_request_offset_must_be_a_bounded_canonical_integer(self):
         for invalid in ("50401", "-50401", "3600.0", "03", "+3600", ""):
             with self.subTest(offset=invalid):
