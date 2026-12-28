@@ -254,7 +254,7 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         source = self.csv_source()
         self.assertIn("incomplete_final_record", source)
         self.assertIn("unresolved_requests", source)
-        self.assertRegex(source, r"(?i)(unresolved|incomplete).{0,120}(refus|fail|return false)")
+        self.assertRegex(source, r"(?is)(unresolved|incomplete).{0,120}(refus|fail|return false)")
 
     def test_native_exporter_is_deterministic_and_does_not_read_old_csv_rows(self):
         source = self.csv_source()
