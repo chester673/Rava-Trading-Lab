@@ -67,6 +67,14 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertEqual(item["impact"]["source_revision"], "rev-2")
         self.assertEqual(item["reactions"][0]["source_revision"], "rev-2")
 
+    def test_new_source_revision_without_yet_available_relevance_blocks_stale_revision(self):
+        old = candidate("rev-1", 1)
+        latest = candidate("rev-2", 2)
+        latest["relevance"] = None
+        snapshot = build_research_snapshot(self.query(), [old, latest])
+        self.assertEqual(snapshot.items, ())
+        self.assertTrue(any("relevance" in item for item in snapshot.limitations))
+
     def test_excludes_late_translation_impact_and_market_reaction_independently(self):
         late = candidate(
             "rev-1", 1,
