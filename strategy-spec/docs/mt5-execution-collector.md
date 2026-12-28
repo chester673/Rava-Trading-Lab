@@ -136,8 +136,8 @@ symbol alone. Multiple entry/exit partial deals remain independent records;
 aggregate exit volume cannot exceed the position's journaled entry volume.
 A timed-exit request itself records the target `position_id` and
 `parent_local_request_id`, and its exit event must match the exact bound
-order ticket, parent and position. Netting-only `DEAL_ENTRY_INOUT` remains
-unsupported. Legacy v1/v2 timed-exit records remain replayable, but native
+order ticket, parent and position. Netting-only `DEAL_ENTRY_INOUT` and hedging close-by
+`DEAL_ENTRY_OUT_BY` semantics remain unsupported and fail closed. Legacy v1/v2 timed-exit records remain replayable, but native
 recovery refuses to infer missing position lineage from a legacy timed-exit
 fill; unresolved legacy timed exits halt startup.
 
