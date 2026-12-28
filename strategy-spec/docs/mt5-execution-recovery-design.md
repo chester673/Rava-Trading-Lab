@@ -104,3 +104,33 @@ conversion is not compatible. The Python test
 record. `FileFlush` is required after each append, but it is not
 claimed to provide the same crash-durability guarantee as Python `fsync`;
 that boundary requires MT5 terminal crash/restart validation.
+
+
+### MQL5 wire implementation progress (offline source only)
+
+The branch now contains two MQL5 support headers:
+
+- `mt5/Rava_Journal_Event.mqh` builds a fixed, lexically sorted event object.
+  All event values are serialized as JSON strings to avoid locale-dependent
+  numeric formatting. Its string quoting escapes JSON quotes, backslashes,
+  and control characters while leaving ordinary Unicode text for UTF-8
+  conversion.
+- `mt5/Rava_Journal_Wire.mqh` wraps the event in schema version 1, converts
+  the exact payload bytes to UTF-8, hashes those bytes with SHA-256, and writes
+  the Python-compatible length/checksum framing followed by LF.
+- Before appending, the writer checks that the existing file is empty or ends
+  at an LF record boundary. It refuses to append behind a torn final record,
+  because doing so would turn a recoverable incomplete tail into interior
+  corruption.
+- `mt5/tests/Rava_Journal_Wire_Golden.mq5` is an order-free MT5 Script for
+  comparing the produced bytes with the pinned Python golden vector.
+- `tests/strategy_spec/test_mt5_mql5_wire_source.py` performs offline static
+  source-contract checks and verifies that the pinned vector is accepted by
+  the Python journal reader.
+
+The source-level tests do not compile or execute MQL5. `FileFlush` is the
+documented MQL5 buffer-flush operation but does not expose a success return
+value and is not asserted to provide Python `fsync`-equivalent crash
+durability. Actual terminal restart/crash behavior remains unverified.
+The headers are not yet integrated into the EA's order lifecycle; Task 3 is
+still in progress and no restart-safe EA behavior is claimed.
