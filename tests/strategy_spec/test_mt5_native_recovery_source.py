@@ -62,9 +62,6 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
             "DEAL_RECORDED",
             "REQUEST_STATE",
             "RavaJournalEventContractValid",
-            "RavaJournalV2MetadataValid",
-            "RavaJournalParseUtcOffset",
-            "RavaJournalParseCanonicalUtcMilliseconds",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, source)
@@ -128,6 +125,19 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
         self.assertNotIn("HistoryDealSelect(", source)
         self.assertRegex(source, r"(?i)(zero|0).{0,80}(ticket|history)")
         self.assertRegex(source, r"(?i)(property|read).{0,100}(fail|failed|unavailable)")
+
+    def test_event_contract_validates_v2_timestamp_provenance(self):
+        source = EVENT.read_text(encoding="utf-8")
+        for token in (
+            "RavaJournalV2MetadataValid",
+            "RavaJournalParseUtcOffset",
+            "RavaJournalParseCanonicalUtcMilliseconds",
+            'event.deal_time_utc_status == "unknown"',
+            'event.deal_time_utc_status != "observed"',
+            "expected_utc_milliseconds == observed_utc_milliseconds",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
 
     def test_event_serializer_preserves_utf16_surrogate_pairs(self):
         source = EVENT.read_text(encoding="utf-8")
