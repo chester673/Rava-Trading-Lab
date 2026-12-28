@@ -249,6 +249,15 @@ class NewsIntelligenceContractTests(unittest.TestCase):
         with self.assertRaises(NewsContractError):
             validate_news_article(record)
 
+    def test_internal_research_right_is_required_but_independent_of_storage(self):
+        record = article_record()
+        self.assertEqual(record["rights_classification"]["storage"], "permitted")
+        self.assertEqual(record["rights_classification"]["internal_research"], "unknown")
+        validate_news_article(record)
+        record["rights_classification"].pop("internal_research")
+        with self.assertRaises(NewsContractError):
+            validate_news_article(record)
+
     def test_news_domain_remains_separate_from_ohlcv_contract(self):
         result = validate_news_article(article_record())
         self.assertNotIn("open", result)
