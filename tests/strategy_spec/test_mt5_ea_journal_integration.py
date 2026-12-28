@@ -210,7 +210,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         prepare = entry.index("AppendPreparedRequest(")
         self.assertIn("datetime request_time_utc = 0;", entry)
         self.assertLess(parse, prepare)
-        self.assertRegex(entry, r"g_last_entry_time\\s*=\\s*request_time_utc")
+        self.assertRegex(entry, r"g_last_entry_time\s*=\s*request_time_utc")
 
 
     def test_persistent_entry_count_must_exactly_match_recovered_journal(self):
