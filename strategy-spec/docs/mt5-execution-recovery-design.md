@@ -184,3 +184,10 @@ no restart-safe EA behavior is claimed.
 The Python journal module now provides `write_recovered_csvs(recovery, request_path, fill_path)` for deterministic regeneration of the request and fill CSV projections. It requires a complete replay result with no unresolved request IDs, validates every required column, writes UTF-8 with fixed field order and LF line endings, stages both files before replacement, flushes each staged file, and atomically replaces each destination individually. Repeating the export from the same replay produces byte-identical files. A crash between the two destination replacements can temporarily leave mixed generations; rerunning from the journal repairs both. The journal remains the only source of truth. This exporter is Python-side only and is not yet invoked by the EA at startup.
 
 Focused tests cover fixed headers, row content, byte-identical repeated exports, refusal to export unresolved recovery, incomplete rows, and identical destination paths. This does not yet complete startup recovery inside MQL5.
+
+
+### Python startup recovery gate (orchestration only)
+
+The Python module now exposes `run_mt5_recovery_gate(...)`. It requires an explicit `history_complete=True` confirmation from its future MT5 adapter; absent payloads or unconfirmed history fail closed. On confirmed history it replays the journal, runs exact order/deal reconciliation, appends recovered events idempotently, replays the durable journal again, rebuilds both CSV projections, and returns `ready=True` only when no prepared request remains unresolved. It never submits an order. Four focused tests cover unconfirmed history, missing history payload, confirmed empty history, and a prepared request with no exact broker-order match.
+
+This is not yet wired into MQL5 `OnInit`. The EA continues to refuse startup when a prior journal exists. A real MT5 adapter must establish that both relevant history queries succeeded and normalize broker order/deal fields before this gate can be called. Until then, `ready=True` from the Python helper is only a unit-testable orchestration result, not permission for the EA to trade.
