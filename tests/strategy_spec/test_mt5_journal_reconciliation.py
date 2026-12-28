@@ -294,7 +294,7 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
             [broker_entry],
             observed_at_utc="2026-12-28T11:00:00Z",
         )
-        self.assertEqual(result["status"], "recovered")
+        self.assertEqual(result["status"], "recovered", result["halt_reason"])
         recovered = next(
             event for event in result["new_events"]
             if event["event_type"] == "DEAL_RECORDED"
