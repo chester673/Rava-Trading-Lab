@@ -84,12 +84,15 @@ string IsoUtcWithOffset(datetime server_time, const int offset_seconds)
    return value + "Z";
 }
 
-string IsoUtc(datetime server_time)
+string CurrentUtcIso()
 {
-   int offset_seconds = ServerUtcOffsetSeconds();
-   if(offset_seconds == 2147483647)
+   datetime utc_time = TimeGMT();
+   if(utc_time <= 0)
       return "";
-   return IsoUtcWithOffset(server_time, offset_seconds);
+   string value = TimeToString(utc_time, TIME_DATE | TIME_SECONDS);
+   StringReplace(value, ".", "-");
+   StringReplace(value, " ", "T");
+   return value + "Z";
 }
 
 string IsoUtcFromServerMilliseconds(const long server_time_msc,
@@ -742,7 +745,7 @@ bool SubmitTimedClose(const ulong ticket)
 
    ulong order_id = result.order;
    if(order_id == 0 ||
-      !AppendOrderBound(local_request_id, client_tag, order_id, IsoUtc(TimeTradeServer())) ||
+      !AppendOrderBound(local_request_id, client_tag, order_id, CurrentUtcIso()) ||
       !AddSnapshot(order_id, tick.bid, tick.ask, side, "timed_exit",
                    request_time, local_request_id, client_tag))
    {
@@ -928,7 +931,7 @@ void TrySubmitExperiment()
 
    ulong order_id = g_trade.ResultOrder();
    if(order_id == 0 ||
-      !AppendOrderBound(local_request_id, client_tag, order_id, IsoUtc(TimeTradeServer())) ||
+      !AppendOrderBound(local_request_id, client_tag, order_id, CurrentUtcIso()) ||
       !AddSnapshot(order_id, tick.bid, tick.ask, side, "entry",
                    request_time, local_request_id, client_tag))
    {
@@ -1092,7 +1095,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    string deal_time_utc = IsoUtcFromServerMilliseconds(
       deal_time_msc, deal_server_utc_offset_seconds
    );
-   string event_time = IsoUtc(TimeTradeServer());
+   string event_time = CurrentUtcIso();
    if(deal_time_utc == "" || event_time == "")
    {
       g_halted = true;
