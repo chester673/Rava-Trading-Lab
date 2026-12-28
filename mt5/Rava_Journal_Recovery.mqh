@@ -541,6 +541,38 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
                return false;
             }
          }
+         if(current.schema_version == 3 && current.role == "timed_exit")
+         {
+            int parent_index = -1;
+            if(!RavaJournalFindPrepared(result.events, i,
+                                        current.parent_local_request_id,
+                                        parent_index) ||
+               result.events[parent_index].role != "entry")
+            {
+               reason = "timed exit request has no exact prior parent entry request";
+               return false;
+            }
+            bool position_found = false;
+            for(int prior = 0; prior < i; prior++)
+            {
+               const RavaJournalEvent prior_event = result.events[prior];
+               if(prior_event.event_type == "DEAL_RECORDED" &&
+                  prior_event.position_id == current.position_id)
+               {
+                  if(prior_event.local_request_id != current.parent_local_request_id)
+                  {
+                     reason = "timed exit position identifier belongs to another entry request";
+                     return false;
+                  }
+                  position_found = true;
+               }
+            }
+            if(!position_found)
+            {
+               reason = "timed exit request position has no prior entry deal lineage";
+               return false;
+            }
+         }
          continue;
       }
 
@@ -574,6 +606,125 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
          continue;
       }
 
+      if(current.event_type == "POSITION_EXIT_RECORDED")
+      {
+         if(current.schema_version != 3 ||
+            result.events[prepared_index].role != "entry")
+         {
+            reason = "position exit must reference a schema-v3 parent entry request";
+            return false;
+         }
+         double entry_volume = 0.0;
+         double prior_exit_volume = 0.0;
+         bool matching_entry_found = false;
+         string expected_exit_side =
+            (result.events[prepared_index].side == "buy" ? "sell" : "buy");
+         if(current.side != expected_exit_side)
+         {
+            reason = "position exit deal side is not opposite the parent entry";
+            return false;
+         }
+         for(int prior = 0; prior < i; prior++)
+         {
+            const RavaJournalEvent prior_event = result.events[prior];
+            if((prior_event.event_type == "DEAL_RECORDED" ||
+                prior_event.event_type == "POSITION_EXIT_RECORDED") &&
+               prior_event.deal_id == current.deal_id)
+            {
+               reason = "duplicate deal_id across entry and exit events";
+               return false;
+            }
+            if(prior_event.event_type == "DEAL_RECORDED" &&
+               prior_event.position_id == current.position_id)
+            {
+               if(prior_event.local_request_id != current.local_request_id)
+               {
+                  reason = "position identifier maps to multiple parent entry requests";
+                  return false;
+               }
+               double volume = StringToDouble(prior_event.fill_volume_lots);
+               if(!MathIsValidNumber(volume) || volume <= 0.0)
+               {
+                  reason = "entry deal has invalid position volume";
+                  return false;
+               }
+               entry_volume += volume;
+               matching_entry_found = true;
+            }
+            if(prior_event.event_type == "POSITION_EXIT_RECORDED" &&
+               prior_event.position_id == current.position_id)
+            {
+               double volume = StringToDouble(prior_event.fill_volume_lots);
+               if(!MathIsValidNumber(volume) || volume <= 0.0)
+               {
+                  reason = "prior position exit has invalid volume";
+                  return false;
+               }
+               prior_exit_volume += volume;
+               if(prior_event.order_id == current.order_id &&
+                  prior_event.position_id != current.position_id)
+               {
+                  reason = "exit order ticket is ambiguously assigned";
+                  return false;
+               }
+            }
+         }
+         if(!matching_entry_found)
+         {
+            reason = "position exit has no prior entry deal with matching position_id";
+            return false;
+         }
+         if(current.order_id == result.events[prepared_index].order_id)
+         {
+            reason = "position exit cannot reuse the parent entry order ticket";
+            return false;
+         }
+         double exit_volume = StringToDouble(current.fill_volume_lots);
+         if(!MathIsValidNumber(exit_volume) || exit_volume <= 0.0 ||
+            prior_exit_volume + exit_volume > entry_volume + 0.00000001)
+         {
+            reason = "aggregate position exit volume exceeds established entry volume";
+            return false;
+         }
+
+         if(current.exit_local_request_id != "")
+         {
+            int exit_request_index = -1;
+            if(!RavaJournalFindPrepared(result.events, i,
+                                        current.exit_local_request_id,
+                                        exit_request_index))
+            {
+               reason = "exit_local_request_id has no prior prepared exit request";
+               return false;
+            }
+            const RavaJournalEvent exit_request = result.events[exit_request_index];
+            string exact_exit_order = "";
+            if(exit_request.role != "timed_exit" ||
+               exit_request.position_id != current.position_id ||
+               exit_request.parent_local_request_id != current.local_request_id ||
+               !RavaJournalFindOrderBinding(result.events, i,
+                                            current.exit_local_request_id,
+                                            exact_exit_order) ||
+               exact_exit_order != current.order_id)
+            {
+               reason = "timed exit request does not match exact parent position and order ticket";
+               return false;
+            }
+         }
+
+         for(int prior = 0; prior < i; prior++)
+         {
+            if(result.events[prior].event_type == "POSITION_EXIT_RECORDED" &&
+               result.events[prior].order_id == current.order_id &&
+               result.events[prior].position_id != current.position_id)
+            {
+               reason = "one exit order ticket maps to multiple positions";
+               return false;
+            }
+         }
+         continue;
+      }
+
       string bound_order = "";
       if(!RavaJournalFindOrderBinding(result.events, i,
                                       current.local_request_id, bound_order) ||
@@ -587,12 +738,27 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
       {
          for(int prior = 0; prior < i; prior++)
          {
-            if(result.events[prior].event_type == "DEAL_RECORDED" &&
+            if((result.events[prior].event_type == "DEAL_RECORDED" ||
+                result.events[prior].event_type == "POSITION_EXIT_RECORDED") &&
                result.events[prior].deal_id == current.deal_id)
             {
-               reason = "duplicate deal_id";
+               reason = "duplicate deal_id across entry and exit events";
                return false;
             }
+            if(current.schema_version == 3 &&
+               result.events[prior].event_type == "DEAL_RECORDED" &&
+               result.events[prior].position_id == current.position_id &&
+               result.events[prior].local_request_id != current.local_request_id)
+            {
+               reason = "position identifier maps to multiple parent entry requests";
+               return false;
+            }
+         }
+         if(current.schema_version == 3 &&
+            result.events[prepared_index].role != "entry")
+         {
+            reason = "schema-v3 entry deal must reference an entry request";
+            return false;
          }
          continue;
       }
