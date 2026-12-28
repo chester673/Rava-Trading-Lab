@@ -34,6 +34,13 @@ _TIMESTAMP_METADATA_FIELDS = (
     "deal_time_utc_status",
 )
 
+_V3_POSITION_FIELDS = (
+    "position_id",
+    "deal_reason",
+    "deal_reason_code",
+    "exit_local_request_id",
+)
+
 _REQUEST_FIELDS = (
     "request_time_utc", "broker", "account_type", "account_mode", "symbol",
     "side", "role", "bid", "ask", "volume_lots", "pip_size", "order_id",
@@ -88,13 +95,19 @@ def _validate_event_shape(
     event: Mapping[str, Any], *, require_canonical_order: bool = False
 ) -> None:
     """Reject fields and value types outside the native MQL5 event contract."""
-    allowed_fields = set(MT5_JOURNAL_FIELDS) | set(_TIMESTAMP_METADATA_FIELDS) | {"state"}
+    allowed_fields = (
+        set(MT5_JOURNAL_FIELDS) | set(_TIMESTAMP_METADATA_FIELDS)
+        | set(_V3_POSITION_FIELDS) | {"state"}
+    )
     unknown = [field for field in event if not isinstance(field, str) or field not in allowed_fields]
     if unknown:
         raise MT5JournalError("journal event contains unknown field(s)")
     for field, value in event.items():
         if not isinstance(value, str):
             raise MT5JournalError(f"{field} must be a string")
+    v3_fields_present = [field for field in _V3_POSITION_FIELDS if field in event]
+    if v3_fields_present and len(v3_fields_present) != len(_V3_POSITION_FIELDS):
+        raise MT5JournalError("schema-v3 event must contain every position-lineage field")
     if require_canonical_order and list(event) != sorted(event):
         raise MT5JournalError("journal event fields are not in canonical key order")
 
@@ -123,7 +136,7 @@ def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
             raise MT5JournalError("REQUEST_PREPARED cannot contain deal timestamp metadata")
         return
 
-    if event_type == "DEAL_RECORDED":
+    if event_type in ("DEAL_RECORDED", "POSITION_EXIT_RECORDED"):
         if request_offset:
             raise MT5JournalError("DEAL_RECORDED cannot contain request offset metadata")
         raw_msc = event.get("deal_time_msc")
@@ -171,6 +184,45 @@ def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
         )
 
 
+def _validate_v3_event_metadata(event: Mapping[str, Any]) -> None:
+    """Validate schema-v3 position lineage and event-specific timestamp fields."""
+    missing = [field for field in _V3_POSITION_FIELDS if field not in event]
+    if missing:
+        raise MT5JournalError(
+            "schema-v3 event missing position metadata: " + ", ".join(missing)
+        )
+    _validate_v2_timestamp_metadata(event)
+    event_type = _text(event, "event_type")
+    position_id = event["position_id"]
+    reason = event["deal_reason"]
+    reason_code = event["deal_reason_code"]
+    exit_local_id = event["exit_local_request_id"]
+
+    if event_type == "DEAL_RECORDED":
+        if not re.fullmatch(r"[1-9][0-9]*", position_id):
+            raise MT5JournalError("entry deal position_id must be a positive canonical integer")
+        if reason or reason_code or exit_local_id:
+            raise MT5JournalError("entry deal cannot contain exit-only metadata")
+        return
+
+    if event_type == "POSITION_EXIT_RECORDED":
+        if not re.fullmatch(r"[1-9][0-9]*", position_id):
+            raise MT5JournalError("exit position_id must be a positive canonical integer")
+        if reason not in {
+            "sl", "tp", "client", "mobile", "web", "expert",
+            "stop_out", "rollover", "variation_margin", "split", "other",
+        }:
+            raise MT5JournalError("exit deal_reason is not a supported canonical reason")
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)", reason_code):
+            raise MT5JournalError("exit deal_reason_code must be a canonical non-negative integer")
+        return
+
+    if position_id or reason or reason_code or exit_local_id:
+        raise MT5JournalError(
+            f"{event_type} cannot contain position or exit metadata"
+        )
+
+
 def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Replay journal events into canonical request/fill CSV rows.
 
@@ -200,6 +252,11 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
     finalized: set[str] = set()
     seen_deals: set[str] = set()
     fill_rows: list[dict[str, Any]] = []
+    exit_rows: list[dict[str, Any]] = []
+    position_to_local: dict[str, str] = {}
+    entry_volume_by_position: dict[str, float] = {}
+    exit_volume_by_position: dict[str, float] = {}
+    exit_order_to_position: dict[str, str] = {}
 
     for row in raw_rows:
         if not isinstance(row, Mapping):
@@ -217,18 +274,22 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
         canonical_type = aliases.get(event_type, event_type)
         if canonical_type not in (
             "REQUEST_PREPARED", "ORDER_BOUND", "ORDER_RECOVERED",
-            "DEAL_RECORDED", "REQUEST_STATE",
+            "DEAL_RECORDED", "POSITION_EXIT_RECORDED", "REQUEST_STATE",
         ):
             raise MT5JournalError(f"unsupported event_type: {event_type}")
 
+        is_v3 = any(field in row for field in _V3_POSITION_FIELDS)
         is_v2 = any(field in row for field in _TIMESTAMP_METADATA_FIELDS)
-        if is_v2:
+        if is_v3:
+            _validate_v3_event_metadata(row)
+        elif is_v2:
             _validate_v2_timestamp_metadata(row)
 
         event_id = _text(row, "event_id")
         fingerprint = (
             tuple((field, row.get(field)) for field in MT5_JOURNAL_FIELDS)
             + tuple((field, row.get(field)) for field in _TIMESTAMP_METADATA_FIELDS)
+            + tuple((field, row.get(field)) for field in _V3_POSITION_FIELDS)
             + (("state", row.get("state")),)
         )
         if event_id in events:
@@ -333,7 +394,22 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             if deal_time_msc < 0:
                 raise MT5JournalError("deal_time_msc must be non-negative")
 
-            fill_rows.append({
+            position_id = ""
+            if is_v3:
+                position_id = _text(row, "position_id")
+                if request["role"] != "entry":
+                    raise MT5JournalError("position lineage entry deal must reference an entry request")
+                existing_local = position_to_local.get(position_id)
+                if existing_local is not None and existing_local != local_id:
+                    raise MT5JournalError(
+                        f"position_id {position_id} maps to multiple entry requests"
+                    )
+                position_to_local[position_id] = local_id
+                entry_volume_by_position[position_id] = (
+                    entry_volume_by_position.get(position_id, 0.0) + fill_volume
+                )
+
+            fill_row = {
                 "timestamp": _text(row, "event_time_utc"),
                 "deal_time_utc": row.get("deal_time_utc", ""),
                 "deal_server_utc_offset_seconds": row.get(
@@ -364,6 +440,76 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 "order_role": request["role"],
                 "request_time_utc": request["request_time_utc"],
                 "deal_time_msc": str(deal_time_msc),
+            }
+            if is_v3:
+                fill_row["position_id"] = position_id
+            fill_rows.append(fill_row)
+            continue
+
+        if canonical_type == "POSITION_EXIT_RECORDED":
+            position_id = _text(row, "position_id")
+            owner_local = position_to_local.get(position_id)
+            if owner_local is None or owner_local != local_id:
+                raise MT5JournalError(
+                    f"exit position_id {position_id} has no unique matching entry request"
+                )
+            if request["role"] != "entry":
+                raise MT5JournalError("exit local_request_id must identify the parent entry request")
+            exit_order_id = _text(row, "order_id")
+            deal_id = _text(row, "deal_id")
+            if deal_id in seen_deals:
+                raise MT5JournalError(f"duplicate deal_id across entry and exit events: {deal_id}")
+            seen_deals.add(deal_id)
+            expected_exit_side = "sell" if request["side"] == "buy" else "buy"
+            actual_exit_side = _text(row, "side").lower()
+            if actual_exit_side != expected_exit_side:
+                raise MT5JournalError("exit deal side/direction is not opposite the entry position")
+            price = _number(row, "fill_price", positive=True)
+            volume = _number(row, "fill_volume_lots", positive=True)
+            time_raw = _text(row, "deal_time_msc")
+            if not re.fullmatch(r"(?:0|[1-9][0-9]*)", time_raw):
+                raise MT5JournalError("exit deal_time_msc must be a canonical non-negative integer")
+            time_msc = int(time_raw, 10)
+            exit_local_id = row["exit_local_request_id"] if is_v3 else ""
+            if exit_local_id:
+                exit_request = prepared.get(exit_local_id)
+                if exit_request is None or exit_request["role"] != "timed_exit":
+                    raise MT5JournalError("exit_local_request_id must identify a prepared timed_exit request")
+                bound_exit_order = exit_request["order_id"]
+                if not bound_exit_order or bound_exit_order != exit_order_id:
+                    raise MT5JournalError("timed exit must match its exact bound broker order ticket")
+                if exit_request["symbol"] != request["symbol"]:
+                    raise MT5JournalError("timed exit request symbol conflicts with parent position")
+            prior_position = exit_order_to_position.get(exit_order_id)
+            if prior_position is not None and prior_position != position_id:
+                raise MT5JournalError("one exit order ticket cannot be assigned to multiple positions")
+            exit_order_to_position[exit_order_id] = position_id
+            exit_volume_by_position[position_id] = (
+                exit_volume_by_position.get(position_id, 0.0) + volume
+            )
+            if exit_volume_by_position[position_id] > entry_volume_by_position.get(position_id, 0.0) + 1e-8:
+                raise MT5JournalError("aggregate exit volume exceeds entry volume for position")
+            exit_rows.append({
+                "timestamp": _text(row, "event_time_utc"),
+                "broker": request["broker"],
+                "account_type": request["account_type"],
+                "account_mode": "demo",
+                "symbol": "XAUUSD",
+                "position_id": position_id,
+                "entry_local_request_id": local_id,
+                "exit_local_request_id": exit_local_id,
+                "exit_order_id": exit_order_id,
+                "exit_deal_id": deal_id,
+                "deal_reason": _text(row, "deal_reason"),
+                "deal_reason_code": _text(row, "deal_reason_code"),
+                "position_side": request["side"],
+                "exit_side": actual_exit_side,
+                "fill_price": str(price),
+                "volume_lots": str(volume),
+                "deal_time_msc": str(time_msc),
+                "deal_time_utc": row.get("deal_time_utc", ""),
+                "deal_server_utc_offset_seconds": row.get("deal_server_utc_offset_seconds", ""),
+                "deal_time_utc_status": row.get("deal_time_utc_status", "unknown"),
             })
             continue
 
@@ -390,6 +536,7 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
     return {
         "request_rows": request_rows,
         "fill_rows": fill_rows,
+        "exit_rows": exit_rows,
         "completed_order_ids": finalized,
         "unresolved_local_request_ids": unresolved,
     }
@@ -397,8 +544,8 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
 
 # Binary JSONL framing: 8 hex payload-length bytes, ':', SHA-256 hex,
 # ':', UTF-8 JSON envelope, '\\n'. The envelope carries an explicit version.
-_JOURNAL_SCHEMA_VERSION = 2
-_SUPPORTED_JOURNAL_SCHEMA_VERSIONS = (1, 2)
+_JOURNAL_SCHEMA_VERSION = 3
+_SUPPORTED_JOURNAL_SCHEMA_VERSIONS = (1, 2, 3)
 _JOURNAL_HEADER_SIZE = 8 + 1 + 64 + 1
 
 
@@ -458,12 +605,16 @@ def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None
                 return
             raise MT5JournalError(f"conflicting duplicate event_id: {event_id}")
 
-    # New durable appends are schema v2 only. Exact retries of already persisted
-    # v1 records are handled above so upgrades do not break idempotency.
-    _validate_v2_timestamp_metadata(event)
+    # Preserve the historical v2 wire shape for events without v3 lineage
+    # fields. New position-aware events are framed as schema v3.
+    is_v3 = any(field in event for field in _V3_POSITION_FIELDS)
+    if is_v3:
+        _validate_v3_event_metadata(event)
+    else:
+        _validate_v2_timestamp_metadata(event)
 
     envelope = {
-        "schema_version": _JOURNAL_SCHEMA_VERSION,
+        "schema_version": _JOURNAL_SCHEMA_VERSION if is_v3 else 2,
         "event": dict(event),
     }
     try:
@@ -555,12 +706,18 @@ def replay_journal(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
             raise MT5JournalError("journal event payload must be an object")
         _validate_event_shape(event, require_canonical_order=True)
         _text(event, "event_id")
+        if schema_version < 3 and any(
+            field in event for field in _V3_POSITION_FIELDS
+        ):
+            raise MT5JournalError("legacy journal frame contains schema-v3 position metadata")
         if schema_version == 1 and any(
             field in event for field in _TIMESTAMP_METADATA_FIELDS
         ):
             raise MT5JournalError("schema-v1 event contains schema-v2 timestamp metadata")
         if schema_version == 2:
             _validate_v2_timestamp_metadata(event)
+        if schema_version == 3:
+            _validate_v3_event_metadata(event)
         records.append(event)
         offset = payload_end + 1
 
