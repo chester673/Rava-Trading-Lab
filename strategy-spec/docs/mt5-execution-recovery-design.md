@@ -89,8 +89,16 @@ source-level write-order integration:
 - Accepted entry orders append `ORDER_BOUND` before their in-memory quote
   snapshot is made available to fill processing.
 - Each fill appends `DEAL_RECORDED` before the derived CSV fill row is written.
-- Timed exits append `REQUEST_PREPARED` before calling
-  `CTrade.PositionClose`, then append `ORDER_BOUND` after acceptance.
+- Timed exits verify FOK support for the symbol's execution mode, build a
+  `TRADE_ACTION_DEAL` request with the exact position ticket and unique
+  `client_tag` in `MqlTradeRequest.comment`, append `REQUEST_PREPARED`, then
+  call `OrderSend` and append `ORDER_BOUND` after an accepted response.
+- The close request uses `ORDER_FILLING_FOK`; Request/Instant execution modes
+  allow FOK by definition, while Market/Exchange modes must advertise the FOK
+  flag in `SYMBOL_FILLING_MODE`. Unsupported symbols fail closed before the
+  intent is journaled or any close is sent.
+- A per-instance pending-close guard prevents a second timed-close request
+  while the first accepted request may still be executing.
 - A failed append prevents the corresponding broker request. A rejected
   request leaves an unresolved prepared event and halts further requests in
   the current EA instance.
@@ -98,13 +106,13 @@ source-level write-order integration:
   Startup replay and exact MT5 history reconciliation are not yet integrated;
   this guard intentionally prevents a restart from blindly issuing another
   experiment while prior journal state is unresolved.
-- The timed-exit path uses `CTrade.PositionClose`, which does not expose a
-  caller-supplied broker comment in this call. Its generated `client_tag`
-  therefore cannot yet be relied on for exact comment-based recovery across
-  the send/bind crash window. This path remains an explicit recovery gap and
-  must be replaced with a verified comment-bearing close request or otherwise
-  reconciled by an exact broker identifier before restart recovery can be
-  considered complete.
+- The timed-exit request now carries the generated `client_tag` in the
+  documented `MqlTradeRequest.comment` field and the exact position ticket in
+  `MqlTradeRequest.position`. Whether a specific broker preserves that
+  comment in order/deal history still requires controlled demo verification.
+- The pending-close guard is in-memory only. A terminal crash between
+  `REQUEST_PREPARED`, `OrderSend`, and `ORDER_BOUND` remains unresolved until
+  startup journal replay and exact broker-history reconciliation are added.
 
 Static Python checks cover include wiring, pre-send ordering, order binding,
 fill-before-CSV ordering, persistent request IDs, fail-closed unresolved
@@ -166,5 +174,6 @@ The source-level tests do not compile or execute MQL5. `FileFlush` is the
 documented MQL5 buffer-flush operation but does not expose a success return
 value and is not asserted to provide Python `fsync`-equivalent crash
 durability. Actual terminal restart/crash behavior remains unverified.
-The headers are not yet integrated into the EA's order lifecycle; Task 3 is
-still in progress and no restart-safe EA behavior is claimed.
+The headers are integrated into the EA's request/fill write path, but startup
+journal replay and exact broker-history reconciliation are still pending;
+no restart-safe EA behavior is claimed.
