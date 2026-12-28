@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-FIXTURE_RIGHTS_ATTESTATION_JSON = ${JSON.stringify(fixture)}
+FIXTURE_RIGHTS_ATTESTATION_JSON = '{"payloadType":"application/vnd.in-toto+json","payload":"e30=","signatures":[{"keyid":"integration-fixture","sig":"AA=="}]}'
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
