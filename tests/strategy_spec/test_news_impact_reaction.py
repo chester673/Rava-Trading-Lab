@@ -1,4 +1,5 @@
 """News impact assessment and observed market reaction tests."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -203,6 +204,46 @@ class MarketReactionTests(unittest.TestCase):
         )
         self.assertEqual(results[0].measurement_status, "insufficient_data")
         self.assertIsNone(results[0].baseline_close)
+
+
+class ImpactReactionSchemaTests(unittest.TestCase):
+    def test_impact_and_market_reaction_schemas_are_valid_and_strict(self):
+        from jsonschema import Draft202012Validator, ValidationError
+        impact_schema = json.loads((ROOT / "contracts/news-impact-assessment.schema.json").read_text())
+        reaction_schema = json.loads((ROOT / "contracts/news-market-reaction.schema.json").read_text())
+        Draft202012Validator.check_schema(impact_schema)
+        Draft202012Validator.check_schema(reaction_schema)
+        Draft202012Validator(impact_schema).validate({
+            "news_id": "news-1", "source_revision": "rev-1", "instrument_id": "fx-eurusd",
+            "direction": "bearish", "impact_score": 0.8, "confidence": "medium",
+            "horizon_minutes": 60, "rule_version": "1.0.0",
+            "evidence": ["currency:USD"], "uncertainty": ["rule_based_estimate_not_market_observation"],
+            "assessed_at": "2026-12-28T10:01:00Z", "available_at": "2026-12-28T10:01:00Z",
+        })
+        valid_reaction = {
+            "news_id": "news-1", "source_revision": "rev-1", "instrument_id": "fx-eurusd",
+            "event_time": "2026-12-28T10:00:00Z", "horizon_minutes": 5,
+            "measurement_status": "measured", "direction": "bullish",
+            "baseline_close": "1.10000", "observed_close": "1.10110",
+            "return_bps": "10.0000", "range_bps": "15.0000",
+            "spread_before_bps": "2.0", "spread_after_bps": "4.0",
+            "market_data_source": "fixture-market", "market_data_version": "1.0.0",
+            "bar_count": 1, "measured_at": "2026-12-28T10:10:00Z",
+            "available_at": "2026-12-28T10:10:00Z",
+        }
+        Draft202012Validator(reaction_schema).validate(valid_reaction)
+        invalid_reaction = {**valid_reaction, "return_bps": None}
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(reaction_schema).validate(invalid_reaction)
+
+    def test_migration_defines_immutable_impact_and_reaction_snapshots(self):
+        migration = (ROOT / "backend/migrations/0004_news_impact_reactions.sql").read_text().lower()
+        self.assertIn("create table if not exists rni_news_impact_assessments", migration)
+        self.assertIn("create table if not exists rni_news_market_reactions", migration)
+        self.assertIn("available_at <= assessed_at", migration)
+        self.assertIn("available_at <= measured_at", migration)
+        self.assertIn("before update on rni_news_impact_assessments", migration)
+        self.assertIn("before update on rni_news_market_reactions", migration)
 
 
 if __name__ == "__main__":
