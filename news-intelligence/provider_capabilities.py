@@ -13,6 +13,7 @@ from typing import Any, Mapping
 EVALUATOR_VERSION = "1.0.0"
 
 _RIGHT_FIELDS = ("collection", "storage", "translation", "display", "redistribution")
+_RESEARCH_RIGHT_FIELD = "internal_research"
 _RIGHT_STATES = frozenset({"permitted", "prohibited", "limited", "unknown", "unverified"})
 _ACCESS_STATES = frozenset({"permitted", "prohibited", "limited", "unknown", "unverified"})
 _HISTORY_STATES = frozenset({"full", "limited", "unavailable", "unknown", "unverified"})
