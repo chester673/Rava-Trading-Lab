@@ -91,5 +91,35 @@ class BacktestCostModelTests(unittest.TestCase):
         self.assertEqual(estimate_round_trip_cost_per_lot(free), 0.0)
 
 
+    def test_round_trip_cost_uses_independent_buy_and_sell_slippage(self):
+        asymmetric = BacktestCostModel(
+            spread_price=0.20,
+            slippage_price_per_side=0.05,
+            buy_slippage_price_per_side=0.02,
+            sell_slippage_price_per_side=0.10,
+            commission_per_lot_per_side=3.0,
+            price_value_per_unit_per_lot=100.0,
+            minimum_lot=0.01,
+            lot_step=0.01,
+            maximum_lot=10.0,
+        )
+        self.assertAlmostEqual(
+            estimate_round_trip_cost_per_lot(asymmetric),
+            (0.20 + 0.02 + 0.10) * 100.0 + 6.0,
+        )
+
+    def test_asymmetric_slippage_requires_both_execution_sides(self):
+        with self.assertRaises(BacktestCostError):
+            BacktestCostModel(
+                spread_price=0.20,
+                slippage_price_per_side=0.05,
+                buy_slippage_price_per_side=0.02,
+                commission_per_lot_per_side=3.0,
+                price_value_per_unit_per_lot=100.0,
+                minimum_lot=0.01,
+                lot_step=0.01,
+                maximum_lot=10.0,
+            )
+
 if __name__ == "__main__":
     unittest.main()
