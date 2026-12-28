@@ -243,5 +243,19 @@ class NewsIntelligenceContractTests(unittest.TestCase):
 
 
 
+    def test_calendar_rejects_unpermitted_collection_rights(self):
+        classified = rights()
+        classified["collection"] = "unknown"
+        record = calendar_record(rights_classification=classified)
+        with self.assertRaises(NewsContractError):
+            validate_economic_calendar_event(record)
+
+    def test_calendar_rejects_unpermitted_storage_rights(self):
+        record = calendar_record(rights_classification=rights(storage="prohibited"))
+        with self.assertRaises(NewsContractError):
+            validate_economic_calendar_event(record)
+
+
+
 if __name__ == "__main__":
     unittest.main()
