@@ -84,7 +84,7 @@ void OnStart()
       "\"requested_volume_lots\":\"0.01\",\"role\":\"entry\","
       "\"server_utc_offset_seconds\":\"0\",\"session\":\"london\","
       "\"side\":\"buy\",\"state\":\"\",\"symbol\":\"XAUUSD\","
-      "\"volatility_regime\":\"normal\"},\"schema_version\":2}\\n";
+      "\"volatility_regime\":\"normal\"},\"schema_version\":2}\n";
    uchar expected_bytes[];
    int expected_count = StringToCharArray(expected, expected_bytes, 0,
                                           StringLen(expected), CP_UTF8);
