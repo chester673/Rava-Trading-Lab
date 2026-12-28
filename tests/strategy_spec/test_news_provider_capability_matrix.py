@@ -223,5 +223,18 @@ class ProviderCapabilityGateTests(unittest.TestCase):
         self.assertIn("historical_storage_limit_unverified", result["reasons"])
 
 
+    def test_complete_documented_rights_can_be_approved(self):
+        result = evaluate_provider_capability(provider_record())
+        self.assertEqual(result["status"], "approved")
+        self.assertEqual(
+            result["content_rights"]["calendar_event"]["evidence_ref"],
+            "https://provider.example/calendar-license",
+        )
+        self.assertEqual(
+            result["historical_data"]["evidence_ref"],
+            "https://provider.example/history-license",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
