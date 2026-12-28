@@ -595,8 +595,8 @@ bool SubmitTimedClose(const ulong ticket)
    if(!ParseIsoUtc(request_time, request_time_utc))
    {
       g_halted = true;
-      Print("Rava collector halted: generated entry request UTC timestamp is invalid.");
-      return;
+      Print("Rava collector halted: generated timed-exit request UTC timestamp is invalid.");
+      return false;
    }
    string local_request_id, client_tag;
    if(!CreateRequestIdentity(local_request_id, client_tag))
