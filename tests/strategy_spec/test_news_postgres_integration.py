@@ -13,6 +13,8 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
+FIXTURE_RIGHTS_ATTESTATION_JSON = ${JSON.stringify(fixture)}
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
@@ -187,6 +189,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at="2026-12-28T12:00:00Z",
             quality_status="integrity_passed",
             review_status="pending",
+            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
         )
         await PostgresTranslationRepository(self.pool).append_translation(translation)
         rows = await reader.list_translations(self.provider_id, "story-read", "rev-1")
@@ -285,6 +288,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at=now.isoformat().replace("+00:00", "Z"),
             quality_status="integrity_passed",
             review_status="pending",
+            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
         )
         await PostgresTranslationRepository(self.pool).append_translation(translation)
 
@@ -348,6 +352,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at="2026-12-28T12:00:00Z",
             quality_status="integrity_passed",
             review_status="pending",
+            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
         )
         stored = await repository.append_translation(first)
         retry = await repository.append_translation(
@@ -372,6 +377,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at="2026-12-28T12:05:00Z",
             quality_status="integrity_passed",
             review_status="human_reviewed",
+            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
             revision=2,
             supersedes_translation_id=stored.translation_id,
             reviewer_id="reviewer-1",
@@ -409,6 +415,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at="2026-12-28T12:00:00Z",
             quality_status="integrity_passed",
             review_status="pending",
+            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
         )
         stored = await repository.append_translation(artifact)
         async with self.pool.acquire() as connection:
