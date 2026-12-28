@@ -72,10 +72,18 @@ def _number(value: Any, label: str, *, positive: bool = False) -> float:
 
 def _fill_price(mid: float, direction: str, *, entry: bool, costs: BacktestCostModel) -> float:
     half_spread = costs.spread_price / 2.0
-    slippage = costs.slippage_price_per_side
-    if entry:
-        return mid + half_spread + slippage if direction == "long" else mid - half_spread - slippage
-    return mid - half_spread - slippage if direction == "long" else mid + half_spread + slippage
+    # Long entry / short exit are buys; short entry / long exit are sells.
+    side = (
+        "buy" if direction == "long" else "sell"
+    ) if entry else (
+        "sell" if direction == "long" else "buy"
+    )
+    slippage = costs.slippage_for_side(side)
+    return (
+        mid + half_spread + slippage
+        if side == "buy"
+        else mid - half_spread - slippage
+    )
 
 
 def _rule_value(rule: Any, context: EvaluationContext) -> bool | None:
@@ -365,6 +373,8 @@ def run_backtest(
                         minimum_lot=cost_model.minimum_lot,
                         lot_step=cost_model.lot_step,
                         maximum_lot=effective_max_lot,
+                        buy_slippage_price_per_side=cost_model.buy_slippage_price_per_side,
+                        sell_slippage_price_per_side=cost_model.sell_slippage_price_per_side,
                     )
                     lots = calculate_position_size(
                         balance=balance,

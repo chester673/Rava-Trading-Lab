@@ -41,6 +41,10 @@ class BacktestCostModel:
     minimum_lot: float
     lot_step: float
     maximum_lot: float
+    # When both directional values are supplied they override the legacy
+    # symmetric value; partial directional pairs are rejected.
+    buy_slippage_price_per_side: float | None = None
+    sell_slippage_price_per_side: float | None = None
 
     def __post_init__(self) -> None:
         _finite_number(self.spread_price, "spread_price")
@@ -56,6 +60,37 @@ class BacktestCostModel:
         _finite_number(self.maximum_lot, "maximum_lot", strict=True)
         if self.maximum_lot < self.minimum_lot:
             raise BacktestCostError("maximum_lot must be at least minimum_lot")
+        if (self.buy_slippage_price_per_side is None) != (
+            self.sell_slippage_price_per_side is None
+        ):
+            raise BacktestCostError(
+                "buy and sell slippage must be supplied together"
+            )
+        if self.buy_slippage_price_per_side is not None:
+            _finite_number(
+                self.buy_slippage_price_per_side,
+                "buy_slippage_price_per_side",
+            )
+            _finite_number(
+                self.sell_slippage_price_per_side,
+                "sell_slippage_price_per_side",
+            )
+
+    def slippage_for_side(self, side: str) -> float:
+        """Return the explicit adverse slippage for an executed buy or sell."""
+        if (self.buy_slippage_price_per_side is None) != (
+            self.sell_slippage_price_per_side is None
+        ):
+            raise BacktestCostError(
+                "buy and sell slippage must be supplied together"
+            )
+        if side not in ("buy", "sell"):
+            raise BacktestCostError("side must be buy or sell")
+        if self.buy_slippage_price_per_side is None:
+            return float(self.slippage_price_per_side)
+        if side == "buy":
+            return float(self.buy_slippage_price_per_side)
+        return float(self.sell_slippage_price_per_side)
 
 
 def estimate_round_trip_cost_per_lot(model: BacktestCostModel) -> float:
@@ -63,7 +98,9 @@ def estimate_round_trip_cost_per_lot(model: BacktestCostModel) -> float:
     if not isinstance(model, BacktestCostModel):
         raise BacktestCostError("model must be a BacktestCostModel")
     price_cost = (
-        model.spread_price + 2.0 * model.slippage_price_per_side
+        model.spread_price
+        + model.slippage_for_side("buy")
+        + model.slippage_for_side("sell")
     ) * model.price_value_per_unit_per_lot
     commission = 2.0 * model.commission_per_lot_per_side
     total = price_cost + commission

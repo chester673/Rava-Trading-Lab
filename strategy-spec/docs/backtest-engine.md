@@ -16,10 +16,11 @@ The first simulator supports one open position at a time, market-style next-bar 
 
 OHLC values are interpreted as mid prices. The strategy price basis must be `mid` or `broker_default`; bid/ask quote fields are rejected rather than silently ignored.
 
-- Long entry: open + half spread + adverse slippage.
-- Short entry: open - half spread - adverse slippage.
-- Long exit: reference price - half spread - adverse slippage.
-- Short exit: reference price + half spread + adverse slippage.
+- Long entry: open + half spread + buy-side adverse slippage.
+- Short entry: open - half spread - sell-side adverse slippage.
+- Long exit: reference price - half spread - sell-side adverse slippage.
+- Short exit: reference price + half spread + buy-side adverse slippage.
+- When directional inputs are absent, the legacy symmetric slippage value is applied to both execution sides.
 - Commission is charged once per lot on entry and once per lot on each exit fill.
 - Spread and slippage are reflected in fill prices; they are not subtracted again from realized P&L.
 
@@ -39,7 +40,7 @@ The caller must supply the broker conversion value, spread, slippage, commission
 ## Risk and limits
 
 - Supports `risk_percent` and `fixed_lot` sizing.
-- Sizing includes the explicit round-trip cost estimate and rounds volume down to broker lot step; it refuses a result below minimum lot.
+- Sizing includes spread, the independently supplied buy- and sell-side slippage estimates, and both commissions in its round-trip cost estimate. It rounds volume down to broker lot step and refuses a result below minimum lot.
 - The effective maximum lot is the lower of broker maximum and strategy `risk.max_lot`, when configured.
 - `daily_risk_limit_percent` is enforced as a realized-balance loss limit per UTC day: once reached, new entries are blocked for the rest of that UTC day. Existing positions continue to be managed. Unrealized drawdown does not trigger this realized-loss limit.
 - Exactly one open position is supported. A strategy requesting more is rejected.

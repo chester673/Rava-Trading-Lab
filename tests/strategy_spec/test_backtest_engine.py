@@ -123,5 +123,62 @@ class BacktestEngineTests(unittest.TestCase):
             run_backtest(strategy(move_stop="trailing"), bars, initial_balance=10_000, cost_model=costs())
 
 
+    def test_short_entry_and_exit_use_their_actual_buy_sell_slippage_sides(self):
+        asymmetric_costs = BacktestCostModel(
+            spread_price=0.20,
+            slippage_price_per_side=0.05,
+            commission_per_lot_per_side=3.0,
+            price_value_per_unit_per_lot=100.0,
+            minimum_lot=0.01,
+            lot_step=0.01,
+            maximum_lot=10.0,
+            buy_slippage_price_per_side=0.02,
+            sell_slippage_price_per_side=0.10,
+        )
+        short_strategy = strategy()
+        short_strategy["entry_rules"] = {
+            "long": {"type": "literal", "value": False},
+            "short": {"type": "literal", "value": True},
+        }
+        bars = [
+            bar(0, 100, 100.2, 99.8, 100),
+            bar(5, 100, 100.2, 99.8, 100),
+            bar(10, 100, 100.2, 99.8, 100),
+        ]
+        result = run_backtest(
+            short_strategy, bars, initial_balance=10_000,
+            cost_model=asymmetric_costs,
+        )
+        trade = result.trades[0]
+        self.assertAlmostEqual(trade["entry_price"], 99.80)
+        self.assertAlmostEqual(trade["exit_price"], 100.12)
+
+    def test_risk_sizing_preserves_directional_slippage_inputs(self):
+        asymmetric_costs = BacktestCostModel(
+            spread_price=0.20,
+            slippage_price_per_side=0.05,
+            commission_per_lot_per_side=3.0,
+            price_value_per_unit_per_lot=100.0,
+            minimum_lot=0.01,
+            lot_step=0.01,
+            maximum_lot=10.0,
+            buy_slippage_price_per_side=0.01,
+            sell_slippage_price_per_side=0.30,
+        )
+        risk_strategy = strategy(stop_distance=2.0)
+        risk_strategy["risk"]["sizing_method"] = "risk_percent"
+        risk_strategy["risk"]["risk_percent"] = 1.0
+        risk_strategy["risk"].pop("fixed_lot")
+        bars = [
+            bar(0, 100, 100.2, 99.8, 100),
+            bar(5, 100, 100.2, 99.8, 100),
+            bar(10, 100, 100.2, 99.8, 100),
+        ]
+        result = run_backtest(
+            risk_strategy, bars, initial_balance=10_000,
+            cost_model=asymmetric_costs,
+        )
+        self.assertAlmostEqual(result.trades[0]["initial_lots"], 0.38)
+
 if __name__ == "__main__":
     unittest.main()

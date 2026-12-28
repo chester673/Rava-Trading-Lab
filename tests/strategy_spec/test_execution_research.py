@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "strategy-spec"))
 
+from backtest_costs import BacktestCostModel, estimate_round_trip_cost_per_lot
 from execution_research import (
     ExecutionResearchError,
     analyze_execution_observations,
@@ -106,6 +107,32 @@ class ExecutionResearchTests(unittest.TestCase):
         with self.assertRaises(ExecutionResearchError):
             analyze_execution_observations([])
 
+
+    def test_measured_buy_and_sell_cohorts_feed_directional_backtest_costs(self):
+        report = analyze_execution_observations([
+            observation(side="buy", reference_price=2650.00, fill_price=2650.02),
+            observation(side="sell", reference_price=2650.00, fill_price=2649.90),
+        ])
+        buy_slippage = select_slippage_assumption(
+            report, statistic="p95", filters={"side": "buy"}
+        )
+        sell_slippage = select_slippage_assumption(
+            report, statistic="p95", filters={"side": "sell"}
+        )
+        model = BacktestCostModel(
+            spread_price=0.20,
+            slippage_price_per_side=0.0,
+            commission_per_lot_per_side=3.0,
+            price_value_per_unit_per_lot=100.0,
+            minimum_lot=0.01,
+            lot_step=0.01,
+            maximum_lot=10.0,
+            buy_slippage_price_per_side=buy_slippage,
+            sell_slippage_price_per_side=sell_slippage,
+        )
+        self.assertAlmostEqual(buy_slippage, 0.02)
+        self.assertAlmostEqual(sell_slippage, 0.10)
+        self.assertAlmostEqual(estimate_round_trip_cost_per_lot(model), 38.0)
 
 if __name__ == "__main__":
     unittest.main()

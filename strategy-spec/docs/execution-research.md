@@ -60,7 +60,7 @@ Do not combine cohorts just because they share a broker brand. Different account
 
 Each cohort reports sample count, mean and median signed slippage, mean and median adverse slippage, p90, p95 and maximum adverse slippage, adverse and favorable fill counts/rates, mean price improvement, mean spread, mean executed volume, and observation time range. Percentiles use linear interpolation.
 
-The report does not select a default slippage assumption. A caller must explicitly select one cohort and one statistic (mean, median, p90, p95 or max) through `select_slippage_assumption`. The selected result is returned in raw price units and can be passed as `BacktestCostModel.slippage_price_per_side`.
+The report does not select a default slippage assumption. A caller must explicitly select one cohort and one statistic (mean, median, p90, p95 or max) through `select_slippage_assumption`. The selected result is returned in raw price units. Select the buy cohort and pass its statistic as `BacktestCostModel.buy_slippage_price_per_side`; select the sell cohort separately and pass it as `sell_slippage_price_per_side`. The legacy `slippage_price_per_side` remains a symmetric fallback only when directional estimates are not supplied.
 
 ## Research protocol and limitations
 
