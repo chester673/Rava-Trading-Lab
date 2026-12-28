@@ -70,7 +70,7 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
 
     reasons: list[str] = []
     limits: dict[str, Any] = {}
-    content_rights: dict[str, dict[str, str]] = {}
+    content_rights: dict[str, dict[str, Any]] = {}
     rejected = False
     pending = False
     limited = False
@@ -143,6 +143,7 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
         if not _non_empty_text(entry.get("evidence_ref")):
             pending = True
             reasons.append(f"content_rights_evidence_missing:{content_type}")
+        rights_for_type["evidence_ref"] = entry.get("evidence_ref")
         content_rights[content_type] = rights_for_type
 
     history = record.get("historical_data")
@@ -230,4 +231,10 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
             "evidence_ref": access.get("evidence_ref"),
         },
         "content_rights": content_rights,
+        "historical_data": {
+            "access": history_access,
+            "max_days": history_limit,
+            "storage": history_storage,
+            "evidence_ref": history.get("evidence_ref"),
+        },
     }
