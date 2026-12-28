@@ -56,6 +56,8 @@ class FakeTranslationRepository:
 def make_request(text, revision="rev-1"):
     return TranslationRequest(
         source_id="provider:item-1",
+        provider_id="provider",
+        provider_item_id="item-1",
         source_revision=revision,
         source_text_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         source_language="en",
