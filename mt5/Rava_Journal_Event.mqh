@@ -222,6 +222,10 @@ bool RavaJournalV2MetadataValid(const RavaJournalEvent &event)
    {
       if(event.server_utc_offset_seconds != "")
          return false;
+      long deal_server_milliseconds = StringToInteger(event.deal_time_msc);
+      if(deal_server_milliseconds < 0 ||
+         IntegerToString(deal_server_milliseconds) != event.deal_time_msc)
+         return false;
       if(event.deal_time_utc_status == "unknown")
          return (event.deal_time_utc == "" &&
                  event.deal_server_utc_offset_seconds == "");
@@ -234,11 +238,6 @@ bool RavaJournalV2MetadataValid(const RavaJournalEvent &event)
             event.deal_server_utc_offset_seconds, deal_offset) ||
          !RavaJournalParseCanonicalUtcMilliseconds(
             event.deal_time_utc, observed_utc_milliseconds))
-         return false;
-
-      long deal_server_milliseconds = StringToInteger(event.deal_time_msc);
-      if(deal_server_milliseconds < 0 ||
-         IntegerToString(deal_server_milliseconds) != event.deal_time_msc)
          return false;
       long expected_utc_milliseconds =
          deal_server_milliseconds - deal_offset * 1000;
