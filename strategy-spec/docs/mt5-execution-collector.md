@@ -1,192 +1,182 @@
 # MT5 XAUUSD Execution Collector
 
-## Python event adapter
+## Scope and safety boundary
 
-`strategy-spec/mt5_execution_collector.py` normalizes one already-captured MT5
-deal/fill event into the broker execution research contract. It does not
-connect to MT5, send orders, or persist data.
+The collector is an opt-in, bounded **demo-only** XAUUSD execution-research tool.
+It is not a live-trading connector and contains no live-account order path.
+`EnableDemoExperiments=false` remains the default. No orders have been sent by
+this development work.
 
-For the EA's local `Rava_XAUUSD_fills.csv`, use
-`normalize_mt5_demo_csv_row(row)` with each row produced by
-`csv.DictReader`. The adapter parses CSV numeric strings, requires the full
-fill-row schema, and verifies that the exported `reference_price` matches Ask
-for buys / Bid for sells and that `spread_price` equals Ask minus Bid. It then
-passes the normalized event through the same demo-only research adapter.
-`MT5_FILL_CSV_FIELDS` and `MT5_REQUEST_CSV_FIELDS` are the canonical ordered
-header contracts used by the offline compatibility tests.
+The EA requires an exact MT5 DEMO account, exact `XAUUSD` symbol, explicit
+broker-specific spread/stop/pip settings, bounded lot size and experiment
+count, a server-side emergency stop, and a timed exit. It permits only one
+XAUUSD position at a time. Recovery code is read-only with respect to trading:
+it may inspect broker history and append journal evidence, but it does not
+submit, modify, or close orders.
 
-For cross-row integrity checks, pass the fill rows and request rows from their
-respective `csv.DictReader` instances to
-`normalize_mt5_demo_csv_batch(fill_rows, request_rows, completed_order_ids=...)`.
-The batch validator rejects duplicate deal IDs, fills without a matching
-request, mismatched request metadata or pre-submission quotes, non-positive
-fill volumes, and aggregate fill volume above the requested volume. An order
-listed in `completed_order_ids` must have an aggregate fill volume equal to
-its requested volume within a small floating-point tolerance. Orders omitted
-from that set may still be in progress, so a partial aggregate is accepted
-but may never exceed the request. The caller must only mark an order complete
-when its lifecycle is known to have ended; this adapter does not infer order
-completion from a CSV snapshot.
+No network calls, broker credentials, account login, passwords, tokens, or
+account identifiers are stored by the collector.
 
+## Host-wide instance lock
 
-- Demo accounts only; real accounts fail closed.
-- Exact `XAUUSD` symbol only; broker suffixes and aliases are rejected.
-- Buy reference price is the submission Ask; sell reference price is the
-  submission Bid. Spread remains separate.
-- One observation per deal. Partial fills retain their own deal ID and actual
-  volume.
-- Only allow-listed research fields are returned. Credentials and account
-  identifiers are not copied.
-- Offline CSV compatibility tests compare both EA header rows with the Python field contracts and cover numeric parsing, quote-derived reference/spread consistency, missing fields, malformed values and demo-only rejection.
+`mt5/Rava_Execution_Lock.mqh` uses an exclusive file handle in MT5
+`FILE_COMMON`. The lock is acquired before journal recovery and before the
+timer is started, held for the EA lifetime, and released on every post-lock
+initialization failure and during `OnDeinit`. The lock file is not deleted or
+replaced; exclusivity is provided by the open handle, not by stale file
+contents. With `EnableDemoExperiments=false`, the EA exits before acquiring
+the lock or starting recovery/timer work.
 
+This prevents competing collector instances on the **same host** that share
+the MT5 common-files area. It is not a distributed lock and does not coordinate
+separate physical machines or VPS hosts.
 
-## MQL5 demo experiment EA
+## Journal format and recovery
 
-Source: `mt5/Rava_XAUUSD_Demo_Execution_Collector.mq5`.
+The append-only journal is the source of truth. CSV files are deterministic,
+rebuildable projections.
 
-The EA is an opt-in, bounded demo experiment tool. It is not a live trading
-connector and contains no live-account order path.
+### Version compatibility
 
-### Fail-closed guards
+- Python schema-v1 semantic events retain the original 23 required fields;
+  `state` remains optional for legacy Python rows.
+- Native MQL5 schema-v1 wire events retain the original 24 sorted string keys,
+  including `state`.
+- Schema v2 adds four sorted string fields:
+  - `server_utc_offset_seconds`
+  - `deal_time_utc`
+  - `deal_server_utc_offset_seconds`
+  - `deal_time_utc_status`
+- New journal appends use schema v2. Python and native MQL5 replay accept
+  schema v1 and v2 records in append order, including mixed-version journals.
+  Unknown schema versions, malformed records, checksum failures and complete
+  interior corruption fail closed. Only a proven incomplete final append is
+  treated as a torn tail.
 
-- `EnableDemoExperiments=false` by default. With this value, no timer or order
-  workflow is started.
-- When enabled, the terminal account must report
-  `ACCOUNT_TRADE_MODE_DEMO`, and the chart symbol must be exactly `XAUUSD`.
-- `MaxSpreadPrice`, `StopLossDistancePrice`, and `PipSize` must each be
-  explicitly configured above zero. The EA never infers pip size from digits.
-  The spread cap gates new entries; timed exits prioritize reducing exposure.
-- Volume must fit broker min/max/step and the configured maximum lot cap.
-- `AccountTypeLabel` must be explicitly identified (for example, the broker's actual account type); the default `unspecified` value is rejected so unrelated account cohorts cannot be silently mixed.
-- Maximum experiment count is capped in code at 20; default is 5.
-- Only one position on XAUUSD is permitted at a time. Any existing position
-  on the symbol blocks a new experiment.
-- Direction alternates buy/sell. A configured server-side emergency stop is
-  attached to every entry.
-- Default hold time is 60 seconds; the EA then requests a market close.
-  Default cooldown is 300 seconds and cannot be shorter than the hold time.
-- The accepted-entry counter and last-entry time persist in terminal Global
-  Variables keyed only by symbol and magic number. No account login is stored.
-- If quote correlation or file persistence fails, the EA halts further entries.
+### Timestamp meaning
 
-### Captured data
+The journal deliberately keeps three different time values separate:
 
-The EA writes two CSV files to the terminal's local `MQL5/Files` directory:
+- `event_time_utc`: when the event was observed or recovered and recorded.
+- `deal_time_msc`: the raw broker-server deal timestamp in milliseconds.
+- `deal_time_utc`: execution UTC only when it was captured with a trustworthy
+  per-deal server/GMT offset.
 
-- `Rava_XAUUSD_requests.csv`: pre-submission Bid/Ask snapshot, side, request
-  role, requested volume, order ID, broker label and research cohort labels.
-- `Rava_XAUUSD_fills.csv`: one row per deal, including partial fills, with
-  matched pre-submission Bid/Ask, executable-side reference price, fill price,
-  spread, actual volume, deal/order IDs and timestamps.
+A schema-v2 `REQUEST_PREPARED` stores the observed
+`server_utc_offset_seconds` as audit evidence. It is **not** reused to infer
+the UTC time of a later deal.
 
-The fill file includes both entry and timed-exit executions. A server-side
-stop-loss execution without a locally captured request snapshot is deliberately
-not treated as a measured slippage observation. If a deal cannot be matched to
-its pre-submission quote, it is ignored for slippage analysis and reported in
-the terminal log.
+A live `DEAL_RECORDED` stores the deal's observed UTC, the server offset
+observed at capture, and `deal_time_utc_status="observed"`. The Python and
+native validators require a canonical offset in the range −14h through +14h,
+canonical UTC formatting, and agreement between raw server milliseconds,
+offset and derived UTC.
 
-The EA performs no network access and stores no account number, password,
-token, or server login. The CSV files are local terminal research artifacts.
-The timestamp is normalized to UTC using the terminal's current server/GMT
-offset; broker timezone/DST behavior must be checked during demo validation.
+A deal discovered only during restart recovery has no provable historical
+offset. Recovery therefore preserves `deal_time_msc`, leaves UTC and deal
+offset empty, and records `deal_time_utc_status="unknown"`. It never converts
+historical deals using the current offset or the request-time offset.
 
-## Restart-safe journal contract (Python replay layer)
+The Python reconciliation oracle requires the caller to supply a stable
+`observed_at_utc` timestamp. Reuse that same timestamp when retrying the same
+recovery append batch so deterministic recovery event IDs remain idempotent.
 
-`strategy-spec/mt5_execution_journal.py` defines the append-only event
-journal format and replays it after a process restart. Its event rows use the
-ordered `MT5_JOURNAL_FIELDS` contract, including a unique broker-visible `client_tag`, and these event types:
+### Exact broker-history reconciliation
 
-1. `REQUEST_PREPARED`: persist the complete executable Bid/Ask snapshot,
-   request time, requested volume, broker/account cohort, side, role, pip size
-   and a unique local request ID **before** calling the trade API.
-2. `ORDER_ACCEPTED`: append the broker order ID returned by MT5.
-3. `ORDER_RECOVERED`: append an order ID found after restart only when
-   the broker order/history record carries the exact unique request tag. The
-   replay parser requires the tag to equal the one in `REQUEST_PREPARED`.
-4. `FILL_CAPTURED`: append each deal independently, including its deal ID,
-   actual volume, fill price and deal timestamp. This event is the durable
-   source from which the normal fills CSV can be rebuilt.
-5. `ORDER_FINALIZED`: record that the order lifecycle is known to have
-   ended; only these IDs are returned as completed orders for aggregate-volume
-   validation.
+On startup the EA:
 
-The replay layer is idempotent for byte-equivalent duplicate event IDs,
-rejects conflicting event-ID reuse and duplicate deal IDs, and refuses fills
-that do not match an acknowledged/recovered order. Prepared requests without
-a resolved order ID are returned as unresolved; they are never guessed into a
-broker order. The replay result contains canonical request rows, fill rows,
-completed order IDs and unresolved local request IDs. Feed those rows to
-`normalize_mt5_demo_csv_batch` to retain the existing request/fill,
-partial-volume and duplicate-deal checks.
+1. Replays and validates the journal.
+2. Collects active orders, historical orders and historical deals from MT5.
+3. Reconciles only by an exact persisted broker-visible comment/client tag or
+   an already journaled exact order ticket.
+4. Validates symbol, magic number, side and requested/filled volume.
+5. Appends missing recovered order/deal/lifecycle events.
+6. Replays the journal again so later steps use the post-recovery state.
+7. Rebuilds the runtime quote/correlation snapshots and pending timed-exit
+   guard.
+8. Rebuilds the request and fill CSV projections.
+9. Only after successful recovery may the timer-driven experiment workflow
+   begin.
 
-The pure Python function `reconcile_execution_history(events, orders, deals)`
-implements the exact-history recovery decision layer. It matches a pending
-request only to one MT5 order whose comment exactly equals the persisted
-client tag, then validates the ticket, exact XAUUSD symbol, side and requested
-volume. It associates deals only through the exact order ticket. A deal already
-in the journal is not emitted again; if its ticket exists but price, volume,
-order ticket or millisecond timestamp differs, reconciliation halts. Missing
-or ambiguous order matches never produce fill observations. The function
-returns a status, new journal events, newly reconstructed fill rows and any
-unresolved request IDs; the caller remains responsible for durably appending
-returned events before rebuilding CSV exports.
+There is no fuzzy matching by timestamp, price or volume. Ambiguous or
+conflicting evidence, unresolved active entry orders, a torn journal tail, or
+inconsistent fill volume halts startup. Recovery never sends a trade action.
 
-**Important implementation boundary:** this commit adds and tests the Python
-journal contract/replay layer only. The current MQL5 EA still writes the two
-legacy CSV files and keeps quote snapshots in memory; it does not yet emit
-these journal events or perform terminal-history reconciliation. Therefore
-restart-safe EA behavior is **not yet implemented or claimed**. The next
-engineering increment must wire pre-send journaling, unique request tags,
-order-history recovery and idempotent deal persistence into the EA, then
-compile it in MetaEditor and exercise it on a demo terminal before any
-experiment is enabled.
+## CSV contracts and Python adapter
 
-### Restart safety rules
+The request CSV retains its 14-column contract.
 
-- A `REQUEST_PREPARED` record must be flushed before order submission.
-- Persist a unique `client_tag` with the prepared request and put that exact tag in the broker-visible order comment so a
-  crash between submission and `ORDER_ACCEPTED` can be reconciled exactly.
-- On restart, resolve a pending request only from one exact tag match with
-  matching magic number, symbol, side and requested volume. Zero matches stay
-  unresolved; multiple matches halt collection. Never fuzzy-match by time or
-  price alone.
-- Persist a `FILL_CAPTURED` event before treating a deal as collected. A deal
-  ID already present in the journal must not be appended again.
-- CSV files are rebuildable exports; the append-only journal is authoritative.
-- If the journal is malformed, truncated mid-record, inconsistent, or cannot
-  be flushed, halt new entries and exclude ambiguous deals from slippage
-  analysis. Do not silently skip a corrupt tail and continue.
+The fill CSV retains its original 21 columns and appends exactly three
+provenance columns, for 24 columns total:
 
+- `deal_time_utc`
+- `deal_server_utc_offset_seconds`
+- `deal_time_utc_status`
 
-## Operating procedure
+The existing `timestamp` column remains the journal observation time for
+compatibility. It is not silently reinterpreted as execution UTC.
+`deal_time_msc` remains the raw broker-server timestamp.
 
-1. Compile the EA in MetaEditor; do not attach it to a real account.
-2. Attach it to an exact `XAUUSD` chart on a demo account with Algo Trading
-   disabled initially.
-3. Review the broker's XAUUSD contract specification and explicitly configure
-   pip size, maximum acceptable spread, emergency stop distance, volume and
-   cohort labels. Do not copy generic values between brokers.
-4. Keep `EnableDemoExperiments=false` while reviewing all inputs.
-5. Only after reviewing those broker-specific values, explicitly enable the
-   experiment input on the demo chart.
-6. Verify the CSV output and compare its fields with the Python adapter before
-   collecting a research sample.
+`strategy-spec/mt5_execution_collector.py` accepts both legacy 21-column
+fills (treated as unknown execution UTC) and the new 24-column contract.
+For v2 rows, the three provenance columns must be supplied together.
+Unknown status requires empty UTC and offset. Observed status requires a
+canonical UTC value, a canonical bounded offset and an exact match to raw
+server milliseconds. Unknown-UTC fills remain valid price/volume observations;
+they are not discarded or assigned a guessed execution time.
 
-Changing the magic number creates a separate local experiment counter. The
-counter is intentionally not reset automatically when the EA is reattached.
+The normalized observation keeps `timestamp` and `deal_time_utc` as separate
+fields. Any future time-of-day cohort analysis must use `deal_time_utc` only
+when `deal_time_utc_status="observed"`; unknown values remain unavailable.
 
-## Verification status and limitations
+The adapter remains offline-only. It verifies executable-side reference price
+(Ask for buys, Bid for sells), spread consistency, demo account mode, exact
+XAUUSD symbol, request/fill correlation, duplicate deal IDs, and aggregate
+partial-fill volume. It never copies credentials or account identifiers.
 
-- Baseline Python suite: 87/87 passed in the user's local Termux run
-  before the MQL5 EA and CSV-ingestion additions.
-- The 10 focused CSV contract tests passed in an isolated offline harness.
-  The actual EA request/fill header rows were separately compared with the
-  Python field contracts from the branch source. The complete repository
-  suite has not been rerun after the CSV-ingestion addition.
-- The MQL5 EA has been source-reviewed but has **not** been compiled in
-  MetaEditor or exercised in an MT5 demo terminal.
-- No orders have been sent by this development work.
-- Automated transport, durable quote/deal reconciliation across EA restarts,
-  and the separate read-only live observer remain future work.
-- GitHub Actions availability is currently constrained by the user's free
-  plan quota; local test results remain the active verification evidence.
+## Verification commands
+
+Run these focused suites from the repository root in Termux:
+
+```bash
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_journal_timestamp_integrity.py" -v
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_execution_journal.py" -v
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_journal_reconciliation.py" -v
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_native_recovery_source.py" -v
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_ea_journal_integration.py" -v
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_csv_contract.py" -v
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_mql5_wire_source.py" -v
+```
+
+Then run the full strategy-spec suite:
+
+```bash
+python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
+```
+
+## Verification status and external gate
+
+- User-confirmed lock source-contract suite: **7/7 passed** on commit
+  `13db647`.
+- User-confirmed schema-v2 test-first Red: **8 tests, 15 failing assertions
+  and subtests** on test-only commit `df592d1`; failures were expected missing
+  v2 behavior, not import/setup errors.
+- Python schema-v2 replay, reconciliation, native MQL5 source, live capture,
+  and CSV changes have since been committed, but their focused Green runs and
+  the full suite are **pending**. Do not treat earlier test results as applying
+  to these later commits.
+- Recent GitHub Actions runs did not provide job-step/log evidence; CI remains
+  **inconclusive**, not proof of failure or success.
+- The MQL5 source and golden scripts have not been compiled or run in MetaEditor
+  or an MT5 terminal in this development environment.
+- Same-host two-terminal lock contention, crash-release behavior, and live
+  demo timestamp capture remain externally unverified.
+- No demo or live orders have been sent by this development work.
+
+Before enabling any experiment, a Windows/MetaEditor environment must compile
+the EA and run the order-free golden scripts, then validate: two-terminal lock
+contention on one host; lock acquisition after the first terminal exits or
+crashes; mixed v1/v2 journal replay; live observed UTC versus restart-recovered
+unknown UTC in rebuilt CSV; and the absence of trading actions during recovery.
+Keep the EA disabled until those checks and broker-specific settings have been
+reviewed.
