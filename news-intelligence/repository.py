@@ -1,5 +1,7 @@
-"""In-memory repository interface scaffold for deterministic ingestion tests."""
+"""In-memory repository reference implementation for RNI ingestion."""
 from __future__ import annotations
+
+from copy import deepcopy
 
 
 class InMemoryNewsRepository:
@@ -11,35 +13,73 @@ class InMemoryNewsRepository:
         self._fail_on_write_number = fail_on_write_number
         self._fail_once_on_write_number = fail_once_on_write_number
         self._write_count = 0
+        self._failed_once = False
 
     async def seed(self, record):
-        self._records[(record["provider_id"], record["provider_item_id"], record["revision_id"])] = dict(record)
+        provider_id = record.get("provider_id", "fixture")
+        item_id = record.get("provider_item_id", "seed-item")
+        revision_id = record.get("revision_id", "seed-revision")
+        stored = dict(record)
+        stored.setdefault("provider_id", provider_id)
+        stored.setdefault("provider_item_id", item_id)
+        stored.setdefault("revision_id", revision_id)
+        self._records[(provider_id, item_id, revision_id)] = deepcopy(stored)
 
     async def list_revisions(self):
-        return list(self._records.values())
+        return [deepcopy(value) for value in self._records.values()]
 
     async def list_quarantine(self):
-        return list(self._quarantine)
+        return [deepcopy(value) for value in self._quarantine]
 
     async def get_cursor(self, provider_id):
         return self._cursors.get(provider_id)
 
     async def get_provider_health(self, provider_id):
-        return dict(self._health.get(provider_id, {"fresh": False, "last_successful_fetch_at": None}))
+        return deepcopy(self._health.get(provider_id, {
+            "fresh": False, "last_successful_fetch_at": None,
+            "last_attempt_at": None, "last_error": None,
+        }))
 
     def clear_failures(self):
         self._fail_on_write_number = None
         self._fail_once_on_write_number = None
         self._write_count = 0
+        self._failed_once = False
 
     async def persist_revision(self, record):
-        raise NotImplementedError("revision persistence is not implemented yet")
+        self._write_count += 1
+        if self._fail_on_write_number == self._write_count:
+            raise OSError("simulated repository write failure")
+        if (self._fail_once_on_write_number == self._write_count and not self._failed_once):
+            self._failed_once = True
+            raise OSError("simulated transient repository write failure")
+        key = (record["provider_id"], record["provider_item_id"], record["revision_id"])
+        existing = self._records.get(key)
+        if existing is not None:
+            if existing.get("content_hash") != record.get("content_hash"):
+                raise ValueError("revision identity reused with conflicting content hash")
+            return False
+        # A revision sequence is unique within one provider item.
+        for other_key, other in self._records.items():
+            if other_key[:2] == key[:2] and other.get("revision_sequence") == record.get("revision_sequence"):
+                raise ValueError("revision sequence reused for a different revision")
+        self._records[key] = deepcopy(record)
+        return True
 
     async def quarantine(self, record, reason):
-        raise NotImplementedError("quarantine persistence is not implemented yet")
+        payload = record.payload if hasattr(record, "payload") else record
+        # Never retain raw headline/body in quarantine.
+        safe = {
+            "provider_item_id": payload.get("provider_item_id") if isinstance(payload, dict) else None,
+            "kind": record.kind if hasattr(record, "kind") else payload.get("kind") if isinstance(payload, dict) else None,
+            "reason": str(reason),
+        }
+        self._quarantine.append(safe)
 
     async def commit_cursor(self, provider_id, cursor):
-        raise NotImplementedError("checkpoint persistence is not implemented yet")
+        self._cursors[provider_id] = cursor
 
     async def record_provider_health(self, provider_id, **kwargs):
-        raise NotImplementedError("provider health persistence is not implemented yet")
+        current = self._health.get(provider_id, {})
+        current.update(kwargs)
+        self._health[provider_id] = current
