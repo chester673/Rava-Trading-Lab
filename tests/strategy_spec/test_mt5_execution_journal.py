@@ -214,3 +214,26 @@ class JournalStateIntegrityTests(unittest.TestCase):
             recover_mt5_demo_journal([
                 prepared_row, bound_row, final_row, conflicting
             ])
+
+
+class JournalWireCompatibilityTests(unittest.TestCase):
+    def test_python_writer_matches_mql5_golden_wire_vector(self):
+        """Keep exact bytes stable for an independent MQL5 implementation."""
+        import tempfile
+        from mt5_execution_journal import append_event, replay_journal
+
+        event = {
+            "event_id": "WIRE-1",
+            "event_type": "REQUEST_PREPARED",
+            "event_time_utc": "2026-12-28T00:00:00Z",
+        }
+        expected = (
+            b"0000007a:"
+            b"2bc6c8a49dcb284a9f6db7c735ea0d6bc196f9fafba20a4c013b6616528396d9:"
+            b'{"event":{"event_id":"WIRE-1","event_time_utc":"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED"},"schema_version":1}\\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            journal_path = Path(directory) / "wire-vector.journal"
+            append_event(journal_path, event)
+            self.assertEqual(journal_path.read_bytes(), expected)
+            self.assertEqual(replay_journal(journal_path), [event])
