@@ -298,6 +298,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
 
 
     def test_live_exit_without_snapshot_runs_exact_broker_history_recovery(self):
+        self.assertIn("bool RecoverUnmatchedLiveExit(", EA)
         helper_start = EA.index("bool RecoverUnmatchedLiveExit(")
         helper_end = EA.index("void OnTradeTransaction(", helper_start)
         helper = EA[helper_start:helper_end]
