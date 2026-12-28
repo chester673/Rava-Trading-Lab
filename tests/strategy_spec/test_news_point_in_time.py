@@ -167,6 +167,13 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertEqual(snapshot.items, ())
         self.assertTrue(any("revision_sequence_conflict" in item for item in snapshot.limitations))
 
+    def test_same_revision_hash_with_conflicting_availability_metadata_fails_closed(self):
+        first = candidate("rev-1", 1, available_at="2026-12-28T09:00:00Z")
+        conflicting = candidate("rev-1", 1, available_at="2026-12-28T09:30:00Z")
+        snapshot = build_research_snapshot(self.query(), [first, conflicting])
+        self.assertEqual(snapshot.items, ())
+        self.assertTrue(any("revision_metadata_conflict" in item for item in snapshot.limitations))
+
 
 if __name__ == "__main__":
     unittest.main()
