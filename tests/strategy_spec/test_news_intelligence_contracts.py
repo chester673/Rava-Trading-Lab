@@ -22,6 +22,7 @@ def rights(storage="permitted"):
     return {
         "collection": "permitted",
         "storage": storage,
+        "internal_research": "unknown",
         "translation": "permitted",
         "display": "permitted",
         "redistribution": "prohibited",
