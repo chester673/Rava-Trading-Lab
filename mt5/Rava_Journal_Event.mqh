@@ -73,14 +73,67 @@ void RavaJsonAppendStringField(string &json, const string key,
    first = false;
 }
 
+bool RavaJournalRequired(const string value)
+{
+   return (StringLen(value) > 0);
+}
+
+// Validate the fields consumed by the Python replay contract before a
+// semantically incomplete event is allowed into the append-only journal.
+bool RavaJournalEventContractValid(const RavaJournalEvent &event)
+{
+   if(!RavaJournalRequired(event.event_id) ||
+      !RavaJournalRequired(event.event_time_utc) ||
+      !RavaJournalRequired(event.local_request_id))
+      return false;
+
+   if(event.event_type == "REQUEST_PREPARED")
+   {
+      return (RavaJournalRequired(event.client_tag) &&
+              RavaJournalRequired(event.request_time_utc) &&
+              RavaJournalRequired(event.broker) &&
+              RavaJournalRequired(event.account_type) &&
+              event.account_mode == "demo" &&
+              event.symbol == "XAUUSD" &&
+              (event.side == "buy" || event.side == "sell") &&
+              RavaJournalRequired(event.role) &&
+              RavaJournalRequired(event.bid) &&
+              RavaJournalRequired(event.ask) &&
+              RavaJournalRequired(event.requested_volume_lots) &&
+              RavaJournalRequired(event.pip_size) &&
+              RavaJournalRequired(event.session) &&
+              RavaJournalRequired(event.volatility_regime));
+   }
+
+   if(event.event_type == "ORDER_BOUND" ||
+      event.event_type == "ORDER_RECOVERED")
+   {
+      return (RavaJournalRequired(event.client_tag) &&
+              RavaJournalRequired(event.order_id));
+   }
+
+   if(event.event_type == "DEAL_RECORDED")
+   {
+      return (RavaJournalRequired(event.order_id) &&
+              RavaJournalRequired(event.deal_id) &&
+              RavaJournalRequired(event.fill_price) &&
+              RavaJournalRequired(event.fill_volume_lots) &&
+              RavaJournalRequired(event.deal_time_msc));
+   }
+
+   if(event.event_type == "REQUEST_STATE")
+      return (RavaJournalRequired(event.order_id) &&
+              event.state == "finalized");
+
+   return false;
+}
+
 // All values are strings by contract. This mirrors Python's sorted-key,
 // compact JSON envelope and avoids locale-dependent numeric serialization.
 bool RavaJournalBuildCanonicalEvent(const RavaJournalEvent &event,
                                     string &event_json)
 {
-   if(StringLen(event.event_id) == 0 ||
-      StringLen(event.event_type) == 0 ||
-      StringLen(event.event_time_utc) == 0)
+   if(!RavaJournalEventContractValid(event))
       return false;
 
    event_json = "{";
