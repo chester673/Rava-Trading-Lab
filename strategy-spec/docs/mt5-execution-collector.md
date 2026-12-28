@@ -121,6 +121,22 @@ broker deal-entry type on an owned position halts the collector because the
 event cannot be safely classified or reconciled. An owned entry deal without
 its exact prepared entry snapshot also halts the collector; it is not silently
 discarded and followed by another experiment.
+
+MT5 does not guarantee the order in which trade-transaction callbacks arrive.
+If a `DEAL_ENTRY_OUT` callback arrives before the entry callback has populated
+the in-memory parent-position snapshot, the EA now runs the same read-only
+broker-history reconciliation used at startup. It merges recovered snapshots
+only when the existing request identity, role, side, quote, timestamp and
+parent fields match exactly, and then requires an exact
+`POSITION_EXIT_RECORDED` journal event matching the callback's deal ticket,
+order ticket, position identifier and parent entry request. If reconciliation
+cannot prove that complete lineage, the collector halts; it does not discard
+an owned exit or infer ownership from time, price or volume. A symbol exit
+that remains unowned after full reconciliation is ignored only when it does
+not carry the collector's magic number. The recovery path may append missing
+journal evidence and rebuild CSV projections, but never sends, modifies or
+closes a trading order.
+
 Broker-generated SL/TP or manual exits do not have an entry quote snapshot for
 their own broker order. They are instead correlated through the exact
 `DEAL_POSITION_ID` to the already journaled entry position. Missing or
@@ -271,6 +287,12 @@ python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
 - MT5 collector CI run #524 passed **255 tests** and Strategy Specification
   run #689 passed **255 tests**, validating Strategy Specification 1.0.0, on
   exact documented head `d4f4debeb95c4df0af0a5a1f138b90f6c829af19`.
+- Test-first coverage for an out-of-order live exit was observed failing on
+  the missing recovery path, then passed after exact broker-history recovery
+  and snapshot-lineage merging were added. The updated GitHub Actions code head
+  `1da4f670393503b7e6dcbd7c892f3fd8f349f979` passed **290 tests** in both
+  MT5 Execution Collector Tests and Strategy Specification; the latter also
+  validated Strategy Specification 1.0.0.
 - The MQL5 source and golden scripts have not been compiled or run in MetaEditor
   or an MT5 terminal in this development environment.
 - Same-host two-terminal lock contention, crash-release behavior, and live
