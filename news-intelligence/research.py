@@ -438,6 +438,23 @@ class PostgresNewsResearchRepository:
             if not isinstance(source, dict):
                 raise ValueError("source revision record must be a JSON object")
 
+            # The relational columns are the database identity used by joins
+            # and foreign keys. Never trust a JSONB payload whose duplicated
+            # immutable identity or lineage metadata disagrees with them.
+            for field in (
+                "provider_id", "provider_item_id", "revision_id",
+                "revision_sequence", "supersedes_revision_id", "content_hash",
+            ):
+                relational_value = row[field]
+                record_value = source.get(field)
+                if (
+                    type(record_value) is not type(relational_value)
+                    or record_value != relational_value
+                ):
+                    raise ValueError(
+                        f"source record {field} does not match relational identity"
+                    )
+
             relevance = None
             if row["instrument_id"] is not None:
                 relevance = {
