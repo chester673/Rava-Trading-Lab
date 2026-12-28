@@ -76,6 +76,19 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertEqual(result["revision_id"], "rev-2")
         self.assertEqual(repository.calls[-1], ("get_revision", "licensed-fixture", "story-1", "rev-2"))
 
+    def test_article_response_excludes_uncontracted_storage_fields(self):
+        record = source_record()
+        record["internal_review_notes"] = "private operator note"
+        record["tenant_secret"] = "must never leave storage"
+        repository = FakeReadRepository(record)
+        result = asyncio.run(NewsReadService(repository).get_article(
+            "licensed-fixture", "story-1"
+        ))
+        self.assertEqual(result["headline"], "Fixture headline")
+        self.assertEqual(result["body"], "Fixture body")
+        self.assertNotIn("internal_review_notes", result)
+        self.assertNotIn("tenant_secret", result)
+
     def test_translation_requires_separate_translation_permission(self):
         service = NewsReadService(FakeReadRepository(source_record(translation="unknown")))
         with self.assertRaises(NewsReadAccessError):

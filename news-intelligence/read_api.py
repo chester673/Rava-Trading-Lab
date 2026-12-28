@@ -10,6 +10,17 @@ import json
 from typing import Any
 
 
+# Public article response is intentionally pinned to the canonical article contract.
+# Database JSONB may contain extra operational fields; those are never API output.
+_ARTICLE_RESPONSE_FIELDS = (
+    "schema_version", "article_id", "provider_id", "provider_item_id",
+    "revision_id", "revision_sequence", "supersedes_revision_id",
+    "source_language", "headline", "body", "canonical_url", "content_hash",
+    "published_at", "provider_updated_at", "first_seen_at", "available_at",
+    "ingested_at", "timestamp_provenance", "rights_classification",
+)
+
+
 class NewsReadAccessError(PermissionError):
     """Raised when a source is absent or its recorded rights do not permit access."""
 
@@ -63,7 +74,14 @@ class NewsReadService:
         _require_source(record, provider_id, provider_item_id)
         if revision_id is not None and record.get("revision_id") != revision_id:
             raise NewsReadAccessError("news item not found")
-        return dict(record)
+        # Explicit projection prevents internal JSONB fields from crossing the
+        # HTTP boundary, while preserving all fields in the canonical article
+        # contract (including optional revision lineage).
+        return {
+            key: record[key]
+            for key in _ARTICLE_RESPONSE_FIELDS
+            if key in record
+        }
 
     async def get_translations(
         self, provider_id: str, provider_item_id: str, source_revision: str
