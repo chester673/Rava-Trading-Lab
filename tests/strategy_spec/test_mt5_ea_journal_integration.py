@@ -23,6 +23,19 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertLess(entry.index("AppendPreparedRequest("), entry.index("g_trade.Sell("))
         self.assertIn("if(!AppendPreparedRequest(", entry)
 
+    def test_accepted_entry_and_timed_exit_requests_are_exported_after_journaling(self):
+        entry = EA[EA.index("void TrySubmitExperiment()"):EA.index("int OnInit()")]
+        close = EA[EA.index("bool SubmitTimedClose("):EA.index("bool RefreshTimedCloseState(")]
+
+        self.assertIn("AppendRequest(", entry)
+        self.assertGreater(entry.index("AppendRequest("), entry.index("AddSnapshot("))
+        self.assertIn('AppendRequest(order_id, side, "entry", tick.bid, tick.ask, LotsPerExperiment, request_time)', entry)
+
+        self.assertIn("AppendRequest(", close)
+        self.assertGreater(close.index("AppendRequest("), close.index("AddSnapshot("))
+        self.assertIn('AppendRequest(order_id, side, "timed_exit", tick.bid, tick.ask, position_volume, request_time)', close)
+
+
     def test_timed_exit_is_prepared_before_position_close(self):
         close = EA[EA.index("bool SubmitTimedClose("):EA.index("void ManageOurPosition()")]
         self.assertIn("AppendPreparedRequest(", close)
