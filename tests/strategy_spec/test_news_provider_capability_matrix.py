@@ -205,5 +205,24 @@ class ProviderCapabilityGateTests(unittest.TestCase):
         self.assertIn("programmatic_access_limit_unverified", result["reasons"])
 
 
+    def test_limited_historical_storage_requires_exact_retention_scope(self):
+        record = provider_record()
+        record["historical_data"]["storage"] = "limited"
+        record["historical_data"]["storage_limit"] = "retain historical payload for 14 days"
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "approved_with_limits")
+        self.assertEqual(
+            result["limits"]["historical_storage"],
+            "retain historical payload for 14 days",
+        )
+
+    def test_limited_historical_storage_without_scope_stays_pending(self):
+        record = provider_record()
+        record["historical_data"]["storage"] = "limited"
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "pending_verification")
+        self.assertIn("historical_storage_limit_unverified", result["reasons"])
+
+
 if __name__ == "__main__":
     unittest.main()
