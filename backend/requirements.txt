@@ -1,3 +1,4 @@
 # Runtime dependency for the PostgreSQL-backed Trading Lab backend.
 asyncpg>=0.29,<1
 fastapi>=0.110,<1
+cryptography>=42,<47

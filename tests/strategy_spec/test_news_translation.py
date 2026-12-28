@@ -3,7 +3,11 @@ import asyncio
 import hashlib
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import base64
+import json
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,6 +78,53 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.now = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
+        self.signing_key = Ed25519PrivateKey.generate()
+        public_key = self.signing_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        self.trusted_keys = {"test-rights-key": public_key}
+
+    def rights_attestation(self, request, issued_at=None, expires_at=None, rights=None):
+        issued = issued_at or self.now - timedelta(minutes=1)
+        expires = expires_at or self.now + timedelta(hours=1)
+        statement = {
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": [{
+                "name": f"rni://{request.provider_id}/{request.provider_item_id}/{request.source_revision}",
+                "digest": {"sha256": request.source_text_hash},
+            }],
+            "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
+            "predicate": {
+                "decision_id": "decision-fixture-001",
+                "authorization_document_ref": "urn:fixture:license:001",
+                "scope": "translation of exact source revision",
+                "approver_id": "rights-reviewer-1",
+                "issued_at": issued.isoformat().replace("+00:00", "Z"),
+                "expires_at": expires.isoformat().replace("+00:00", "Z"),
+                "rights_classification": rights or {
+                    "collection": "permitted", "storage": "permitted",
+                    "internal_research": "permitted", "translation": "permitted",
+                    "display": "unknown", "redistribution": "prohibited",
+                },
+            },
+        }
+        payload = json.dumps(statement, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        payload_type = b"application/vnd.in-toto+json"
+        pae = (b"DSSEv1 " + str(len(payload_type)).encode() + b" " + payload_type
+               + b" " + str(len(payload)).encode() + b" " + payload)
+        return {
+            "payloadType": payload_type.decode(),
+            "payload": base64.b64encode(payload).decode(),
+            "signatures": [{
+                "keyid": "test-rights-key",
+                "sig": base64.b64encode(self.signing_key.sign(pae)).decode(),
+            }],
+        }
+
+    def attestation_kwargs(self, source):
+        request = make_request(source)
+        return {
+            "rights_attestation": self.rights_attestation(request),
+            "trusted_public_keys": self.trusted_keys,
+        }
 
     async def test_source_hash_must_match_exact_source_text(self):
         source = "USD inflation rose 3.2%."
@@ -91,7 +142,7 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
                 request, source,
                 FakeTranslationProvider("تورم دلار 3.2 درصد افزایش یافت."),
                 self.glossary, FakeTranslationRepository(),
-                translation_permitted=True, now=self.now,
+                translation_permitted=True, **self.attestation_kwargs(source), now=self.now,
             )
 
     async def test_currency_codes_numbers_dates_and_percentages_are_protected(self):
@@ -232,6 +283,7 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
             corrected_text="شاخص قیمت USD به میزان 2.0% افزایش یافت.",
             reviewer_id="reviewer-1", now=self.now, glossary=self.glossary,
             translation_permitted=True,
+            **self.attestation_kwargs(source),
         )
         self.assertEqual(corrected.revision, 2)
         self.assertEqual(corrected.supersedes_translation_id, initial.translation_id)
