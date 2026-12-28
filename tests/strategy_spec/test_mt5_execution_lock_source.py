@@ -1,0 +1,80 @@
+"""Source-contract tests for the host-wide MT5 collector singleton lock."""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCK = ROOT / "mt5" / "Rava_Execution_Lock.mqh"
+EA_PATH = ROOT / "mt5" / "Rava_XAUUSD_Demo_Execution_Collector.mq5"
+
+
+class MT5ExecutionLockSourceTests(unittest.TestCase):
+    def lock_source(self):
+        self.assertTrue(LOCK.is_file(), "exclusive collector lock helper is missing")
+        return LOCK.read_text(encoding="utf-8")
+
+    def ea_source(self):
+        return EA_PATH.read_text(encoding="utf-8")
+
+    def test_lock_uses_common_file_without_share_flags(self):
+        source = self.lock_source()
+        self.assertIn("FILE_COMMON", source)
+        self.assertIn("FILE_READ", source)
+        self.assertIn("FILE_WRITE", source)
+        self.assertIn("FILE_BIN", source)
+        self.assertNotIn("FILE_SHARE_READ", source)
+        self.assertNotIn("FILE_SHARE_WRITE", source)
+
+    def test_lock_acquire_and_release_have_explicit_handle_ownership(self):
+        source = self.lock_source()
+        self.assertIn("bool RavaExecutionLockAcquire(", source)
+        self.assertIn("bool RavaExecutionLockRelease(", source)
+        self.assertIn("FileOpen(", source)
+        self.assertIn("FileClose(", source)
+        self.assertIn("INVALID_HANDLE", source)
+
+    def test_lock_file_is_not_deleted_or_replaced(self):
+        source = self.lock_source()
+        self.assertNotIn("FileDelete(", source)
+        self.assertNotIn("FileMove(", source)
+        self.assertNotIn("FILE_WRITE | FILE_BIN", source)
+
+    def test_enabled_on_init_acquires_lock_before_recovery_and_timer(self):
+        source = self.ea_source()
+        on_init = source[source.index("int OnInit()"):source.index("void OnDeinit(")]
+        self.assertIn("RavaExecutionLockAcquire(", on_init)
+        acquire = on_init.index("RavaExecutionLockAcquire(")
+        recovery = on_init.index("RavaRunNativeStartupRecovery(")
+        timer = on_init.index("EventSetTimer(")
+        self.assertLess(acquire, recovery)
+        self.assertLess(acquire, timer)
+
+    def test_all_post_acquisition_init_failure_paths_release_lock(self):
+        source = self.ea_source()
+        on_init = source[source.index("int OnInit()"):source.index("void OnDeinit(")]
+        acquire = on_init.index("RavaExecutionLockAcquire(")
+        after = on_init[acquire:]
+        for failure in (
+            "RavaRunNativeStartupRecovery(",
+            "AddSnapshot(",
+            "LoadPersistentCount(",
+        ):
+            self.assertIn(failure, after)
+        self.assertRegex(after, r"RavaExecutionLockRelease\(")
+
+    def test_deinit_releases_lock(self):
+        source = self.ea_source()
+        deinit = source[source.index("void OnDeinit("):source.index("void OnTimer(")]
+        self.assertIn("RavaExecutionLockRelease(", deinit)
+
+    def test_disabled_mode_skips_lock_recovery_and_timer(self):
+        source = self.ea_source()
+        on_init = source[source.index("int OnInit()"):source.index("void OnDeinit(")]
+        disabled = on_init.index("if(!EnableDemoExperiments)")
+        early_return = on_init.index("return INIT_SUCCEEDED;", disabled)
+        self.assertLess(early_return, on_init.index("RavaExecutionLockAcquire("))
+        self.assertLess(early_return, on_init.index("RavaRunNativeStartupRecovery("))
+        self.assertLess(early_return, on_init.index("EventSetTimer("))
+
+
+if __name__ == "__main__":
+    unittest.main()
