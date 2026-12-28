@@ -6,7 +6,7 @@
 
 **Architecture:** Add a host-wide exclusive common-file handle held for the EA lifetime. Upgrade the append-only journal reader/writer to schema v2 while retaining strict schema-v1 replay. Live-captured deals persist their UTC and observed server offset; recovered deals without persisted UTC retain raw server time and explicitly report UTC as unknown. CSV is a deterministic projection of these distinct timestamps.
 
-**Tech Stack:** MQL5, Python 3.12+, unittest, GitHub Actions.
+**Tech Stack:** MQL5, Python 3.12+, unittest, Termux local CI/CD. GitHub Actions is non-authoritative for this project.
 
 ## Global Constraints
 
@@ -225,9 +225,9 @@ Check every lock acquisition/release path, disabled-mode path, journal v1/v2 par
 Run: python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
 Expected: complete suite passes with zero failures.
 
-- [ ] **Step 3: Inspect workflow evidence**
+- [ ] **Step 3: Record local CI evidence**
 
-Inspect the latest GitHub Actions run and job logs. If GitHub Actions again provides no runner/step evidence, report CI as inconclusive rather than claiming tests failed or passed from CI.
+Use the full test output produced in Termux as the authoritative CI evidence. Record the exact commit, command, test count, and exit status. GitHub Actions may be inspected for supplemental information, but its result must not replace or override Termux evidence when runner logs/steps are unavailable.
 
 - [ ] **Step 4: Refresh documentation and PR body**
 
