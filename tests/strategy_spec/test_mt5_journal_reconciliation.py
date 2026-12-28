@@ -336,5 +336,86 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
         self.assertEqual(result["new_exit_rows"][0]["exit_deal_id"], "40001")
 
 
+    def test_recovers_multiple_partial_broker_exits_independently(self):
+        entry = {
+            "ticket": "30001", "order_ticket": "10001", "symbol": "XAUUSD",
+            "side": "buy", "price": "2650.25", "volume_lots": "0.01",
+            "time_msc": 1798452001000, "entry_type": "in",
+            "position_id": "9001", "reason_code": "0",
+        }
+        exits = [
+            {
+                "ticket": "40001", "order_ticket": "50001", "symbol": "XAUUSD",
+                "side": "sell", "price": "2652.00", "volume_lots": "0.004",
+                "time_msc": 1798452300000, "entry_type": "out",
+                "position_id": "9001", "reason_code": "5",
+            },
+            {
+                "ticket": "40002", "order_ticket": "50002", "symbol": "XAUUSD",
+                "side": "sell", "price": "2653.00", "volume_lots": "0.006",
+                "time_msc": 1798452301000, "entry_type": "out",
+                "position_id": "9001", "reason_code": "5",
+            },
+        ]
+        result = journal.reconcile_execution_history(
+            v3_entry_recovery_events(), [order(ticket="10001", state="filled")],
+            [entry, *exits], observed_at_utc="2026-12-28T11:00:00Z",
+        )
+        self.assertEqual(result["status"], "recovered", result["halt_reason"])
+        exit_events = [e for e in result["new_events"] if e["event_type"] == "POSITION_EXIT_RECORDED"]
+        self.assertEqual([e["deal_id"] for e in exit_events], ["40001", "40002"])
+        self.assertEqual(len(result["new_exit_rows"]), 2)
+
+    def test_timed_exit_recovery_requires_and_preserves_exact_parent_binding(self):
+        events = v3_entry_recovery_events()
+        timed = dict(events[0])
+        timed.update({
+            "event_id": "EV-TIMED-PREP", "local_request_id": "REQ-EXIT",
+            "client_tag": "RAVA-TIMED-EXIT", "request_time_utc": "2026-12-28T10:00:02Z",
+            "side": "sell", "role": "timed_exit", "requested_volume_lots": "0.01",
+            "position_id": "9001", "parent_local_request_id": "REQ-1",
+        })
+        timed_bound = dict(timed)
+        timed_bound.update({
+            "event_id": "EV-TIMED-BOUND", "event_type": "ORDER_BOUND",
+            "event_time_utc": "2026-12-28T10:00:03Z", "order_id": "50001",
+        })
+        for field in (
+            "request_time_utc", "broker", "account_type", "account_mode", "symbol",
+            "side", "role", "bid", "ask", "requested_volume_lots", "pip_size",
+            "session", "volatility_regime", "fill_price", "fill_volume_lots",
+            "deal_time_msc", "server_utc_offset_seconds", "deal_time_utc",
+            "deal_server_utc_offset_seconds", "deal_time_utc_status",
+            "position_id", "deal_reason", "deal_reason_code",
+            "exit_local_request_id", "parent_local_request_id",
+        ):
+            timed_bound[field] = ""
+        timed_bound["client_tag"] = "RAVA-TIMED-EXIT"
+        entry = {
+            "ticket": "30001", "order_ticket": "10001", "symbol": "XAUUSD",
+            "side": "buy", "price": "2650.25", "volume_lots": "0.01",
+            "time_msc": 1798452001000, "entry_type": "in",
+            "position_id": "9001", "reason_code": "0",
+        }
+        exit_deal = {
+            "ticket": "40001", "order_ticket": "50001", "symbol": "XAUUSD",
+            "side": "sell", "price": "2648.00", "volume_lots": "0.01",
+            "time_msc": 1798452300000, "entry_type": "out",
+            "position_id": "9001", "reason_code": "3",
+        }
+        timed_order = {
+            "ticket": "50001", "comment": "RAVA-TIMED-EXIT", "symbol": "XAUUSD",
+            "side": "sell", "volume_lots": "0.01", "state": "filled",
+        }
+        result = journal.reconcile_execution_history(
+            events + [timed, timed_bound],
+            [order(ticket="10001", state="filled"), timed_order],
+            [entry, exit_deal], observed_at_utc="2026-12-28T11:00:00Z",
+        )
+        self.assertEqual(result["status"], "recovered", result["halt_reason"])
+        exit_event = next(e for e in result["new_events"] if e["event_type"] == "POSITION_EXIT_RECORDED")
+        self.assertEqual(exit_event["exit_local_request_id"], "REQ-EXIT")
+
+
 if __name__ == "__main__":
     unittest.main()
