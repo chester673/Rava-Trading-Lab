@@ -66,14 +66,50 @@ string LastEntryKey()
    return "RavaExecLastEntryUtc_" + RAVA_SYMBOL + "_" + (string)MagicNumber;
 }
 
-string IsoUtc(datetime server_time)
+int ServerUtcOffsetSeconds()
 {
-   long offset_seconds = (long)(TimeTradeServer() - TimeGMT());
-   datetime utc_time = (datetime)((long)server_time - offset_seconds);
+   long offset_seconds = (long)TimeTradeServer() - (long)TimeGMT();
+   if(TimeTradeServer() <= 0 || TimeGMT() <= 0 ||
+      offset_seconds < -50400 || offset_seconds > 50400)
+      return 2147483647;
+   return (int)offset_seconds;
+}
+
+string IsoUtcWithOffset(datetime server_time, const int offset_seconds)
+{
+   datetime utc_time = (datetime)((long)server_time - (long)offset_seconds);
    string value = TimeToString(utc_time, TIME_DATE | TIME_SECONDS);
    StringReplace(value, ".", "-");
    StringReplace(value, " ", "T");
    return value + "Z";
+}
+
+string IsoUtc(datetime server_time)
+{
+   int offset_seconds = ServerUtcOffsetSeconds();
+   if(offset_seconds == 2147483647)
+      return "";
+   return IsoUtcWithOffset(server_time, offset_seconds);
+}
+
+string IsoUtcFromServerMilliseconds(const long server_time_msc,
+                                    const int offset_seconds)
+{
+   if(server_time_msc < 0 || offset_seconds < -50400 ||
+      offset_seconds > 50400)
+      return "";
+   long utc_time_msc = server_time_msc - (long)offset_seconds * 1000;
+   if(utc_time_msc < 0)
+      return "";
+   long seconds = utc_time_msc / 1000;
+   int milliseconds = (int)(utc_time_msc % 1000);
+   string value = IsoUtcWithOffset((datetime)seconds, 0);
+   if(value == "")
+      return "";
+   if(milliseconds == 0)
+      return value;
+   return StringSubstr(value, 0, 19) + "." +
+          StringFormat("%03d", milliseconds) + "Z";
 }
 
 // Parse only canonical YYYY-MM-DDTHH:MM:SSZ journal timestamps.
