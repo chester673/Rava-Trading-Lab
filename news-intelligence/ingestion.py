@@ -42,10 +42,6 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
     stored_cursor = await repository.get_cursor(provider_id)
     if stored_cursor is not None and stored_cursor != cursor:
         raise IngestionError("requested cursor does not match the persisted provider checkpoint")
-    if stored_cursor is None and cursor is not None:
-        # Preserve the caller's known starting checkpoint. The batch transaction
-        # only replaces it after all records and quarantine entries are ready.
-        await repository.commit_cursor(provider_id, cursor)
     try:
         batch = provider.fetch_updates(cursor)
     except ConnectionError:
@@ -104,7 +100,8 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
     }
     try:
         inserted_flags = await repository.commit_batch(
-            provider_id, records, quarantined_items, next_cursor, success_health
+            provider_id, records, quarantined_items, next_cursor, success_health,
+            expected_cursor=stored_cursor,
         )
     except Exception as exc:
         await repository.record_provider_health(

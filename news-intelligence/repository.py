@@ -119,8 +119,11 @@ class InMemoryNewsRepository:
         current.update(kwargs)
         self._health[provider_id] = current
 
-    async def commit_batch(self, provider_id, records, quarantined_items, cursor, health):
-        """Atomically persist a complete batch, its checkpoint, and success health."""
+    async def commit_batch(
+        self, provider_id, records, quarantined_items, cursor, health, *,
+        expected_cursor=None,
+    ):
+        """Atomically persist revisions, quarantine, checkpoint, and health."""
         before = (
             deepcopy(self._records),
             deepcopy(self._quarantine),
@@ -128,6 +131,8 @@ class InMemoryNewsRepository:
             deepcopy(self._health),
         )
         try:
+            if self._cursors.get(provider_id) != expected_cursor:
+                raise RuntimeError("provider checkpoint changed during ingestion")
             inserted = []
             for record in records:
                 if record["provider_id"] != provider_id:
