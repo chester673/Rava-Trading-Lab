@@ -189,5 +189,24 @@ class PostgresRepositoryContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("create table if not exists rni_news_quarantine", normalized)
 
 
+    async def test_health_rejects_naive_datetime(self):
+        from datetime import datetime
+        connection = FakeConnection()
+        repository = PostgresNewsRepository(FakePool(connection))
+        with self.assertRaises(ValueError):
+            await repository.record_provider_health(
+                "fixture", fresh=False,
+                last_attempt_at=datetime(2026, 12, 28, 12, 0, 0),
+            )
+        self.assertEqual(connection.calls, [])
+
+    async def test_health_requires_boolean_fresh_flag(self):
+        connection = FakeConnection()
+        repository = PostgresNewsRepository(FakePool(connection))
+        with self.assertRaises(ValueError):
+            await repository.record_provider_health("fixture", fresh="false")
+        self.assertEqual(connection.calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
