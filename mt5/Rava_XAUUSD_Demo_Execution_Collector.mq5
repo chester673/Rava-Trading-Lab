@@ -531,6 +531,67 @@ bool AppendDealRecorded(const QuoteSnapshot &snapshot,
    return AppendJournalEvent(event);
 }
 
+bool AppendPositionExitRecorded(
+   const QuoteSnapshot &entry_snapshot,
+   const string exit_local_request_id,
+   const ulong exit_order_id,
+   const ulong deal_id,
+   const long position_id,
+   const long deal_reason_code,
+   const string deal_reason,
+   const string exit_side,
+   const double fill_price,
+   const double fill_volume,
+   const long deal_time_msc,
+   const string deal_time_utc,
+   const int deal_server_utc_offset_seconds,
+   const string event_time)
+{
+   if(exit_order_id == 0 || deal_id == 0 || position_id <= 0 ||
+      deal_reason_code < 0 || entry_snapshot.role != "entry" ||
+      entry_snapshot.position_id != position_id ||
+      (exit_side != "buy" && exit_side != "sell"))
+      return false;
+
+   RavaJournalEvent event;
+   event.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
+   event.account_mode = "";
+   event.account_type = "";
+   event.ask = "";
+   event.bid = "";
+   event.broker = "";
+   event.client_tag = "";
+   event.deal_id = (string)deal_id;
+   event.deal_reason = deal_reason;
+   event.deal_reason_code = (string)deal_reason_code;
+   event.deal_server_utc_offset_seconds =
+      IntegerToString(deal_server_utc_offset_seconds);
+   event.deal_time_msc = (string)deal_time_msc;
+   event.deal_time_utc = deal_time_utc;
+   event.deal_time_utc_status = "observed";
+   event.event_id = entry_snapshot.local_request_id + "-EXIT-" + (string)deal_id;
+   event.event_time_utc = event_time;
+   event.event_type = "POSITION_EXIT_RECORDED";
+   event.exit_local_request_id = exit_local_request_id;
+   event.fill_price = DoubleToString(fill_price, _Digits);
+   event.fill_volume_lots = DoubleToString(fill_volume, 8);
+   event.local_request_id = entry_snapshot.local_request_id;
+   event.order_id = (string)exit_order_id;
+   event.parent_local_request_id = "";
+   event.pip_size = "";
+   event.position_id = (string)position_id;
+   event.request_time_utc = "";
+   event.requested_volume_lots = "";
+   event.role = "";
+   event.server_utc_offset_seconds = "";
+   event.session = "";
+   event.side = exit_side;
+   event.state = "";
+   event.symbol = "";
+   event.volatility_regime = "";
+   return AppendJournalEvent(event);
+}
+
 bool HasPriorJournalRecords()
 {
    if(!FileIsExist(RAVA_JOURNAL_FILE))
