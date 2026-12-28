@@ -184,14 +184,23 @@ def validate_news_article(record: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
         raise NewsContractError("revision_sequence must be a positive integer")
     rights = _rights(article["rights_classification"])
+    # Collection permission is a prerequisite regardless of later storage rights.
+    # Unknown, unverified, limited, and prohibited collection rights fail closed.
+    if rights["collection"] != "permitted":
+        raise NewsContractError("article collection is not explicitly permitted")
     headline, body = article["headline"], article["body"]
     if headline is not None:
         headline = _text(headline, "headline")
     if body is not None:
         body = _text(body, "body")
-    if rights["storage"] == "prohibited" and (headline is not None or body is not None):
-        raise NewsContractError("article content cannot be retained when storage is prohibited")
-    if headline is None and body is None and rights["storage"] != "prohibited":
+    has_content = headline is not None or body is not None
+    # The canonical record currently carries a rights state but no machine-
+    # verifiable storage scope. Therefore only an explicit 'permitted' state
+    # authorizes retaining article text. 'limited' requires a future explicit
+    # scope contract; unknown/unverified never imply permission.
+    if has_content and rights["storage"] != "permitted":
+        raise NewsContractError("article content requires explicitly permitted storage rights")
+    if not has_content and rights["storage"] == "permitted":
         raise NewsContractError("article must contain headline or body when storage is permitted")
     content_hash = _text(article["content_hash"], "content_hash")
     if not _HASH_RE.fullmatch(content_hash):
