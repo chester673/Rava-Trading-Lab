@@ -125,5 +125,32 @@ class RevisionAwareIngestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(health["last_successful_fetch_at"], None)
 
 
+    async def test_revision_requires_existing_latest_predecessor(self):
+        repo = InMemoryNewsRepository()
+        provider = FixtureNewsProvider("fixture", [
+            item("rev-2", 2, "2026-12-27T09:15:00Z", "Corrected", "Corrected.", "rev-1")
+        ])
+        with self.assertRaises(IngestionError):
+            await ingest_batch(
+                provider, repo, None,
+                now=datetime(2026, 12, 28, tzinfo=timezone.utc),
+            )
+
+    async def test_revision_cannot_branch_from_an_older_revision(self):
+        repo = InMemoryNewsRepository()
+        provider = FixtureNewsProvider("fixture", [
+            item(),
+            item("rev-2", 2, "2026-12-27T09:15:00Z", "Second", "Second.", "rev-1"),
+            item("rev-3", 3, "2026-12-27T09:30:00Z", "Third", "Third.", "rev-1"),
+        ])
+        with self.assertRaises(IngestionError):
+            await ingest_batch(
+                provider, repo, None,
+                now=datetime(2026, 12, 28, tzinfo=timezone.utc),
+            )
+        revisions = await repo.list_revisions()
+        self.assertEqual([row["revision_id"] for row in revisions], ["rev-1", "rev-2"])
+
+
 if __name__ == "__main__":
     unittest.main()
