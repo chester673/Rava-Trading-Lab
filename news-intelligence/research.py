@@ -252,6 +252,15 @@ def build_research_snapshot(
         if (provider_id, item_id) in conflicted_items:
             continue
         source = dict(candidate["source"])
+        rights = _source_rights(source)
+        if (
+            rights is None
+            or rights["collection"] != "permitted"
+            or rights["storage"] != "permitted"
+            or rights["internal_research"] != "permitted"
+        ):
+            limitations.add(f"source_rights_not_permitted:{provider_id}:{item_id}")
+            continue
         revision_id = source["revision_id"]
         relevance = candidate.get("relevance")
         if (
