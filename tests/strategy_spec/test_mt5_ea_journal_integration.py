@@ -60,5 +60,17 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn('g_trade.Buy(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, client_tag)', entry)
         self.assertIn('g_trade.Sell(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, client_tag)', entry)
 
+
+    def test_existing_journal_blocks_arming_until_reconciliation_exists(self):
+        on_init = EA[EA.index("int OnInit()"):EA.index("void OnDeinit(")]
+        self.assertIn("HasPriorJournalRecords()", on_init)
+        self.assertIn("startup reconciliation is not yet implemented", on_init)
+
+    def test_rejected_prepared_requests_halt_the_current_ea(self):
+        entry = EA[EA.index("void TrySubmitExperiment()"):EA.index("int OnInit()")]
+        close = EA[EA.index("bool SubmitTimedClose("):EA.index("void ManageOurPosition()")]
+        self.assertIn("g_halted = true; // Prepared intent remains unresolved", entry)
+        self.assertIn("g_halted = true; // Prepared intent remains unresolved", close)
+
 if __name__ == "__main__":
     unittest.main()
