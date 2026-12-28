@@ -472,6 +472,18 @@ bool SubmitTimedClose(const ulong ticket)
 
    double position_volume = PositionGetDouble(POSITION_VOLUME);
    string request_time = IsoUtc(TimeTradeServer());
+   string local_request_id = NewLocalRequestId();
+   string client_tag = NewClientTag(local_request_id);
+
+   // Journal intent before asking the broker to close the position.
+   if(!AppendPreparedRequest(local_request_id, client_tag, side, "timed_exit",
+                             tick.bid, tick.ask, position_volume, request_time))
+   {
+      g_halted = true;
+      Print("Rava collector halted: timed-exit intent was not journaled; close was not sent.");
+      return false;
+   }
+
    bool sent = g_trade.PositionClose(ticket, (ulong)MaxDeviationPoints);
    uint retcode = g_trade.ResultRetcode();
    ulong order_id = g_trade.ResultOrder();
@@ -483,12 +495,12 @@ bool SubmitTimedClose(const ulong ticket)
       return false;
    }
    if(order_id == 0 ||
-      !AddSnapshot(order_id, tick.bid, tick.ask, side, "timed_exit", request_time) ||
-      !AppendRequest(order_id, side, "timed_exit", tick.bid, tick.ask,
-                     position_volume, request_time))
+      !AppendOrderBound(local_request_id, client_tag, order_id, IsoUtc(TimeTradeServer())) ||
+      !AddSnapshot(order_id, tick.bid, tick.ask, side, "timed_exit",
+                   request_time, local_request_id, client_tag))
    {
       g_halted = true;
-      Print("Rava collector halted: timed-exit request could not be correlated safely.");
+      Print("Rava collector halted: accepted timed exit could not be journaled/correlated.");
       return false;
    }
    return true;
@@ -552,6 +564,17 @@ void TrySubmitExperiment()
       return;
    }
    string request_time = IsoUtc(TimeTradeServer());
+   string local_request_id = NewLocalRequestId();
+   string client_tag = NewClientTag(local_request_id);
+
+   // Write-ahead intent: no broker request may be sent if this append fails.
+   if(!AppendPreparedRequest(local_request_id, client_tag, side, "entry",
+                             tick.bid, tick.ask, LotsPerExperiment, request_time))
+   {
+      g_halted = true;
+      Print("Rava collector halted: entry intent was not journaled; order was not sent.");
+      return;
+   }
 
    g_trade.SetExpertMagicNumber(MagicNumber);
    g_trade.SetDeviationInPoints((ulong)MaxDeviationPoints);
@@ -559,15 +582,26 @@ void TrySubmitExperiment()
 
    bool sent = false;
    if(side == "buy")
-      sent = g_trade.Buy(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, RAVA_COMMENT);
+      sent = g_trade.Buy(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, client_tag);
    else
-      sent = g_trade.Sell(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, RAVA_COMMENT);
+      sent = g_trade.Sell(LotsPerExperiment, _Symbol, 0.0, stop_loss, 0.0, client_tag);
 
    uint retcode = g_trade.ResultRetcode();
    if(!sent || !IsAcceptedRetcode(retcode))
    {
       Print("Rava demo experiment request rejected; retcode=", retcode,
             " ", g_trade.ResultRetcodeDescription());
+      return;
+   }
+
+   ulong order_id = g_trade.ResultOrder();
+   if(order_id == 0 ||
+      !AppendOrderBound(local_request_id, client_tag, order_id, IsoUtc(TimeTradeServer())) ||
+      !AddSnapshot(order_id, tick.bid, tick.ask, side, "entry",
+                   request_time, local_request_id, client_tag))
+   {
+      g_halted = true;
+      Print("Rava collector halted: accepted order could not be journaled/correlated.");
       return;
    }
 
@@ -579,16 +613,6 @@ void TrySubmitExperiment()
       g_halted = true;
       Print("Rava collector halted: could not persist experiment count/cooldown.");
       return;
-   }
-
-   ulong order_id = g_trade.ResultOrder();
-   if(order_id == 0 ||
-      !AddSnapshot(order_id, tick.bid, tick.ask, side, "entry", request_time) ||
-      !AppendRequest(order_id, side, "entry", tick.bid, tick.ask,
-                     LotsPerExperiment, request_time))
-   {
-      g_halted = true;
-      Print("Rava collector halted: accepted order cannot be safely correlated.");
    }
 }
 
@@ -673,6 +697,15 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    double volume = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
    long deal_time_msc = HistoryDealGetInteger(trans.deal, DEAL_TIME_MSC);
 
+   string event_time = IsoUtc((datetime)(deal_time_msc / 1000));
+   // The append-only journal is the source of truth; CSV is only a derived export.
+   if(!AppendDealRecorded(g_snapshots[snapshot_index], trans.deal,
+                          fill_price, volume, deal_time_msc, event_time))
+   {
+      g_halted = true;
+      Print("Rava collector halted: fill journal append failed; CSV export skipped.");
+      return;
+   }
    if(!AppendFill(trans.deal, order_id, side,
                   g_snapshots[snapshot_index].bid,
                   g_snapshots[snapshot_index].ask,
@@ -681,6 +714,6 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                   g_snapshots[snapshot_index].request_time))
    {
       g_halted = true;
-      Print("Rava collector halted: fill could not be persisted.");
+      Print("Rava collector halted: journaled fill could not be exported to CSV.");
    }
 }
