@@ -144,10 +144,25 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
         # Internal research is an independent downstream use right. It is
         # recorded per content type but does not block unrelated provider
         # capabilities such as collection or licensed display.
-        rights_for_type[_RESEARCH_RIGHT_FIELD] = _state(
+        research_state = _state(
             entry.get(_RESEARCH_RIGHT_FIELD), _RIGHT_STATES,
             field=f"content_rights.{content_type}.{_RESEARCH_RIGHT_FIELD}",
         )
+        rights_for_type[_RESEARCH_RIGHT_FIELD] = research_state
+        if research_state == "permitted":
+            rights_for_type["internal_research_status"] = "approved"
+        elif research_state == "prohibited":
+            rights_for_type["internal_research_status"] = "rejected"
+        elif research_state == "limited":
+            research_limits = entry.get("limits")
+            rights_for_type["internal_research_status"] = (
+                "approved_with_limits"
+                if isinstance(research_limits, Mapping)
+                and _non_empty_text(research_limits.get(_RESEARCH_RIGHT_FIELD))
+                else "pending_verification"
+            )
+        else:
+            rights_for_type["internal_research_status"] = "pending_verification"
         if not _non_empty_text(entry.get("evidence_ref")):
             pending = True
             reasons.append(f"content_rights_evidence_missing:{content_type}")
