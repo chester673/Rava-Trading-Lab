@@ -28,7 +28,7 @@ def resolve_collection_storage_rights(
         raise PermissionError("provider lacks explicit collection and storage permission")
     return {field: rights[field] for field in (
         "collection", "storage", "translation", "display", "redistribution"
-    )}
+    )} | {"internal_research": rights.get("internal_research", "unknown")}
 
 
 
