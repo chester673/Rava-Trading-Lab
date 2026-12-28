@@ -73,3 +73,18 @@ revision-linked relevance assessments. Ambiguous aliases are intentionally
 permitted in the data model so the resolver can return an explicit ambiguous
 result rather than guessing. Relevance records retain their evidence and
 method version.
+
+## RNI impact and observed market reaction persistence
+
+Migration `0004_news_impact_reactions.sql` stores versioned rule-based impact
+assessments separately from observed market reaction snapshots. Both retain
+the exact source revision and instrument identity, evidence, uncertainty,
+method/rule version and point-in-time timestamps. These records are immutable
+on update; a changed rule, source revision or measurement is appended as a new
+snapshot. Deletion remains available for an authorized retention/takedown
+process.
+
+Impact direction requires an explicit reviewed rule; no universal macro
+polarity is assumed. Observed reaction records require completed, available
+market bars and do not infer slippage from OHLCV. No market-data provider or
+historical data license is selected by this migration.
