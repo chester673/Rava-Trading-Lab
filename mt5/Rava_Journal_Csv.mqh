@@ -333,11 +333,14 @@ bool RavaCsvExitRow(const RavaJournalReplayResult &journal,
       !RavaCsvRequired(exit_event.deal_reason) ||
       !RavaCsvRequired(exit_event.deal_reason_code) ||
       !RavaCsvRequired(exit_event.side) ||
+      !RavaCsvRequired(exit_event.event_time_utc) ||
       !RavaCsvPositiveNumber(exit_event.fill_price, fill_price) ||
       !RavaCsvPositiveNumber(exit_event.fill_volume_lots, fill_volume) ||
       !RavaCsvNonNegativeInteger(exit_event.deal_time_msc))
       return false;
 
+   double fill_price = 0.0;
+   double fill_volume = 0.0;
    RavaJournalEvent prepared;
    if(!RavaCsvFindPrepared(journal, exit_event.local_request_id, prepared) ||
       prepared.role != "entry" || prepared.symbol != "XAUUSD" ||
