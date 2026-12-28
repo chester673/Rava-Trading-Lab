@@ -161,17 +161,18 @@ python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
 
 ## Verification status and external gate
 
-- User-confirmed lock source-contract suite: **7/7 passed** on commit
-  `13db647`.
-- User-confirmed schema-v2 test-first Red: **8 tests, 15 failing assertions
-  and subtests** on test-only commit `df592d1`; failures were expected missing
-  v2 behavior, not import/setup errors.
-- Python schema-v2 replay, reconciliation, native MQL5 source, live capture,
-  and CSV changes have since been committed, but their focused Green runs and
-  the full suite are **pending**. Do not treat earlier test results as applying
-  to these later commits.
-- Recent GitHub Actions runs did not provide job-step/log evidence; CI remains
-  **inconclusive**, not proof of failure or success.
+- User-confirmed focused lock source-contract suite: **7/7 passed** on
+  commit `13db647`.
+- User-confirmed full Termux suite on commit `4fe2b12`: **241 tests passed**
+  (`python -m unittest discover -s tests/strategy_spec -v`).
+- The schema-v2 implementation, Python/native source contracts, live capture,
+  recovery provenance, and CSV changes are included in the tested commit
+  `4fe2b12`.
+- Termux is the authoritative local CI environment for this project. GitHub
+  Actions runs have repeatedly returned failed jobs without step lists or
+  downloadable logs; those runs are **inconclusive infrastructure evidence**,
+  not proof of test failure or success.
+- The source-level tests do not prove MQL5 compilation or terminal behavior.
 - The MQL5 source and golden scripts have not been compiled or run in MetaEditor
   or an MT5 terminal in this development environment.
 - Same-host two-terminal lock contention, crash-release behavior, and live
