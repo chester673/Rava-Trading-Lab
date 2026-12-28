@@ -113,7 +113,7 @@ def _csv_timestamp_provenance(
             "deal_time_utc_status must be observed or unknown"
         )
     if not re.fullmatch(
-        r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z",
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z",
         deal_utc,
     ):
         raise ExecutionResearchError("deal_time_utc must be canonical UTC")
