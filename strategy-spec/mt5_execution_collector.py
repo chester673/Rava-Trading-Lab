@@ -133,12 +133,12 @@ def _csv_timestamp_provenance(
             "deal_server_utc_offset_seconds is outside the supported range"
         )
 
+    seconds, remainder = divmod(deal_time_msc, 1000)
+    if "." in deal_utc and remainder == 0:
+        raise ExecutionResearchError(
+            "deal_time_utc must omit a zero millisecond fraction"
+        )
     try:
-        seconds, remainder = divmod(deal_time_msc, 1000)
-        if "." in deal_utc and remainder == 0:
-            raise ExecutionResearchError(
-                "deal_time_utc must omit a zero millisecond fraction"
-            )
         expected = (
             datetime.fromtimestamp(seconds, tz=timezone.utc)
             + timedelta(milliseconds=remainder)
@@ -180,15 +180,12 @@ def normalize_mt5_demo_csv_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
     role = _csv_text(row, "order_role")
     request_time = _csv_text(row, "request_time_utc")
-    deal_time_msc_raw = _csv_text(row, "deal_time_msc")
-    try:
-        deal_time_msc = int(deal_time_msc_raw, 10)
-    except ValueError as exc:
-        raise ExecutionResearchError("deal_time_msc must be an integer CSV value") from exc
-    if deal_time_msc < 0:
-        raise ExecutionResearchError("deal_time_msc must be non-negative")
-    if not re.fullmatch(r"(?:0|[1-9][0-9]*)", deal_time_msc_raw):
+    deal_time_msc_raw = row.get("deal_time_msc")
+    if not isinstance(deal_time_msc_raw, str) or not re.fullmatch(
+        r"(?:0|[1-9][0-9]*)", deal_time_msc_raw
+    ):
         raise ExecutionResearchError("deal_time_msc must be a canonical non-negative integer")
+    deal_time_msc = int(deal_time_msc_raw, 10)
     timestamp_provenance = _csv_timestamp_provenance(row, deal_time_msc)
 
     event = {
