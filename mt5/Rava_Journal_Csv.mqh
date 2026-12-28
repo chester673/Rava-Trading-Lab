@@ -362,8 +362,8 @@ bool RavaCsvExitRow(const RavaJournalReplayResult &journal,
    fields[11] = exit_event.deal_reason_code;
    fields[12] = prepared.side;
    fields[13] = exit_event.side;
-   fields[14] = DoubleToString(fill_price, _Digits);
-   fields[15] = DoubleToString(fill_volume, 8);
+   fields[14] = exit_event.fill_price;
+   fields[15] = exit_event.fill_volume_lots;
    fields[16] = exit_event.deal_time_msc;
    fields[17] = exit_event.deal_time_utc;
    fields[18] = exit_event.deal_server_utc_offset_seconds;
