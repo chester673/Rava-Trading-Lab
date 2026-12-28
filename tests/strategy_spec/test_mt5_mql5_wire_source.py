@@ -107,5 +107,59 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
         self.assertIn("if(!RavaJournalEventContractValid(event))", source)
 
 
+
+    def test_full_request_event_golden_vector_matches_python_replay(self):
+        source = (MT5_DIR / "tests" / "Rava_Journal_Event_Golden.mq5").read_text(
+            encoding="utf-8"
+        )
+        event = {
+            "account_mode": "demo",
+            "account_type": "demo-standard",
+            "ask": "2650.20",
+            "bid": "2650.10",
+            "broker": "Test Broker",
+            "client_tag": "RAVA-TEST-1",
+            "deal_id": "",
+            "deal_time_msc": "",
+            "event_id": "WIRE-REQUEST-1",
+            "event_time_utc": "2026-12-28T00:00:00Z",
+            "event_type": "REQUEST_PREPARED",
+            "fill_price": "",
+            "fill_volume_lots": "",
+            "local_request_id": "LOCAL-1",
+            "order_id": "",
+            "pip_size": "0.01",
+            "request_time_utc": "2026-12-28T00:00:00Z",
+            "requested_volume_lots": "0.01",
+            "role": "entry",
+            "session": "london",
+            "side": "buy",
+            "state": "",
+            "symbol": "XAUUSD",
+            "volatility_regime": "normal",
+        }
+        payload = (
+            __import__("json").dumps(
+                {"event": event, "schema_version": 1},
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        )
+        header = (
+            f"{len(payload):08x}:"
+            f"{hashlib.sha256(payload).hexdigest()}:"
+        )
+        self.assertIn(header, source)
+        self.assertIn("RavaJournalBuildCanonicalEvent(event, event_json)", source)
+        self.assertIn("RavaJournalAppendCanonicalEvent(event_json, filename)", source)
+
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "event-golden.journal"
+            path.write_bytes(header.encode("ascii") + payload + b"\\n")
+            self.assertEqual(replay_journal(path), [event])
+
 if __name__ == "__main__":
     unittest.main()
