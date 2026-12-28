@@ -84,3 +84,23 @@ MQL5 integration still requires source review, MetaEditor compilation, and contr
 - PR #4 remains open and Draft.
 - Do not merge PR #4 or alter `main` without explicit approval.
 - Never send experimental orders on a real account.
+
+
+### Cross-language binary wire vector
+
+The Python writer and MQL5 writer must emit byte-identical records. This fixed
+compatibility vector is the first acceptance case for the MQL5 implementation:
+
+- Event object: `{"event_id":"WIRE-1","event_type":"REQUEST_PREPARED","event_time_utc":"2026-12-28T00:00:00Z"}`
+- Canonical UTF-8 payload (sorted JSON keys, compact separators):
+  `{"event":{"event_id":"WIRE-1","event_time_utc":"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED"},"schema_version":1}`
+- Payload length: `0x0000007a` (122 bytes)
+- SHA-256: `2bc6c8a49dcb284a9f6db7c735ea0d6bc196f9fafba20a4c013b6616528396d9`
+- Complete record: `0000007a:2bc6c8a49dcb284a9f6db7c735ea0d6bc196f9fafba20a4c013b6616528396d9:{"event":{"event_id":"WIRE-1","event_time_utc":"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED"},"schema_version":1}` followed by one LF byte (`0x0a`).
+
+MQL5 must use UTF-8 bytes for hashing and writing; a terminal-codepage string
+conversion is not compatible. The Python test
+`test_python_writer_matches_mql5_golden_wire_vector` pins this exact
+record. `FileFlush` is required after each append, but it is not
+claimed to provide the same crash-durability guarantee as Python `fsync`;
+that boundary requires MT5 terminal crash/restart validation.
