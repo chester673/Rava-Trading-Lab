@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ravatronix.dev/schemas/news-source.schema.json",
+  "title": "Rava News Intelligence Source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "provider_id",
+    "source_id",
+    "name",
+    "terms_url",
+    "access_method",
+    "content_types",
+    "asset_classes",
+    "geographies",
+    "languages",
+    "rights_classification"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "provider_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "terms_url": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://",
+      "minLength": 1
+    },
+    "access_method": {
+      "type": "string",
+      "enum": [
+        "documented_api",
+        "official_feed",
+        "licensed_partner",
+        "manual"
+      ]
+    },
+    "content_types": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "asset_classes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "geographies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "languages": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "rights_classification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "storage",
+        "translation",
+        "display",
+        "redistribution"
+      ],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "translation": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "display": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "redistribution": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        }
+      }
+    }
+  }
+}
