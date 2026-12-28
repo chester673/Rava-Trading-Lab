@@ -10,6 +10,17 @@ import json
 from typing import Any
 
 
+# Public article response is intentionally pinned to the canonical article contract.
+# Database JSONB may contain extra operational fields; those are never API output.
+_ARTICLE_RESPONSE_FIELDS = (
+    "schema_version", "article_id", "provider_id", "provider_item_id",
+    "revision_id", "revision_sequence", "supersedes_revision_id",
+    "source_language", "headline", "body", "canonical_url", "content_hash",
+    "published_at", "provider_updated_at", "first_seen_at", "available_at",
+    "ingested_at", "timestamp_provenance", "rights_classification",
+)
+
+
 class NewsReadAccessError(PermissionError):
     """Raised when a source is absent or its recorded rights do not permit access."""
 
