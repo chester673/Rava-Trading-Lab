@@ -359,6 +359,18 @@ bool AppendDealRecorded(const QuoteSnapshot &snapshot,
    return AppendJournalEvent(event);
 }
 
+bool HasPriorJournalRecords()
+{
+   if(!FileIsExist(RAVA_JOURNAL_FILE))
+      return false;
+   int handle = FileOpen(RAVA_JOURNAL_FILE, FILE_READ | FILE_BIN | FILE_SHARE_READ);
+   if(handle == INVALID_HANDLE)
+      return true; // Cannot inspect the journal: fail closed.
+   ulong size = FileSize(handle);
+   FileClose(handle);
+   return (size > 0);
+}
+
 int FindSnapshot(const ulong order_id)
 {
    for(int i = 0; i < ArraySize(g_snapshots); i++)
@@ -515,7 +527,8 @@ bool SubmitTimedClose(const ulong ticket)
 
    if(!sent || !IsAcceptedRetcode(retcode))
    {
-      Print("Rava timed exit failed; retcode=", retcode,
+      g_halted = true; // Prepared intent remains unresolved; do not issue another request.
+      Print("Rava timed exit failed; prepared journal intent remains unresolved; retcode=", retcode,
             " ", g_trade.ResultRetcodeDescription());
       return false;
    }
@@ -619,7 +632,8 @@ void TrySubmitExperiment()
    uint retcode = g_trade.ResultRetcode();
    if(!sent || !IsAcceptedRetcode(retcode))
    {
-      Print("Rava demo experiment request rejected; retcode=", retcode,
+      g_halted = true; // Prepared intent remains unresolved; do not issue another request.
+      Print("Rava demo experiment request rejected; prepared journal intent remains unresolved; retcode=", retcode,
             " ", g_trade.ResultRetcodeDescription());
       return;
    }
@@ -655,6 +669,11 @@ int OnInit()
    }
    if(!ValidateConfiguration())
       return INIT_FAILED;
+   if(HasPriorJournalRecords())
+   {
+      Print("Rava collector not armed: journal contains prior records and startup reconciliation is not yet implemented.");
+      return INIT_FAILED;
+   }
    if(!LoadPersistentCount())
    {
       Print("Rava collector halted: persistent experiment counter is invalid.");
