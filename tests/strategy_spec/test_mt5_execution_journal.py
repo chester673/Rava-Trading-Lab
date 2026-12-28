@@ -23,6 +23,8 @@ def prepared(event_id="EV-1", local_id="REQ-1", **overrides):
         "bid": "2650.00", "ask": "2650.20", "requested_volume_lots": "0.01",
         "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
         "fill_price": "", "fill_volume_lots": "", "deal_time_msc": "",
+        "server_utc_offset_seconds": "0", "deal_time_utc": "",
+        "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
     }
     row.update(overrides)
     return row
@@ -37,6 +39,8 @@ def ack(event_id="EV-2", local_id="REQ-1", order_id="ORDER-1", kind="ORDER_ACCEP
         "side": "", "role": "", "bid": "", "ask": "", "requested_volume_lots": "",
         "pip_size": "", "session": "", "volatility_regime": "",
         "fill_price": "", "fill_volume_lots": "", "deal_time_msc": "",
+        "server_utc_offset_seconds": "", "deal_time_utc": "",
+        "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
     }
 
 
@@ -50,6 +54,10 @@ def fill(event_id="EV-3", deal_id="DEAL-1", local_id="REQ-1", order_id="ORDER-1"
         "pip_size": "", "session": "", "volatility_regime": "",
         "fill_price": "2650.25", "fill_volume_lots": "0.01",
         "deal_time_msc": "1798365601000",
+        "server_utc_offset_seconds": "",
+        "deal_time_utc": "2026-12-27T10:00:01Z",
+        "deal_server_utc_offset_seconds": "0",
+        "deal_time_utc_status": "observed",
     }
 
 
@@ -156,7 +164,7 @@ class JournalFileTests(unittest.TestCase):
             records = replay_journal(journal)
             self.assertEqual(records, [event])
             raw = journal.read_bytes()
-            self.assertIn(b'"schema_version":1', raw)
+            self.assertIn(b'"schema_version":2', raw)
             self.assertTrue(raw.endswith(b"\n"))
 
     def test_replay_ignores_only_incomplete_trailing_append(self):
@@ -226,11 +234,15 @@ class JournalWireCompatibilityTests(unittest.TestCase):
             "event_id": "WIRE-1",
             "event_type": "REQUEST_PREPARED",
             "event_time_utc": "2026-12-28T00:00:00Z",
+            "server_utc_offset_seconds": "0",
+            "deal_time_utc": "",
+            "deal_server_utc_offset_seconds": "",
+            "deal_time_utc_status": "",
         }
         expected = (
-            b"0000007a:"
-            b"2bc6c8a49dcb284a9f6db7c735ea0d6bc196f9fafba20a4c013b6616528396d9:"
-            b'{"event":{"event_id":"WIRE-1","event_time_utc":"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED"},"schema_version":1}\n'
+            b"000000eb:"
+            b"6f57fa8898fd0e2b250702c7169341d4bcfbde21923b25e98e3c5108b3e3bb3f:"
+            b'{"event":{"deal_server_utc_offset_seconds":"","deal_time_utc":"","deal_time_utc_status":"","event_id":"WIRE-1","event_time_utc":"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED","server_utc_offset_seconds":"0"},"schema_version":2}\\n'
         )
         with tempfile.TemporaryDirectory() as directory:
             journal_path = Path(directory) / "wire-vector.journal"
