@@ -74,9 +74,9 @@ Journal writes must detect incomplete trailing records. Replay may ignore only a
 
 ## Tests and verification
 
-Python tests cover journal replay, idempotency, exact correlation, malformed/truncated records, duplicate and conflicting IDs, partial-fill aggregation, and fail-closed recovery states. The owner confirmed 116/116 repository Python tests passed on the current PR head on 2026-12-28.
+Python tests cover journal replay, idempotency, exact correlation, malformed/truncated records, duplicate and conflicting IDs, partial-fill aggregation, and fail-closed recovery states. The owner-confirmed test counts below refer to their stated commits and should not be treated as verification of later heads.
 
-MQL5 integration still requires source review, MetaEditor compilation, and controlled MT5 demo runtime validation. Until then, no claim is made that the EA itself performs durable recovery. The experiment input remains disabled by default.
+The native MQL5 journal replay, exact broker-history reconciliation, runtime-state reconstruction, and CSV rebuild are now wired into the EA startup path. This is source-level integration only: MetaEditor compilation, order-free golden-script execution, and controlled MT5 demo restart/crash validation remain external gates. The experiment input remains disabled by default.
 
 ### EA write-ahead integration progress (offline source only)
 
@@ -102,23 +102,26 @@ source-level write-order integration:
 - A failed append prevents the corresponding broker request. A rejected
   request leaves an unresolved prepared event and halts further requests in
   the current EA instance.
-- If a non-empty journal already exists at EA startup, the EA refuses to arm.
-  Startup replay and exact MT5 history reconciliation are not yet integrated;
-  this guard intentionally prevents a restart from blindly issuing another
-  experiment while prior journal state is unresolved.
+- `OnInit` acquires the same-host instance lock and invokes native startup
+  recovery before restoring runtime quote snapshots or starting the timer.
+  Recovery replays the journal, reads active and historical broker evidence,
+  reconciles exact order/deal identities, appends missing events, replays
+  again, and rebuilds CSV projections. Any ambiguity, unresolved request,
+  inconsistent volume, or incomplete journal tail prevents arming.
 - The timed-exit request now carries the generated `client_tag` in the
   documented `MqlTradeRequest.comment` field and the exact position ticket in
   `MqlTradeRequest.position`. Whether a specific broker preserves that
   comment in order/deal history still requires controlled demo verification.
-- The pending-close guard is in-memory only. A terminal crash between
-  `REQUEST_PREPARED`, `OrderSend`, and `ORDER_BOUND` remains unresolved until
-  startup journal replay and exact broker-history reconciliation are added.
+- The pending-close guard is restored from validated journal and broker
+  history during startup recovery. A crash between `REQUEST_PREPARED`,
+  `OrderSend`, and `ORDER_BOUND` is recoverable only when the exact broker
+  comment/ticket evidence is available; otherwise startup remains blocked.
 
 Static Python checks cover include wiring, pre-send ordering, order binding,
-fill-before-CSV ordering, persistent request IDs, fail-closed unresolved
-requests, and startup refusal when prior journal records exist. These checks
-are not MQL5 compilation or terminal execution. The EA remains disabled by
-default; no runtime safety claim is made.
+fill-before-CSV ordering, persistent request IDs, native replay/reconciliation,
+CSV rebuild, and fail-closed startup behavior. These checks are not MQL5
+compilation or terminal execution. The EA remains disabled by default; no
+runtime safety claim is made.
 
 ## Constraints
 
@@ -173,24 +176,23 @@ The branch now contains two MQL5 support headers:
 The source-level tests do not compile or execute MQL5. `FileFlush` is the
 documented MQL5 buffer-flush operation but does not expose a success return
 value and is not asserted to provide Python `fsync`-equivalent crash
-durability. Actual terminal restart/crash behavior remains unverified.
-The headers are integrated into the EA's request/fill write path, but startup
-journal replay and exact broker-history reconciliation are still pending;
-no restart-safe EA behavior is claimed.
+durability. Native startup replay and exact broker-history reconciliation
+are now integrated in source, but actual terminal restart/crash behavior
+remains unverified; no runtime safety claim is made.
 
 
 ### Offline CSV rebuild implementation
 
-The Python journal module now provides `write_recovered_csvs(recovery, request_path, fill_path)` for deterministic regeneration of the request and fill CSV projections. It requires a complete replay result with no unresolved request IDs, validates every required column, writes UTF-8 with fixed field order and LF line endings, stages both files before replacement, flushes each staged file, and atomically replaces each destination individually. Repeating the export from the same replay produces byte-identical files. A crash between the two destination replacements can temporarily leave mixed generations; rerunning from the journal repairs both. The journal remains the only source of truth. This exporter is Python-side only and is not yet invoked by the EA at startup.
+The Python journal module now provides `write_recovered_csvs(recovery, request_path, fill_path)` for deterministic regeneration of the request and fill CSV projections. It requires a complete replay result with no unresolved request IDs, validates every required column, writes UTF-8 with fixed field order and LF line endings, stages both files before replacement, flushes each staged file, and atomically replaces each destination individually. Repeating the export from the same replay produces byte-identical files. A crash between the two destination replacements can temporarily leave mixed generations; rerunning from the journal repairs both. The journal remains the only source of truth. The Python exporter remains an offline oracle; the EA has a separate native MQL5 CSV projection that is invoked by startup recovery.
 
-Focused tests cover fixed headers, row content, byte-identical repeated exports, refusal to export unresolved recovery, incomplete rows, and identical destination paths. This does not yet complete startup recovery inside MQL5.
+Focused Python tests cover fixed headers, row content, byte-identical repeated exports, refusal to export unresolved recovery, incomplete rows, and identical destination paths. Native MQL5 CSV projection and startup invocation are covered by source-contract tests; they still require compilation and terminal execution.
 
 
 ### Python startup recovery gate (orchestration only)
 
 The Python module now exposes `run_mt5_recovery_gate(...)`. It requires an explicit `history_complete=True` confirmation from its future MT5 adapter; absent payloads or unconfirmed history fail closed. On confirmed history it replays the journal, runs exact order/deal reconciliation, appends recovered events idempotently, replays the durable journal again, rebuilds both CSV projections, and returns `ready=True` only when no prepared request remains unresolved. It never submits an order. Four focused tests cover unconfirmed history, missing history payload, confirmed empty history, and a prepared request with no exact broker-order match.
 
-This is not yet wired into MQL5 `OnInit`. The EA continues to refuse startup when a prior journal exists. A real MT5 adapter must establish that both relevant history queries succeeded and normalize broker order/deal fields before this gate can be called. Until then, `ready=True` from the Python helper is only a unit-testable orchestration result, not permission for the EA to trade.
+This Python helper is an offline orchestration oracle, not the EA's production startup adapter. The EA now performs native replay and broker-history collection directly in `OnInit` through `RavaRunNativeStartupRecovery`. The helper's `ready=True` remains a unit-testable consistency result, not permission to trade; the EA still requires its default-disabled experiment switch and external MT5 validation.
 
 
 ### Native MQL5 CSV projection implementation (offline source only)
@@ -204,6 +206,6 @@ The branch now contains `mt5/Rava_Journal_Csv.mqh`. It projects the validated jo
 - Both complete projections are rendered and written to staging files before either existing CSV destination is replaced. Each destination replacement is a separate `FileMove`; the pair is not transactionally atomic. If the process stops between replacements, the journal remains authoritative and the next complete recovery/export repairs both projections.
 - MQL5 `FileFlush` has no success return value. The writer checks the number of bytes written and the staged file size, but this is not equivalent to Python `fsync` durability and remains subject to terminal crash/restart validation.
 
-Recovered deal timestamps are converted once from broker server time to UTC when the missing `DEAL_RECORDED` event is appended, then persisted in `event_time_utc`. CSV regeneration reuses that persisted value so repeated exports remain deterministic. The conversion uses the server/GMT offset available at recovery time; historical broker DST changes can make the UTC conversion ambiguous and must be checked against the broker's historical timezone behavior.
+Restart-recovered deals preserve the raw broker `deal_time_msc` but keep `deal_time_utc` and the historical offset empty with `deal_time_utc_status="unknown"` when the historical offset cannot be proven. `event_time_utc` records the recovery observation time, not the execution time. CSV regeneration reuses those persisted fields so repeated exports remain deterministic.
 
-These are offline source-contract changes only. The new CSV header is not yet included in the EA's startup path; Task 5 must call the exporter only after native replay and exact broker reconciliation, then restore runtime state. No MetaEditor compile or MT5 terminal execution has been performed. The experiment switch remains disabled by default.
+The native exporter is now called by the EA startup recovery path after successful replay and exact broker reconciliation, before runtime timer work is enabled. These remain source-level changes only: no MetaEditor compile or MT5 terminal execution has been performed. The experiment switch remains disabled by default.
