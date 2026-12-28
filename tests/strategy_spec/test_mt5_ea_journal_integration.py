@@ -286,5 +286,17 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("request_time", entry)
         self.assertRegex(entry, r"g_last_entry_time\s*=\s*.*request_time")
 
+    def test_live_position_enumeration_requires_exact_position_identifier_lineage(self):
+        count_positions = EA[EA.index("bool CountOurPositions("):EA.index("bool SubmitTimedClose(")]
+        manage_position = EA[EA.index("void ManageOurPosition("):EA.index("void TrySubmitExperiment(")]
+        init = EA[EA.index("int OnInit("):EA.index("void OnDeinit(")]
+        self.assertIn("POSITION_IDENTIFIER", count_positions)
+        self.assertIn("FindEntrySnapshotByPositionId", count_positions)
+        self.assertIn("POSITION_IDENTIFIER", manage_position)
+        self.assertIn("FindEntrySnapshotByPositionId", manage_position)
+        self.assertIn("CountOurPositions(verified_owned_positions)", init)
+
+
+
 if __name__ == "__main__":
     unittest.main()
