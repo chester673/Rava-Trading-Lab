@@ -636,15 +636,30 @@ bool AppendFill(const ulong deal_id, const ulong order_id, const string side,
    return true;
 }
 
-bool HasAnyPositionOnSymbol()
+bool HasAnyPositionOnSymbol(bool &has_position)
 {
+   has_position = false;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == RAVA_SYMBOL)
-         return true;
+      if(ticket == 0)
+      {
+         g_halted = true;
+         Print("Rava collector halted: could not enumerate an open position; new entry blocked.");
+         return false;
+      }
+
+      string symbol = "";
+      if(!PositionGetString(POSITION_SYMBOL, symbol) || symbol == "")
+      {
+         g_halted = true;
+         Print("Rava collector halted: could not read an open position symbol; new entry blocked.");
+         return false;
+      }
+      if(symbol == RAVA_SYMBOL)
+         has_position = true;
    }
-   return false;
+   return true;
 }
 
 int CountOurPositions()
@@ -824,12 +839,28 @@ void ManageOurPosition()
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if(ticket == 0 ||
-         PositionGetString(POSITION_SYMBOL) != RAVA_SYMBOL ||
-         (ulong)PositionGetInteger(POSITION_MAGIC) != MagicNumber)
+      if(ticket == 0)
+      {
+         g_halted = true;
+         Print("Rava collector halted: could not enumerate a position for timed-exit management.");
+         return;
+      }
+
+      string symbol = "";
+      long magic = 0;
+      long opened_value = 0;
+      if(!PositionGetString(POSITION_SYMBOL, symbol) || symbol == "" ||
+         !PositionGetInteger(POSITION_MAGIC, magic) ||
+         !PositionGetInteger(POSITION_TIME, opened_value))
+      {
+         g_halted = true;
+         Print("Rava collector halted: could not read position properties for timed-exit management.");
+         return;
+      }
+      if(symbol != RAVA_SYMBOL || (ulong)magic != MagicNumber)
          continue;
 
-      datetime opened = (datetime)PositionGetInteger(POSITION_TIME);
+      datetime opened = (datetime)opened_value;
       if((TimeCurrent() - opened) >= HoldSeconds && !g_timed_close_submitted)
          SubmitTimedClose(ticket);
       return;
@@ -848,7 +879,10 @@ void TrySubmitExperiment()
    }
    if(g_experiments_sent >= MaxExperiments)
       return;
-   if(HasAnyPositionOnSymbol())
+   bool has_position = false;
+   if(!HasAnyPositionOnSymbol(has_position))
+      return;
+   if(has_position)
       return;
    if(g_last_entry_time > 0 &&
       (TimeGMT() - g_last_entry_time) < MinSecondsBetweenExperiments)
