@@ -37,7 +37,8 @@ ulong  g_timed_close_order_id = 0;
 bool   g_journal_has_entry_history = false;
 int    g_recovered_entry_request_count = 0;
 int    g_experiments_sent = 0;
-datetime g_last_entry_time = 0;
+datetime g_last_entry_time = 0; // Canonical UTC epoch seconds.
+string g_last_entry_request_time_utc = "";
 int    g_next_side = 0; // 0=buy, 1=sell; alternates after each accepted entry.
 
 struct QuoteSnapshot
@@ -61,7 +62,7 @@ string CountKey()
 
 string LastEntryKey()
 {
-   return "RavaExecLastEntry_" + RAVA_SYMBOL + "_" + (string)MagicNumber;
+   return "RavaExecLastEntryUtc_" + RAVA_SYMBOL + "_" + (string)MagicNumber;
 }
 
 string IsoUtc(datetime server_time)
@@ -72,6 +73,46 @@ string IsoUtc(datetime server_time)
    StringReplace(value, ".", "-");
    StringReplace(value, " ", "T");
    return value + "Z";
+}
+
+// Parse only canonical YYYY-MM-DDTHH:MM:SSZ journal timestamps.
+bool ParseIsoUtc(const string value, datetime &utc_time)
+{
+   utc_time = 0;
+   if(StringLen(value) != 20 ||
+      StringGetCharacter(value, 4) != 45 ||
+      StringGetCharacter(value, 7) != 45 ||
+      StringGetCharacter(value, 10) != 84 ||
+      StringGetCharacter(value, 13) != 58 ||
+      StringGetCharacter(value, 16) != 58 ||
+      StringGetCharacter(value, 19) != 90)
+      return false;
+
+   for(int i = 0; i < 19; i++)
+   {
+      if(i == 4 || i == 7 || i == 10 || i == 13 || i == 16)
+         continue;
+      ushort ch = (ushort)StringGetCharacter(value, i);
+      if(ch < 48 || ch > 57)
+         return false;
+   }
+
+   string normalized = StringSubstr(value, 0, 4) + "." +
+                       StringSubstr(value, 5, 2) + "." +
+                       StringSubstr(value, 8, 2) + " " +
+                       StringSubstr(value, 11, 8);
+   datetime parsed = StringToTime(normalized);
+   if(parsed <= 0)
+      return false;
+
+   string canonical = TimeToString(parsed, TIME_DATE | TIME_SECONDS);
+   StringReplace(canonical, ".", "-");
+   StringReplace(canonical, " ", "T");
+   if(canonical + "Z" != value)
+      return false;
+
+   utc_time = parsed;
+   return true;
 }
 
 bool IsDemoAccount()
@@ -204,19 +245,34 @@ bool LoadPersistentCount()
       MathFloor(stored) != stored)
       return false;
    g_experiments_sent = (int)stored;
-   if(g_experiments_sent < g_recovered_entry_request_count)
+   if(g_experiments_sent != g_recovered_entry_request_count)
       return false;
+
    if(!GlobalVariableCheck(LastEntryKey()))
    {
       if(g_journal_has_entry_history || GlobalVariableSet(LastEntryKey(), 0.0) == 0)
          return false;
    }
    double last_entry = GlobalVariableGet(LastEntryKey());
-   if(last_entry < 0.0 || last_entry > (double)TimeCurrent())
+   if(last_entry < 0.0 || last_entry > (double)TimeGMT())
       return false;
-   g_last_entry_time = (datetime)last_entry;
-   if(g_journal_has_entry_history && g_last_entry_time == 0)
-      return false;
+
+   if(g_recovered_entry_request_count == 0)
+   {
+      if(g_last_entry_request_time_utc != "" || last_entry != 0.0)
+         return false;
+      g_last_entry_time = 0;
+   }
+   else
+   {
+      datetime journal_last_entry_utc = 0;
+      if(g_last_entry_request_time_utc == "" ||
+         !ParseIsoUtc(g_last_entry_request_time_utc, journal_last_entry_utc) ||
+         last_entry != (double)journal_last_entry_utc)
+         return false;
+      g_last_entry_time = journal_last_entry_utc;
+   }
+
    g_next_side = (g_experiments_sent % 2);
    return true;
 }
@@ -535,6 +591,13 @@ bool SubmitTimedClose(const ulong ticket)
 
    double position_volume = PositionGetDouble(POSITION_VOLUME);
    string request_time = IsoUtc(TimeTradeServer());
+   datetime request_time_utc = 0;
+   if(!ParseIsoUtc(request_time, request_time_utc))
+   {
+      g_halted = true;
+      Print("Rava collector halted: generated entry request UTC timestamp is invalid.");
+      return;
+   }
    string local_request_id, client_tag;
    if(!CreateRequestIdentity(local_request_id, client_tag))
    {
@@ -679,7 +742,7 @@ void TrySubmitExperiment()
    if(HasAnyPositionOnSymbol())
       return;
    if(g_last_entry_time > 0 &&
-      (TimeCurrent() - g_last_entry_time) < MinSecondsBetweenExperiments)
+      (TimeGMT() - g_last_entry_time) < MinSecondsBetweenExperiments)
       return;
 
    MqlTick tick;
@@ -753,7 +816,7 @@ void TrySubmitExperiment()
    }
 
    g_experiments_sent++;
-   g_last_entry_time = TimeCurrent();
+   g_last_entry_time = request_time_utc;
    g_next_side = 1 - g_next_side;
    if(!PersistCount())
    {
@@ -796,6 +859,7 @@ int OnInit()
    g_timed_close_submitted = recovery.timed_close_submitted;
    g_timed_close_order_id = recovery.timed_close_order_id;
    g_recovered_entry_request_count = recovery.entry_request_count;
+   g_last_entry_request_time_utc = recovery.last_entry_request_time_utc;
    g_journal_has_entry_history = (recovery.entry_request_count > 0);
 
    if(!LoadPersistentCount())
