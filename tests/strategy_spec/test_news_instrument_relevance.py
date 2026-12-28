@@ -146,6 +146,22 @@ class NewsInstrumentRelevanceTests(unittest.TestCase):
         self.assertEqual(links[0].rationale, "ambiguous_external_symbol")
 
 
+
+    def test_identity_effective_date_is_not_guessed_from_assessment_time(self):
+        time_limited = InstrumentMaster([
+            InstrumentIdentity(
+                instrument_id="fx-newpair", asset_class="fx", canonical_code="USDXYZ",
+                metadata={"base_currency": "USD", "quote_currency": "XYZ"},
+                valid_from="2026-01-01",
+            )
+        ])
+        links = map_news_to_instruments(
+            {"news_id": "timeless-currency-news", "revision_id": "r1", "currency": "USD"},
+            time_limited, assessed_at=AS_OF,
+        )
+        self.assertEqual(len(links), 1)
+        self.assertIsNone(links[0].instrument_id)
+
     def test_alias_mapping_requires_source_effective_time_not_assessment_time(self):
         links = map_news_to_instruments(
             {
