@@ -79,8 +79,13 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("ServerUtcOffsetSeconds()", handler)
         self.assertIn("IsoUtcFromServerMilliseconds(", handler)
         self.assertIn("string event_time = CurrentUtcIso()", handler)
-        self.assertIn("deal_time_utc", handler)
-        self.assertIn("deal_server_utc_offset_seconds", handler)
+        entry_writer = EA[EA.index("bool AppendDealRecorded("):EA.index("bool AppendPositionExitRecorded(")]
+        exit_writer = EA[EA.index("bool AppendPositionExitRecorded("):EA.index("bool HasPriorJournalRecords(")]
+        self.assertIn("deal_time_utc", entry_writer)
+        self.assertIn("deal_server_utc_offset_seconds", entry_writer)
+        self.assertIn("deal_time_utc", exit_writer)
+        self.assertIn("deal_server_utc_offset_seconds", exit_writer)
+        self.assertIn("AppendPositionExitRecorded(", handler)
         self.assertNotIn("IsoUtc((datetime)(deal_time_msc / 1000))", handler)
         self.assertLess(handler.index("AppendDealRecorded("), handler.index("AppendFill("))
 
