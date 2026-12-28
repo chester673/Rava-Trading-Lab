@@ -35,6 +35,10 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
             "CRYPT_HASH_SHA256",
             "CryptEncode",
             "RAVA_JOURNAL_SCHEMA_VERSION",
+            "RAVA_JOURNAL_EVENT_FIELD_COUNT_V1 24",
+            "RAVA_JOURNAL_EVENT_FIELD_COUNT_V2 28",
+            "suffix_v1",
+            "suffix_v2",
             "schema_version",
             "CP_UTF8",
         ):
@@ -58,6 +62,9 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
             "DEAL_RECORDED",
             "REQUEST_STATE",
             "RavaJournalEventContractValid",
+            "RavaJournalV2MetadataValid",
+            "RavaJournalParseUtcOffset",
+            "RavaJournalParseCanonicalUtcMilliseconds",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, source)
@@ -214,7 +221,8 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
             "session", "side", "execution_type", "bid", "ask", "reference_price",
             "fill_price", "spread_price", "volume_lots", "pip_size",
             "volatility_regime", "deal_id", "order_id", "order_role",
-            "request_time_utc", "deal_time_msc",
+            "request_time_utc", "deal_time_msc", "deal_time_utc",
+            "deal_server_utc_offset_seconds", "deal_time_utc_status",
         )
         for field in request_fields + fill_fields:
             with self.subTest(field=field):
@@ -269,21 +277,27 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         self.assertIn("RavaRebuildRecoveredCsvs(", source)
 
 
-    def test_native_fill_projection_has_exactly_21_columns(self):
+    def test_native_fill_projection_has_exactly_24_columns(self):
         source = self.csv_source()
-        self.assertIn("#define RAVA_FILL_CSV_FIELD_COUNT 21", source)
+        self.assertIn("#define RAVA_FILL_CSV_FIELD_COUNT 24", source)
         self.assertIn("RavaCsvBuildRow(fields, RAVA_FILL_CSV_FIELD_COUNT)", source)
 
-    def test_native_recovered_fill_timestamp_comes_from_deal_time(self):
+    def test_native_fill_timestamp_is_observation_time_with_separate_execution_utc(self):
         source = self.csv_source()
         self.assertIn("deal_event.deal_time_msc", source)
         self.assertIn("fields[0] = deal_event.event_time_utc", source)
+        self.assertIn("fields[21] = deal_event.deal_time_utc", source)
+        self.assertIn("fields[22] = deal_event.deal_server_utc_offset_seconds", source)
+        self.assertIn("fields[23] = deal_event.deal_time_utc_status", source)
 
-
-    def test_recovered_deal_timestamp_uses_broker_deal_time(self):
+    def test_recovered_deal_timestamp_remains_unknown_without_historical_offset(self):
         source = self.recovery_source()
-        self.assertIn("RavaRecoveryDealTimestampUtc", source)
-        self.assertIn("captured.event_time_utc = RavaRecoveryDealTimestampUtc(deal.time_msc)", source)
+        self.assertNotIn("RavaRecoveryDealTimestampUtc", source)
+        self.assertIn("captured.event_time_utc = RavaRecoveryObservationUtc()", source)
+        self.assertIn('captured.deal_time_utc = ""', source)
+        self.assertIn('captured.deal_server_utc_offset_seconds = ""', source)
+        self.assertIn('captured.deal_time_utc_status = "unknown"', source)
+        self.assertIn("captured.deal_time_msc = (string)deal.time_msc", source)
 
 
     def test_order_free_golden_script_checks_native_csv_headers_and_escaping(self):
