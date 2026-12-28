@@ -596,8 +596,31 @@ bool SubmitTimedClose(const ulong ticket)
    return true;
 }
 
+bool RefreshTimedCloseState()
+{
+   if(!g_timed_close_submitted || g_timed_close_order_id == 0)
+      return true;
+   if(OrderSelect(g_timed_close_order_id))
+      return false;
+   if(!HistoryOrderSelect(g_timed_close_order_id))
+      return false; // Missing broker evidence must preserve the duplicate-close guard.
+
+   long close_state = HistoryOrderGetInteger(g_timed_close_order_id, ORDER_STATE);
+   if(close_state == ORDER_STATE_FILLED ||
+      close_state == ORDER_STATE_CANCELED ||
+      close_state == ORDER_STATE_REJECTED ||
+      close_state == ORDER_STATE_EXPIRED)
+   {
+      g_timed_close_submitted = false;
+      g_timed_close_order_id = 0;
+      return true;
+   }
+   return false;
+}
+
 void ManageOurPosition()
 {
+   RefreshTimedCloseState();
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
@@ -607,26 +630,6 @@ void ManageOurPosition()
          continue;
 
       datetime opened = (datetime)PositionGetInteger(POSITION_TIME);
-      if(g_timed_close_submitted && g_timed_close_order_id > 0)
-      {
-         // Keep the duplicate-close guard until the exact broker order is
-         // confirmed terminal in history. If evidence is unavailable, stay guarded.
-         if(!OrderSelect(g_timed_close_order_id))
-         {
-            if(HistoryOrderSelect(g_timed_close_order_id))
-            {
-               long close_state = HistoryOrderGetInteger(g_timed_close_order_id, ORDER_STATE);
-               if(close_state == ORDER_STATE_FILLED ||
-                  close_state == ORDER_STATE_CANCELED ||
-                  close_state == ORDER_STATE_REJECTED ||
-                  close_state == ORDER_STATE_EXPIRED)
-               {
-                  g_timed_close_submitted = false;
-                  g_timed_close_order_id = 0;
-               }
-            }
-         }
-      }
       if((TimeCurrent() - opened) >= HoldSeconds && !g_timed_close_submitted)
          SubmitTimedClose(ticket);
       return;
@@ -801,7 +804,7 @@ void OnTimer()
 
    // A halted collector must still manage an already-open experiment position.
    ManageOurPosition();
-   if(g_halted || CountOurPositions() > 0)
+   if(g_halted || g_timed_close_submitted || CountOurPositions() > 0)
       return;
    TrySubmitExperiment();
 }
