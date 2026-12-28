@@ -45,6 +45,7 @@ def v3_event(event_id, event_type, local_id="REQ-1", **overrides):
         "deal_reason": "",
         "deal_reason_code": "",
         "exit_local_request_id": "",
+        "parent_local_request_id": "",
     }
     row.update(overrides)
     return row
@@ -226,7 +227,7 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
         # Keep the request and its order binding in their exact legacy v2 shape.
         legacy = [dict(events[0]), dict(events[1])]
         for row in legacy:
-            for field in ("position_id", "deal_reason", "deal_reason_code", "exit_local_request_id"):
+            for field in ("position_id", "deal_reason", "deal_reason_code", "exit_local_request_id", "parent_local_request_id"):
                 row.pop(field)
         events = legacy + events[2:]
         with tempfile.TemporaryDirectory() as directory:
@@ -251,6 +252,36 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
             journal = Path(directory) / "invalid-v3.journal"
             with self.assertRaisesRegex(MT5JournalError, "position metadata"):
                 append_event(journal, event)
+
+
+
+    def test_timed_exit_requires_exact_parent_position_and_order_binding(self):
+        entry = entry_journal()
+        timed_prepared = v3_event(
+            "EV-TIMED-PREP", "REQUEST_PREPARED", local_id="REQ-EXIT",
+            client_tag="RAVA-TIMED-1",
+            request_time_utc="2026-12-28T10:04:00Z",
+            broker="Broker-A", account_type="ECN", account_mode="demo",
+            symbol="XAUUSD", side="sell", role="timed_exit",
+            bid="2649.00", ask="2649.20", requested_volume_lots="0.10",
+            pip_size="0.01", session="London", volatility_regime="normal",
+            server_utc_offset_seconds="0",
+            position_id="9001", parent_local_request_id="REQ-1",
+        )
+        timed_bound = v3_event(
+            "EV-TIMED-BOUND", "ORDER_BOUND", local_id="REQ-EXIT",
+            client_tag="RAVA-TIMED-1", order_id="TIMED-EXIT-ORDER",
+        )
+        timed_exit = exit_event(
+            order_id="TIMED-EXIT-ORDER",
+            exit_local_request_id="REQ-EXIT",
+        )
+        result = recover_mt5_demo_journal(entry + [timed_prepared, timed_bound, timed_exit])
+        self.assertEqual(result["exit_rows"][0]["exit_local_request_id"], "REQ-EXIT")
+
+        wrong_parent = dict(timed_prepared, parent_local_request_id="REQ-OTHER")
+        with self.assertRaisesRegex(MT5JournalError, "parent|lineage"):
+            recover_mt5_demo_journal(entry + [wrong_parent, timed_bound, timed_exit])
 
 
 
