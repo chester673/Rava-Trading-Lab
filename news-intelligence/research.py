@@ -102,6 +102,17 @@ def _derivative_at_or_before(item: Any, cutoff: datetime, *fields: str) -> bool:
     return True
 
 
+def _relevance_rank(candidate: Mapping[str, Any]) -> tuple[datetime, datetime]:
+    """Rank eligible relevance assessments by their point-in-time recency."""
+    relevance = candidate.get("relevance")
+    minimum = datetime.min.replace(tzinfo=timezone.utc)
+    if not isinstance(relevance, dict):
+        return minimum, minimum
+    assessed_at = _parse_time(relevance.get("assessed_at")) or minimum
+    created_at = _parse_time(relevance.get("created_at")) or minimum
+    return assessed_at, created_at
+
+
 def build_research_snapshot(
     query: NewsResearchQuery,
     candidates,
@@ -201,10 +212,17 @@ def build_research_snapshot(
                 limitations.add(
                     f"revision_metadata_conflict:{provider_id}:{item_id}:{revision_id}"
                 )
-            elif key not in conflicted_items and candidate_key < current[2]:
-                # Identical immutable source revision delivered more than once:
-                # choose a stable candidate representation independent of order.
-                eligible[key] = (sequence, candidate, candidate_key)
+            elif key not in conflicted_items:
+                current_rank = _relevance_rank(current[1])
+                candidate_rank = _relevance_rank(candidate)
+                if (
+                    candidate_rank > current_rank
+                    or (candidate_rank == current_rank and candidate_key < current[2])
+                ):
+                    # The repository may return multiple relevance assessments
+                    # for the same source revision. Select the newest one that
+                    # survived the cutoff filter, with a stable tie-breaker.
+                    eligible[key] = (sequence, candidate, candidate_key)
 
     items: list[dict[str, Any]] = []
     for (provider_id, item_id), (_, candidate, _) in sorted(eligible.items()):
