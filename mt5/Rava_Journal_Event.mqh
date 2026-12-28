@@ -6,7 +6,7 @@
 #define RAVA_JOURNAL_EVENT_MQH
 
 #ifndef RAVA_JOURNAL_SCHEMA_VERSION
-#define RAVA_JOURNAL_SCHEMA_VERSION 2
+#define RAVA_JOURNAL_SCHEMA_VERSION 3
 #endif
 
 struct RavaJournalEvent
@@ -19,6 +19,8 @@ struct RavaJournalEvent
    string broker;
    string client_tag;
    string deal_id;
+   string deal_reason;
+   string deal_reason_code;
    string deal_server_utc_offset_seconds;
    string deal_time_msc;
    string deal_time_utc;
@@ -26,11 +28,14 @@ struct RavaJournalEvent
    string event_id;
    string event_time_utc;
    string event_type;
+   string exit_local_request_id;
    string fill_price;
    string fill_volume_lots;
    string local_request_id;
    string order_id;
+   string parent_local_request_id;
    string pip_size;
+   string position_id;
    string request_time_utc;
    string requested_volume_lots;
    string role;
@@ -218,7 +223,8 @@ bool RavaJournalV2MetadataValid(const RavaJournalEvent &event)
               event.deal_time_utc_status == "");
    }
 
-   if(event.event_type == "DEAL_RECORDED")
+   if(event.event_type == "DEAL_RECORDED" ||
+      event.event_type == "POSITION_EXIT_RECORDED")
    {
       if(event.server_utc_offset_seconds != "")
          return false;
@@ -253,6 +259,64 @@ bool RavaJournalV2MetadataValid(const RavaJournalEvent &event)
            event.deal_time_utc_status == "");
 }
 
+bool RavaJournalV3MetadataValid(const RavaJournalEvent &event)
+{
+   if(!RavaJournalV2MetadataValid(event))
+      return false;
+
+   if(event.event_type == "DEAL_RECORDED")
+   {
+      long position_id = StringToInteger(event.position_id);
+      return (position_id > 0 &&
+              IntegerToString(position_id) == event.position_id &&
+              event.deal_reason == "" &&
+              event.deal_reason_code == "" &&
+              event.exit_local_request_id == "" &&
+              event.parent_local_request_id == "");
+   }
+
+   if(event.event_type == "POSITION_EXIT_RECORDED")
+   {
+      long position_id = StringToInteger(event.position_id);
+      long reason_code = StringToInteger(event.deal_reason_code);
+      bool reason_valid =
+         (event.deal_reason == "sl" ||
+          event.deal_reason == "tp" ||
+          event.deal_reason == "client" ||
+          event.deal_reason == "mobile" ||
+          event.deal_reason == "web" ||
+          event.deal_reason == "expert" ||
+          event.deal_reason == "stop_out" ||
+          event.deal_reason == "rollover" ||
+          event.deal_reason == "variation_margin" ||
+          event.deal_reason == "split" ||
+          event.deal_reason == "other");
+      return (position_id > 0 &&
+              IntegerToString(position_id) == event.position_id &&
+              reason_code >= 0 &&
+              IntegerToString(reason_code) == event.deal_reason_code &&
+              reason_valid &&
+              event.parent_local_request_id == "");
+   }
+
+   if(event.event_type == "REQUEST_PREPARED" && event.role == "timed_exit")
+   {
+      long position_id = StringToInteger(event.position_id);
+      return (position_id > 0 &&
+              IntegerToString(position_id) == event.position_id &&
+              RavaJournalRequired(event.parent_local_request_id) &&
+              event.deal_reason == "" &&
+              event.deal_reason_code == "" &&
+              event.exit_local_request_id == "");
+   }
+
+   return (event.position_id == "" &&
+           event.deal_reason == "" &&
+           event.deal_reason_code == "" &&
+           event.exit_local_request_id == "" &&
+           event.parent_local_request_id == "");
+}
+
 // Validate the fields consumed by the Python replay contract before a
 // semantically incomplete event is allowed into the append-only journal.
 bool RavaJournalEventContractValid(const RavaJournalEvent &event)
@@ -260,7 +324,8 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
    int schema_version = event.schema_version;
    if(schema_version == 0)
       schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
-   if(schema_version != 1 && schema_version != RAVA_JOURNAL_SCHEMA_VERSION)
+   if(schema_version != 1 && schema_version != 2 &&
+      schema_version != RAVA_JOURNAL_SCHEMA_VERSION)
       return false;
    if(!RavaJournalRequired(event.event_id) ||
       !RavaJournalRequired(event.event_time_utc) ||
@@ -275,7 +340,9 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
          event.deal_time_utc_status != "")
          return false;
    }
-   else if(!RavaJournalV2MetadataValid(event))
+   else if(schema_version == 2 && !RavaJournalV2MetadataValid(event))
+      return false;
+   else if(schema_version == 3 && !RavaJournalV3MetadataValid(event))
       return false;
 
    if(event.event_type == "REQUEST_PREPARED")
@@ -309,7 +376,22 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
               RavaJournalRequired(event.deal_id) &&
               RavaJournalRequired(event.fill_price) &&
               RavaJournalRequired(event.fill_volume_lots) &&
-              RavaJournalRequired(event.deal_time_msc));
+              RavaJournalRequired(event.deal_time_msc) &&
+              (schema_version != 3 || RavaJournalRequired(event.position_id)));
+   }
+
+   if(event.event_type == "POSITION_EXIT_RECORDED")
+   {
+      return (schema_version == 3 &&
+              RavaJournalRequired(event.order_id) &&
+              RavaJournalRequired(event.deal_id) &&
+              RavaJournalRequired(event.position_id) &&
+              RavaJournalRequired(event.side) &&
+              RavaJournalRequired(event.fill_price) &&
+              RavaJournalRequired(event.fill_volume_lots) &&
+              RavaJournalRequired(event.deal_time_msc) &&
+              RavaJournalRequired(event.deal_reason) &&
+              RavaJournalRequired(event.deal_reason_code));
    }
 
    if(event.event_type == "REQUEST_STATE")
@@ -340,7 +422,12 @@ bool RavaJournalBuildCanonicalEvent(const RavaJournalEvent &event,
    RavaJsonAppendStringField(event_json, "broker", event.broker, first);
    RavaJsonAppendStringField(event_json, "client_tag", event.client_tag, first);
    RavaJsonAppendStringField(event_json, "deal_id", event.deal_id, first);
-   if(schema_version == 2)
+   if(schema_version == 3)
+   {
+      RavaJsonAppendStringField(event_json, "deal_reason", event.deal_reason, first);
+      RavaJsonAppendStringField(event_json, "deal_reason_code", event.deal_reason_code, first);
+   }
+   if(schema_version == 2 || schema_version == 3)
       RavaJsonAppendStringField(event_json, "deal_server_utc_offset_seconds",
                                 event.deal_server_utc_offset_seconds, first);
    RavaJsonAppendStringField(event_json, "deal_time_msc", event.deal_time_msc, first);
@@ -353,15 +440,23 @@ bool RavaJournalBuildCanonicalEvent(const RavaJournalEvent &event,
    RavaJsonAppendStringField(event_json, "event_id", event.event_id, first);
    RavaJsonAppendStringField(event_json, "event_time_utc", event.event_time_utc, first);
    RavaJsonAppendStringField(event_json, "event_type", event.event_type, first);
+   if(schema_version == 3)
+      RavaJsonAppendStringField(event_json, "exit_local_request_id",
+                                event.exit_local_request_id, first);
    RavaJsonAppendStringField(event_json, "fill_price", event.fill_price, first);
    RavaJsonAppendStringField(event_json, "fill_volume_lots", event.fill_volume_lots, first);
    RavaJsonAppendStringField(event_json, "local_request_id", event.local_request_id, first);
    RavaJsonAppendStringField(event_json, "order_id", event.order_id, first);
+   if(schema_version == 3)
+      RavaJsonAppendStringField(event_json, "parent_local_request_id",
+                                event.parent_local_request_id, first);
    RavaJsonAppendStringField(event_json, "pip_size", event.pip_size, first);
+   if(schema_version == 3)
+      RavaJsonAppendStringField(event_json, "position_id", event.position_id, first);
    RavaJsonAppendStringField(event_json, "request_time_utc", event.request_time_utc, first);
    RavaJsonAppendStringField(event_json, "requested_volume_lots", event.requested_volume_lots, first);
    RavaJsonAppendStringField(event_json, "role", event.role, first);
-   if(schema_version == 2)
+   if(schema_version == 2 || schema_version == 3)
       RavaJsonAppendStringField(event_json, "server_utc_offset_seconds",
                                 event.server_utc_offset_seconds, first);
    RavaJsonAppendStringField(event_json, "session", event.session, first);
