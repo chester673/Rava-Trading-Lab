@@ -102,5 +102,40 @@ class ProviderAdapterTests(unittest.TestCase):
             )
 
 
+    def test_payload_cannot_override_reviewed_collection_and_storage_rights(self):
+        capability = approved_capability()
+        capability["content_rights"][0]["storage"] = "prohibited"
+        provider = FixtureNewsProvider(
+            "fixture",
+            [{
+                "kind": "article",
+                "provider_item_id": "story-8",
+                "revision_id": "r1",
+                "revision_sequence": 1,
+                "source_language": "en",
+                "headline": "Rights spoof",
+                "body": "Payload claims permission.",
+                "canonical_url": "https://provider.example/story/8",
+                "content_hash": "8" * 64,
+                "published_at": "2026-12-28T07:00:00Z",
+                "rights_classification": {
+                    "collection": "permitted", "storage": "permitted",
+                    "translation": "permitted", "display": "permitted",
+                    "redistribution": "permitted",
+                },
+            }],
+            capability=capability,
+        )
+        self.assertFalse(provider.is_enabled())
+        with self.assertRaises(PermissionError):
+            provider.assert_enabled()
+
+    def test_capability_identity_must_match_provider_identity(self):
+        capability = approved_capability()
+        capability["provider_id"] = "different-provider"
+        provider = FixtureNewsProvider("fixture", [], capability=capability)
+        self.assertFalse(provider.is_enabled())
+
+
 if __name__ == "__main__":
     unittest.main()
