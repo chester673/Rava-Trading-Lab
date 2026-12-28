@@ -13,7 +13,7 @@ from read_api import NewsReadAccessError, NewsReadService
 def source_record(**rights):
     classification = {
         "collection": "permitted", "storage": "permitted",
-        "translation": "permitted", "display": "permitted",
+        "internal_research": "unknown", "translation": "permitted", "display": "permitted",
         "redistribution": "permitted",
     }
     classification.update(rights)
