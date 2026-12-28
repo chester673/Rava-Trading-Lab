@@ -652,6 +652,13 @@ bool SubmitTimedClose(const ulong ticket)
       return false;
    }
    g_timed_close_order_id = order_id;
+   if(!AppendRequest(order_id, side, "timed_exit", tick.bid, tick.ask,
+                     position_volume, request_time))
+   {
+      g_halted = true;
+      Print("Rava collector halted: accepted timed-exit request could not be exported; journal remains authoritative.");
+      return false;
+   }
    if(result.retcode == TRADE_RETCODE_DONE_PARTIAL ||
       result.retcode == TRADE_RETCODE_PLACED)
    {
@@ -768,6 +775,13 @@ void TrySubmitExperiment()
       return;
    }
    string request_time = IsoUtc(TimeTradeServer());
+   datetime request_time_utc = 0;
+   if(!ParseIsoUtc(request_time, request_time_utc))
+   {
+      g_halted = true;
+      Print("Rava collector halted: generated entry request UTC timestamp is invalid.");
+      return;
+   }
    string local_request_id, client_tag;
    if(!CreateRequestIdentity(local_request_id, client_tag))
    {
@@ -822,6 +836,13 @@ void TrySubmitExperiment()
    {
       g_halted = true;
       Print("Rava collector halted: could not persist experiment count/cooldown.");
+      return;
+   }
+   if(!AppendRequest(order_id, side, "entry", tick.bid, tick.ask,
+                     LotsPerExperiment, request_time))
+   {
+      g_halted = true;
+      Print("Rava collector halted: accepted entry request could not be exported; journal remains authoritative.");
       return;
    }
 }
