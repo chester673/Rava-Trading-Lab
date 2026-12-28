@@ -64,3 +64,12 @@ and glossary-controlled economic event labels. Passing that gate is not proof
 of semantic translation quality. Automated translations remain pending review.
 No translation provider is selected or enabled, and no content may be
 translated or stored unless the provider rights gate explicitly permits it.
+
+## RNI instrument master and relevance persistence
+
+Migration `0003_news_instruments.sql` adds canonical broker-independent
+instrument identities, provider/broker aliases with effective dates, and
+revision-linked relevance assessments. Ambiguous aliases are intentionally
+permitted in the data model so the resolver can return an explicit ambiguous
+result rather than guessing. Relevance records retain their evidence and
+method version.
