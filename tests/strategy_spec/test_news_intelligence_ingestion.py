@@ -134,6 +134,20 @@ class RevisionAwareIngestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retry.duplicates, 1)
         self.assertEqual(len(await repo.list_revisions()), 2)
 
+    async def test_failed_batch_rolls_back_revisions_and_checkpoint_atomically(self):
+        repo = InMemoryNewsRepository(fail_on_write_number=2)
+        provider = FixtureNewsProvider("fixture", [
+            item(),
+            item("rev-2", 2, "2026-12-27T09:15:00Z", "Corrected", "Corrected.", "rev-1"),
+        ], next_cursor="cursor-after")
+        with self.assertRaises(IngestionError):
+            await ingest_batch(
+                provider, repo, None,
+                now=datetime(2026, 12, 28, tzinfo=timezone.utc),
+            )
+        self.assertEqual(await repo.list_revisions(), [])
+        self.assertIsNone(await repo.get_cursor("fixture"))
+
     async def test_rate_limit_does_not_mark_old_data_fresh(self):
         repo = InMemoryNewsRepository()
         await repo.seed(item())
