@@ -505,15 +505,28 @@ bool AppendRequest(const ulong order_id, const string side, const string role,
    int handle = OpenCsv("Rava_XAUUSD_requests.csv");
    if(handle == INVALID_HANDLE)
       return false;
-   if(FileSize(handle) == 0)
-      FileWrite(handle, "request_time_utc", "broker", "account_type", "account_mode",
-                "symbol", "side", "role", "bid", "ask", "volume_lots",
-                "pip_size", "order_id", "session", "volatility_regime");
-   FileWrite(handle, request_time, AccountInfoString(ACCOUNT_COMPANY),
-             AccountTypeLabel, "demo", RAVA_SYMBOL, side, role, bid, ask,
-             volume, PipSize, order_id, SessionLabel, VolatilityRegimeLabel);
+   ulong initial_size = FileSize(handle);
+   ResetLastError();
+   uint header_written = 1;
+   if(initial_size == 0)
+      header_written = FileWrite(handle, "request_time_utc", "broker", "account_type", "account_mode",
+                                 "symbol", "side", "role", "bid", "ask", "volume_lots",
+                                 "pip_size", "order_id", "session", "volatility_regime");
+   uint row_written = FileWrite(handle, request_time, AccountInfoString(ACCOUNT_COMPANY),
+                                AccountTypeLabel, "demo", RAVA_SYMBOL, side, role, bid, ask,
+                                volume, PipSize, order_id, SessionLabel, VolatilityRegimeLabel);
+   int write_error = GetLastError();
+   ResetLastError();
    FileFlush(handle);
+   int flush_error = GetLastError();
+   ulong final_size = FileSize(handle);
    FileClose(handle);
+   if(header_written == 0 || row_written == 0 || write_error != 0 ||
+      flush_error != 0 || final_size <= initial_size)
+   {
+      Print("Rava collector could not persist request CSV row; journal remains authoritative.");
+      return false;
+   }
    return true;
 }
 
@@ -525,21 +538,34 @@ bool AppendFill(const ulong deal_id, const ulong order_id, const string side,
    int handle = OpenCsv("Rava_XAUUSD_fills.csv");
    if(handle == INVALID_HANDLE)
       return false;
-   if(FileSize(handle) == 0)
-      FileWrite(handle, "timestamp", "broker", "account_type", "account_mode",
-                "symbol", "session", "side", "execution_type", "bid", "ask",
-                "reference_price", "fill_price", "spread_price", "volume_lots",
-                "pip_size", "volatility_regime", "deal_id", "order_id",
-                "order_role", "request_time_utc", "deal_time_msc");
+   ulong initial_size = FileSize(handle);
+   ResetLastError();
+   uint header_written = 1;
+   if(initial_size == 0)
+      header_written = FileWrite(handle, "timestamp", "broker", "account_type", "account_mode",
+                                 "symbol", "session", "side", "execution_type", "bid", "ask",
+                                 "reference_price", "fill_price", "spread_price", "volume_lots",
+                                 "pip_size", "volatility_regime", "deal_id", "order_id",
+                                 "order_role", "request_time_utc", "deal_time_msc");
    double reference_price = (side == "buy" ? ask : bid);
    datetime deal_server_time = (datetime)(deal_time_msc / 1000);
-   FileWrite(handle, IsoUtc(deal_server_time), AccountInfoString(ACCOUNT_COMPANY),
-             AccountTypeLabel, "demo", RAVA_SYMBOL, SessionLabel, side, "market",
-             bid, ask, reference_price, fill_price, ask - bid, volume, PipSize,
-             VolatilityRegimeLabel, deal_id, order_id, role, request_time,
-             deal_time_msc);
+   uint row_written = FileWrite(handle, IsoUtc(deal_server_time), AccountInfoString(ACCOUNT_COMPANY),
+                                AccountTypeLabel, "demo", RAVA_SYMBOL, SessionLabel, side, "market",
+                                bid, ask, reference_price, fill_price, ask - bid, volume, PipSize,
+                                VolatilityRegimeLabel, deal_id, order_id, role, request_time,
+                                deal_time_msc);
+   int write_error = GetLastError();
+   ResetLastError();
    FileFlush(handle);
+   int flush_error = GetLastError();
+   ulong final_size = FileSize(handle);
    FileClose(handle);
+   if(header_written == 0 || row_written == 0 || write_error != 0 ||
+      flush_error != 0 || final_size <= initial_size)
+   {
+      Print("Rava collector could not persist fill CSV row; journal remains authoritative.");
+      return false;
+   }
    return true;
 }
 
