@@ -184,7 +184,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         load = EA[EA.index("bool LoadPersistentCount()"):EA.index("bool PersistCount()")]
         self.assertRegex(
             load,
-            r"g_experiments_sent\\s*!=\\s*g_recovered_entry_request_count"
+            r"g_experiments_sent\s*!=\s*g_recovered_entry_request_count"
         )
 
     def test_native_recovery_exposes_latest_entry_request_utc(self):
@@ -209,7 +209,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("TimeGMT()", entry)
         self.assertNotIn("(TimeCurrent() - g_last_entry_time)", entry)
         self.assertIn("request_time", entry)
-        self.assertRegex(entry, r"g_last_entry_time\\s*=\\s*.*request_time")
+        self.assertRegex(entry, r"g_last_entry_time\s*=\s*.*request_time")
 
 if __name__ == "__main__":
     unittest.main()
