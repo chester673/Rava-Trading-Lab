@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "strategy-spec"))
 
 from mt5_execution_journal import (
-    MT5JournalError, recover_mt5_demo_journal, write_recovered_csvs,
+    MT5JournalError, append_event, recover_mt5_demo_journal,
+    replay_journal, write_recovered_csvs,
 )
 
 
@@ -214,6 +215,42 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
             recovery = recover_mt5_demo_journal(entry_journal() + [exit_event()])
             with self.assertRaisesRegex(MT5JournalError, "exit CSV"):
                 write_recovered_csvs(recovery, root / "r.csv", root / "f.csv")
+
+
+
+    def test_mixed_v2_and_v3_frames_replay_and_recover_position_exit(self):
+        import json
+        import tempfile
+
+        events = entry_journal() + [exit_event()]
+        # Keep the request and its order binding in their exact legacy v2 shape.
+        legacy = [dict(events[0]), dict(events[1])]
+        for row in legacy:
+            for field in ("position_id", "deal_reason", "deal_reason_code", "exit_local_request_id"):
+                row.pop(field)
+        events = legacy + events[2:]
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "mixed.journal"
+            for event in events:
+                append_event(journal, event)
+            replayed = replay_journal(journal)
+            self.assertEqual(replayed, events)
+            frames = journal.read_bytes().splitlines()
+            first = json.loads(frames[0][74:])
+            third = json.loads(frames[2][74:])
+            self.assertEqual(first["schema_version"], 2)
+            self.assertEqual(third["schema_version"], 3)
+            result = recover_mt5_demo_journal(replayed)
+            self.assertEqual(result["exit_rows"][0]["position_id"], "9001")
+
+    def test_v3_append_rejects_missing_position_lineage_fields(self):
+        import tempfile
+        event = exit_event()
+        event.pop("position_id")
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "invalid-v3.journal"
+            with self.assertRaisesRegex(MT5JournalError, "position metadata"):
+                append_event(journal, event)
 
 
 
