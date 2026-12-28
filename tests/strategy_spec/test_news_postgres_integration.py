@@ -292,7 +292,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(expired)
         self.assertEqual(linked["instrument_id"], "metal-xauusd")
         self.assertEqual(float(linked["relevance_score"]), 0.95)
-        self.assertEqual(linked["evidence"], ["commodity:gold"])
+        self.assertEqual(json.loads(linked["evidence"]), ["commodity:gold"])
 
 
 if __name__ == "__main__":
