@@ -179,12 +179,13 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
             journal = Path(directory) / "new.journal"
             append_event(journal, event)
             raw = journal.read_bytes()
+            replayed = replay_journal(journal)
         header_end = raw.index(b":", 9) + 1
         payload_length = int(raw[:8], 16)
         payload = json.loads(raw[header_end:header_end + payload_length])
         self.assertEqual(payload["schema_version"], 2)
         self.assertEqual(list(payload["event"]), sorted(payload["event"]))
-        self.assertEqual(replay_journal(journal), [event])
+        self.assertEqual(replayed, [event])
 
     def test_observed_deal_utc_preserves_millisecond_precision(self):
         rows = [
