@@ -191,3 +191,19 @@ Focused tests cover fixed headers, row content, byte-identical repeated exports,
 The Python module now exposes `run_mt5_recovery_gate(...)`. It requires an explicit `history_complete=True` confirmation from its future MT5 adapter; absent payloads or unconfirmed history fail closed. On confirmed history it replays the journal, runs exact order/deal reconciliation, appends recovered events idempotently, replays the durable journal again, rebuilds both CSV projections, and returns `ready=True` only when no prepared request remains unresolved. It never submits an order. Four focused tests cover unconfirmed history, missing history payload, confirmed empty history, and a prepared request with no exact broker-order match.
 
 This is not yet wired into MQL5 `OnInit`. The EA continues to refuse startup when a prior journal exists. A real MT5 adapter must establish that both relevant history queries succeeded and normalize broker order/deal fields before this gate can be called. Until then, `ready=True` from the Python helper is only a unit-testable orchestration result, not permission for the EA to trade.
+
+
+### Native MQL5 CSV projection implementation (offline source only)
+
+The branch now contains `mt5/Rava_Journal_Csv.mqh`. It projects the validated journal into the same 14-column request and 21-column fill schemas used by the Python collector contracts:
+
+- Request rows are reconstructed from `REQUEST_PREPARED` plus the exact `ORDER_BOUND` / `ORDER_RECOVERED` event for that local request.
+- Each `DEAL_RECORDED` event produces its own fill row. Partial deals are not aggregated or collapsed.
+- The exporter requires a successful native recovery state, zero unresolved requests, and no incomplete journal tail before writing.
+- Headers and rows use fixed field order, RFC-style quote escaping, UTF-8 bytes, and LF line endings. Price fields use the active XAUUSD chart precision; lot and pip values use eight decimal places.
+- Both complete projections are rendered and written to staging files before either existing CSV destination is replaced. Each destination replacement is a separate `FileMove`; the pair is not transactionally atomic. If the process stops between replacements, the journal remains authoritative and the next complete recovery/export repairs both projections.
+- MQL5 `FileFlush` has no success return value. The writer checks the number of bytes written and the staged file size, but this is not equivalent to Python `fsync` durability and remains subject to terminal crash/restart validation.
+
+Recovered deal timestamps are converted once from broker server time to UTC when the missing `DEAL_RECORDED` event is appended, then persisted in `event_time_utc`. CSV regeneration reuses that persisted value so repeated exports remain deterministic. The conversion uses the server/GMT offset available at recovery time; historical broker DST changes can make the UTC conversion ambiguous and must be checked against the broker's historical timezone behavior.
+
+These are offline source-contract changes only. The new CSV header is not yet included in the EA's startup path; Task 5 must call the exporter only after native replay and exact broker reconciliation, then restore runtime state. No MetaEditor compile or MT5 terminal execution has been performed. The experiment switch remains disabled by default.
