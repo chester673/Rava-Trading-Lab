@@ -158,5 +158,24 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
             persist.index("GlobalVariableSet(CountKey()")
         )
 
+    def test_timed_close_manager_waits_when_order_state_is_not_final(self):
+        manage = EA[EA.index("void ManageOurPosition()"):EA.index("void TrySubmitExperiment()")]
+        self.assertIn("if(!RefreshTimedCloseState())", manage)
+        self.assertIn("return;", manage)
+
+    def test_terminal_nonfilled_timed_close_halts_without_retry(self):
+        refresh = EA[EA.index("bool RefreshTimedCloseState()"):EA.index("void ManageOurPosition()")]
+        self.assertIn("ORDER_STATE_CANCELED", refresh)
+        self.assertIn("ORDER_STATE_REJECTED", refresh)
+        self.assertIn("ORDER_STATE_EXPIRED", refresh)
+        self.assertIn("g_halted = true;", refresh)
+        self.assertIn("return false;", refresh)
+
+    def test_filled_timed_close_requires_position_to_be_gone(self):
+        refresh = EA[EA.index("bool RefreshTimedCloseState()"):EA.index("void ManageOurPosition()")]
+        self.assertIn("close_state == ORDER_STATE_FILLED", refresh)
+        self.assertIn("CountOurPositions()", refresh)
+        self.assertIn("g_halted = true;", refresh)
+
 if __name__ == "__main__":
     unittest.main()
