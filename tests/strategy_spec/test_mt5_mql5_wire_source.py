@@ -1,0 +1,67 @@
+"""Static contract checks for the MQL5 journal writer and golden script.
+
+These checks do not replace MetaEditor compilation or terminal execution.
+"""
+import hashlib
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MT5_DIR = ROOT / "mt5"
+sys.path.insert(0, str(ROOT / "strategy-spec"))
+
+from mt5_execution_journal import replay_journal
+
+
+class MQL5JournalWireSourceTests(unittest.TestCase):
+    def test_writer_uses_utf8_sha256_binary_append_and_flush(self):
+        source = (MT5_DIR / "Rava_Journal_Wire.mqh").read_text(encoding="utf-8")
+        for required in (
+            "CP_UTF8",
+            "CRYPT_HASH_SHA256",
+            "FILE_BIN",
+            "FileWriteArray",
+            "FileFlush",
+            "SEEK_END",
+            "schema_version",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, source)
+
+    def test_mql5_golden_script_embeds_python_compatible_record(self):
+        source = (MT5_DIR / "tests" / "Rava_Journal_Wire_Golden.mq5").read_text(
+            encoding="utf-8"
+        )
+        expected_payload = (
+            b'{"event":{"event_id":"WIRE-1","event_time_utc":'
+            b'"2026-12-28T00:00:00Z","event_type":"REQUEST_PREPARED"},'
+            b'"schema_version":1}'
+        )
+        expected_header = (
+            f"{len(expected_payload):08x}:"
+            f"{hashlib.sha256(expected_payload).hexdigest()}:"
+        )
+        self.assertIn(expected_header, source)
+        self.assertIn('Print("PASS: MQL5 journal record matches Python golden wire vector byte-for-byte.")', source)
+
+        # The independent Python reader must accept the exact bytes that the
+        # MQL5 script expects to produce.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mql5-golden.journal"
+            path.write_bytes(expected_header.encode("ascii") + expected_payload + b"\\n")
+            self.assertEqual(
+                replay_journal(path),
+                [{
+                    "event_id": "WIRE-1",
+                    "event_time_utc": "2026-12-28T00:00:00Z",
+                    "event_type": "REQUEST_PREPARED",
+                }],
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
