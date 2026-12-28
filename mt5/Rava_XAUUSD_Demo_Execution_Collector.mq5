@@ -545,7 +545,8 @@ bool AppendPositionExitRecorded(
    const long deal_time_msc,
    const string deal_time_utc,
    const int deal_server_utc_offset_seconds,
-   const string event_time)
+   const string event_time,
+   RavaJournalEvent &event)
 {
    if(exit_order_id == 0 || deal_id == 0 || position_id <= 0 ||
       deal_reason_code < 0 || entry_snapshot.role != "entry" ||
@@ -553,7 +554,7 @@ bool AppendPositionExitRecorded(
       (exit_side != "buy" && exit_side != "sell"))
       return false;
 
-   RavaJournalEvent event;
+   ZeroMemory(event);
    event.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
    event.account_mode = "";
    event.account_type = "";
