@@ -11,8 +11,9 @@
 #define RAVA_JOURNAL_FRAME_HEADER_SIZE 74
 #define RAVA_JOURNAL_EVENT_FIELD_COUNT 24
 
-struct RavaJournalReplayResult
+class RavaJournalReplayResult
 {
+public:
    RavaJournalEvent events[];
    int valid_byte_boundary;
    bool incomplete_final_record;
@@ -43,6 +44,8 @@ bool RavaJournalParseHexLength(const uchar &bytes[], const int offset,
    {
       int digit = 0;
       if(!RavaJournalHexDigit(bytes[offset + i], digit))
+         return false;
+      if(payload_length > (2147483647 - digit) / 16)
          return false;
       payload_length = payload_length * 16 + digit;
    }
@@ -386,6 +389,7 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
          return false;
       }
 
+      bool duplicate_event_id = false;
       for(int prior = 0; prior < i; prior++)
       {
          if(result.events[prior].event_id == current.event_id)
@@ -395,10 +399,13 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
                reason = "conflicting duplicate event_id";
                return false;
             }
-            // Exact duplicate event IDs are idempotent.
+            // Exact duplicate event IDs are idempotent and replay only once.
+            duplicate_event_id = true;
             break;
          }
       }
+      if(duplicate_event_id)
+         continue;
 
       if(current.event_type == "REQUEST_PREPARED")
       {
