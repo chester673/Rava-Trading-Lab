@@ -248,7 +248,7 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         ):
             with self.subTest(token=token):
                 self.assertIn(token, source)
-        self.assertRegex(source, r"(?s)RavaRebuildRecoveredCsvs\\(.*?stage.*?request.*?stage.*?fill")
+        self.assertRegex(source, r"(?s)RavaRebuildRecoveredCsvs\(.*?stage.*?request.*?stage.*?fill")
 
     def test_native_exporter_refuses_unresolved_or_torn_journal(self):
         source = self.csv_source()
