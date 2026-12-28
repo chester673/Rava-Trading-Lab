@@ -153,8 +153,8 @@ class MarketReactionTests(unittest.TestCase):
         bars = [
             bar("09:55", "10:00", "100", spread="2"),
             bar("10:00", "10:05", "100.2", spread="2"),
-            bar("10:05", "10:10", "101", spread="4", high="101.5", low="100.1"),
-            bar("10:10", "10:15", "102", spread="5", high="102.5", low="100.8"),
+            bar("10:05", "10:10", "101", spread="4", high="101.5", low="99.9"),
+            bar("10:10", "10:15", "102", spread="5", high="102.5", low="99.8"),
         ]
         results = measure_market_reaction(
             "2026-12-28T10:05:00Z", bars,
