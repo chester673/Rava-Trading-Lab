@@ -200,3 +200,17 @@ class JournalFileTests(unittest.TestCase):
             with self.assertRaisesRegex(MT5JournalError, "event_id"):
                 append_event(journal, dict(event, bid="2649.99"))
             self.assertEqual(replay_journal(journal), [event])
+
+
+class JournalStateIntegrityTests(unittest.TestCase):
+    def test_conflicting_request_state_reuse_of_event_id_is_rejected(self):
+        prepared_row = prepared()
+        bound_row = ack(kind="ORDER_BOUND")
+        final_row = ack(event_id="EV-4", kind="REQUEST_STATE")
+        final_row["state"] = "finalized"
+        conflicting = dict(final_row, state="cancelled")
+
+        with self.assertRaisesRegex(MT5JournalError, "event_id"):
+            recover_mt5_demo_journal([
+                prepared_row, bound_row, final_row, conflicting
+            ])
