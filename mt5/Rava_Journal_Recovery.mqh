@@ -1258,6 +1258,8 @@ struct RavaRecoveredQuoteSnapshot
    string request_time;
    string local_request_id;
    string client_tag;
+   long position_id;
+   string parent_local_request_id;
 };
 
 struct RavaRecoveryResult
@@ -1356,6 +1358,46 @@ bool RavaNativeBuildRuntimeState(const RavaJournalReplayResult &journal,
       item.request_time = prepared.request_time_utc;
       item.local_request_id = prepared.local_request_id;
       item.client_tag = prepared.client_tag;
+      item.position_id = 0;
+      item.parent_local_request_id = prepared.parent_local_request_id;
+      if(prepared.role == "entry")
+      {
+         for(int deal_index = 0; deal_index < ArraySize(journal.events); deal_index++)
+         {
+            const RavaJournalEvent entry_deal = journal.events[deal_index];
+            if(entry_deal.event_type != "DEAL_RECORDED" ||
+               entry_deal.local_request_id != prepared.local_request_id ||
+               entry_deal.schema_version != 3)
+               continue;
+            long observed_position = StringToInteger(entry_deal.position_id);
+            if(observed_position <= 0 ||
+               (item.position_id != 0 && item.position_id != observed_position))
+               return false;
+            item.position_id = observed_position;
+         }
+      }
+      else if(prepared.role == "timed_exit")
+      {
+         item.position_id = StringToInteger(prepared.position_id);
+         int parent_index = -1;
+         if(item.position_id <= 0 ||
+            !RavaJournalFindPrepared(journal.events, i,
+                                     prepared.parent_local_request_id,
+                                     parent_index) ||
+            journal.events[parent_index].role != "entry")
+            return false;
+         bool parent_position_found = false;
+         for(int deal_index = 0; deal_index < ArraySize(journal.events); deal_index++)
+         {
+            const RavaJournalEvent entry_deal = journal.events[deal_index];
+            if(entry_deal.event_type == "DEAL_RECORDED" &&
+               entry_deal.local_request_id == prepared.parent_local_request_id &&
+               entry_deal.position_id == prepared.position_id)
+               parent_position_found = true;
+         }
+         if(!parent_position_found)
+            return false;
+      }
       if(item.order_id == 0)
          return false;
 
