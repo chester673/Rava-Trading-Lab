@@ -132,12 +132,11 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
         fill = result["fill_rows"][0]
         self.assertEqual(fill["timestamp"], "2026-12-27T10:00:01Z")
         self.assertEqual(fill["deal_time_msc"], "1798365601000")
-        self.assertEqual(fill["deal_time_utc"], "")
-        self.assertEqual(fill["deal_server_utc_offset_seconds"], "")
-        self.assertEqual(fill["deal_time_utc_status"], "unknown")
+        self.assertEqual(fill.get("deal_time_utc"), "")
+        self.assertEqual(fill.get("deal_server_utc_offset_seconds"), "")
+        self.assertEqual(fill.get("deal_time_utc_status"), "unknown")
 
     def test_mixed_v1_and_v2_records_replay_in_append_order(self):
-        prepared = with_v2_metadata(prepared_v1(), request_offset="3600")
         bound = with_v2_metadata(order_bound_v1())
         deal = with_v2_metadata(
             deal_v1(),
@@ -152,16 +151,19 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
                 + framed_record(bound, 2)
                 + framed_record(deal, 2)
             )
-            replayed = replay_journal(journal)
+            try:
+                replayed = replay_journal(journal)
+            except MT5JournalError as exc:
+                self.fail(f"mixed v1/v2 journal should replay: {exc}")
 
         self.assertEqual([row["event_id"] for row in replayed],
                          ["EV-1", "EV-2", "EV-3"])
         result = recover_mt5_demo_journal(replayed)
         fill = result["fill_rows"][0]
         self.assertEqual(fill["timestamp"], "2026-12-27T10:00:01Z")
-        self.assertEqual(fill["deal_time_utc"], "2026-12-27T09:00:01Z")
-        self.assertEqual(fill["deal_server_utc_offset_seconds"], "3600")
-        self.assertEqual(fill["deal_time_utc_status"], "observed")
+        self.assertEqual(fill.get("deal_time_utc"), "2026-12-27T09:00:01Z")
+        self.assertEqual(fill.get("deal_server_utc_offset_seconds"), "3600")
+        self.assertEqual(fill.get("deal_time_utc_status"), "observed")
 
     def test_new_appends_use_schema_v2_and_sorted_event_keys(self):
         event = with_v2_metadata(prepared_v1(), request_offset="3600")
@@ -214,9 +216,9 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
         result = recover_mt5_demo_journal(rows)
         fill = result["fill_rows"][0]
         self.assertEqual(fill["deal_time_msc"], "1798365601000")
-        self.assertEqual(fill["deal_time_utc"], "")
-        self.assertEqual(fill["deal_server_utc_offset_seconds"], "")
-        self.assertEqual(fill["deal_time_utc_status"], "unknown")
+        self.assertEqual(fill.get("deal_time_utc"), "")
+        self.assertEqual(fill.get("deal_server_utc_offset_seconds"), "")
+        self.assertEqual(fill.get("deal_time_utc_status"), "unknown")
 
     def test_unknown_status_rejects_fabricated_execution_utc(self):
         rows = [
