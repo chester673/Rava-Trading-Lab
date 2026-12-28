@@ -1716,6 +1716,8 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          recovered.broker = "";
          recovered.client_tag = prepared.client_tag;
          recovered.deal_id = "";
+         recovered.deal_reason = "";
+         recovered.deal_reason_code = "";
          recovered.deal_server_utc_offset_seconds = "";
          recovered.deal_time_msc = "";
          recovered.deal_time_utc = "";
@@ -1723,11 +1725,14 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          recovered.event_id = "RECOVERED-ORDER-" + ticket;
          recovered.event_time_utc = RavaRecoveryObservationUtc();
          recovered.event_type = "ORDER_RECOVERED";
+         recovered.exit_local_request_id = "";
          recovered.fill_price = "";
          recovered.fill_volume_lots = "";
          recovered.local_request_id = prepared.local_request_id;
          recovered.order_id = ticket;
+         recovered.parent_local_request_id = "";
          recovered.pip_size = "";
+         recovered.position_id = "";
          recovered.request_time_utc = "";
          recovered.requested_volume_lots = "";
          recovered.role = "";
@@ -1945,6 +1950,8 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
             finalized.broker = "";
             finalized.client_tag = "";
             finalized.deal_id = "";
+            finalized.deal_reason = "";
+            finalized.deal_reason_code = "";
             finalized.deal_server_utc_offset_seconds = "";
             finalized.deal_time_msc = "";
             finalized.deal_time_utc = "";
@@ -1952,11 +1959,14 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
             finalized.event_id = prepared.local_request_id + "-FINAL-" + ticket;
             finalized.event_time_utc = RavaRecoveryObservationUtc();
             finalized.event_type = "REQUEST_STATE";
+            finalized.exit_local_request_id = "";
             finalized.fill_price = "";
             finalized.fill_volume_lots = "";
             finalized.local_request_id = prepared.local_request_id;
             finalized.order_id = ticket;
+            finalized.parent_local_request_id = "";
             finalized.pip_size = "";
+            finalized.position_id = "";
             finalized.request_time_utc = "";
             finalized.requested_volume_lots = "";
             finalized.role = "";
