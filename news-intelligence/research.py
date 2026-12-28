@@ -102,6 +102,19 @@ def _derivative_at_or_before(item: Any, cutoff: datetime, *fields: str) -> bool:
     return True
 
 
+_REQUIRED_SOURCE_RIGHTS = frozenset({
+    "collection", "storage", "internal_research",
+    "translation", "display", "redistribution",
+})
+
+
+def _source_rights(source: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    rights = source.get("rights_classification")
+    if not isinstance(rights, Mapping) or set(rights) != _REQUIRED_SOURCE_RIGHTS:
+        return None
+    return rights
+
+
 def _relevance_rank(candidate: Mapping[str, Any]) -> tuple[datetime, datetime]:
     """Rank eligible relevance assessments by their point-in-time recency."""
     relevance = candidate.get("relevance")
@@ -142,6 +155,16 @@ def build_research_snapshot(
         relevance = candidate.get("relevance")
         if not isinstance(source, dict):
             limitations.add("source_missing")
+            continue
+        rights = _source_rights(source)
+        if rights is None:
+            limitations.add("source_rights_missing_or_invalid")
+            continue
+        if rights["collection"] != "permitted" or rights["storage"] != "permitted":
+            limitations.add("source_collection_or_storage_not_permitted")
+            continue
+        if rights["internal_research"] != "permitted":
+            limitations.add("internal_research_not_permitted")
             continue
         if relevance is not None and not isinstance(relevance, dict):
             limitations.add("invalid_relevance_shape")
@@ -245,7 +268,8 @@ def build_research_snapshot(
             translation_rows = [candidate.get("translation")]
         eligible_translations = [
             row for row in translation_rows
-            if isinstance(row, dict)
+            if rights["translation"] == "permitted"
+            and isinstance(row, dict)
             and row.get("source_revision") == revision_id
             and _derivative_at_or_before(row, cutoff, "created_at")
         ]
@@ -260,7 +284,9 @@ def build_research_snapshot(
             ))
         else:
             translation = None
-            if any(row is not None for row in translation_rows):
+            if rights["translation"] != "permitted":
+                limitations.add(f"translation_rights_not_permitted:{provider_id}:{item_id}:{revision_id}")
+            elif any(row is not None for row in translation_rows):
                 limitations.add(f"translation_not_available_for_revision_at_cutoff:{provider_id}:{item_id}:{revision_id}")
 
         impact_rows = candidate.get("impacts")
