@@ -128,6 +128,46 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
         self.assertRegex(source, r"(?i)(0xd800|55296)")
         self.assertRegex(source, r"(?i)(0xdc00|56320)")
 
+    def test_native_reconciliation_uses_exact_ticket_or_unique_client_tag(self):
+        source = self.recovery_source()
+        for token in (
+            "bool RavaReconcileBrokerSnapshot(",
+            "active_orders",
+            "historical_orders",
+            "client_tag",
+            "RAVA_NATIVE_RECOVERY_AMBIGUOUS",
+            "ORDER_RECOVERED",
+            "DEAL_RECORDED",
+            "RavaJournalAppendCanonicalEvent",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+        self.assertRegex(source, r"(?i)(exact|ticket).{0,120}(match|correlat)")
+        self.assertRegex(source, r"(?i)(ambiguous|multiple).{0,120}(order|candidate)")
+
+    def test_native_reconciliation_checks_side_magic_volume_and_partial_fills(self):
+        source = self.recovery_source()
+        for token in (
+            "magic_number",
+            "initial_volume",
+            "current_volume",
+            "DEAL_TYPE_BUY",
+            "DEAL_TYPE_SELL",
+            "ORDER_STATE_FILLED",
+            "RAVA_NATIVE_RECOVERY_VOLUME_MISMATCH",
+            "filled_volume",
+            "requested_volume_lots",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+
+    def test_native_reconciliation_is_read_only_except_append_only_journal(self):
+        source = self.recovery_source()
+        for forbidden in ("OrderSend(", "CTrade.Buy(", "CTrade.Sell(", "PositionClose("):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, source)
+        self.assertIn("RavaJournalAppendCanonicalEvent", source)
+
 
 if __name__ == "__main__":
     unittest.main()
