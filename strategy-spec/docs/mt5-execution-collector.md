@@ -113,9 +113,11 @@ provenance columns, for 24 columns total:
 - `deal_server_utc_offset_seconds`
 - `deal_time_utc_status`
 
-The existing `timestamp` column remains the journal observation time for
-compatibility. It is not silently reinterpreted as execution UTC.
-`deal_time_msc` remains the raw broker-server timestamp.
+For schema-v2 rows, the existing `timestamp` column is the journal
+observation/recovery time. For legacy schema-v1 rows, the original stored
+`event_time_utc` value is preserved verbatim; its historical meaning may be
+affected by the old current-offset conversion and must not be treated as
+execution UTC. `deal_time_msc` remains the raw broker-server timestamp.
 
 `strategy-spec/mt5_execution_collector.py` accepts both legacy 21-column
 fills (treated as unknown execution UTC) and the new 24-column contract.
