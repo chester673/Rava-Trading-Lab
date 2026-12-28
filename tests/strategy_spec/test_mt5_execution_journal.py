@@ -237,3 +237,30 @@ class JournalWireCompatibilityTests(unittest.TestCase):
             append_event(journal_path, event)
             self.assertEqual(journal_path.read_bytes(), expected)
             self.assertEqual(replay_journal(journal_path), [event])
+
+
+class JournalTornTailAppendTests(unittest.TestCase):
+    def test_append_refuses_to_write_behind_incomplete_final_record(self):
+        """A torn tail must not become interior corruption after a later append."""
+        import tempfile
+        from pathlib import Path
+        from mt5_execution_journal import append_event, replay_journal
+
+        event = prepared()
+        second = prepared(
+            event_id="EV-SECOND",
+            local_id="REQ-SECOND",
+            client_tag="RAVA-REQ-0002",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "execution.journal"
+            append_event(journal, event)
+            with journal.open("ab") as handle:
+                handle.write(b"00000040:deadbeef")
+            original = journal.read_bytes()
+
+            with self.assertRaisesRegex(MT5JournalError, "incomplete|torn|tail"):
+                append_event(journal, second)
+
+            self.assertEqual(journal.read_bytes(), original)
+            self.assertEqual(replay_journal(journal), [event])
