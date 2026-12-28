@@ -9,6 +9,8 @@ import hashlib
 import json
 import math
 import os
+import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -23,6 +25,13 @@ MT5_JOURNAL_FIELDS = (
     "account_mode", "symbol", "side", "role", "bid", "ask",
     "requested_volume_lots", "pip_size", "session", "volatility_regime",
     "fill_price", "fill_volume_lots", "deal_time_msc",
+)
+
+ _TIMESTAMP_METADATA_FIELDS = (
+    "server_utc_offset_seconds",
+    "deal_time_utc",
+    "deal_server_utc_offset_seconds",
+    "deal_time_utc_status",
 )
 
 _REQUEST_FIELDS = (
@@ -49,6 +58,94 @@ def _number(row: Mapping[str, Any], field: str, *, positive: bool = False) -> fl
         qualifier = "finite and positive" if positive else "finite"
         raise MT5JournalError(f"{field} must be {qualifier}")
     return value
+
+
+
+def _canonical_utc(value: Any, field: str) -> datetime:
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z", value
+    ):
+        raise MT5JournalError(f"{field} must be canonical UTC")
+    fmt = "%Y-%m-%dT%H:%M:%S.%fZ" if "." in value else "%Y-%m-%dT%H:%M:%SZ"
+    try:
+        return datetime.strptime(value, fmt).replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise MT5JournalError(f"{field} must be a valid UTC timestamp") from exc
+
+
+def _canonical_utc_offset(value: Any, field: str) -> int:
+    if not isinstance(value, str) or not re.fullmatch(
+        r"(?:0|-[1-9][0-9]*|[1-9][0-9]*)", value
+    ):
+        raise MT5JournalError(f"{field} must be a canonical integer offset")
+    offset = int(value, 10)
+    if abs(offset) > 14 * 60 * 60:
+        raise MT5JournalError(f"{field} is outside the supported UTC offset range")
+    return offset
+
+
+def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
+    missing = [field for field in _TIMESTAMP_METADATA_FIELDS if field not in event]
+    if missing:
+        raise MT5JournalError(
+            "schema-v2 event missing timestamp metadata: " + ", ".join(missing)
+        )
+    for field in _TIMESTAMP_METADATA_FIELDS:
+        if not isinstance(event[field], str):
+            raise MT5JournalError(f"{field} must be a string")
+
+    event_type = _text(event, "event_type")
+    request_offset = event["server_utc_offset_seconds"]
+    deal_utc = event["deal_time_utc"]
+    deal_offset = event["deal_server_utc_offset_seconds"]
+    status = event["deal_time_utc_status"]
+
+    if event_type == "REQUEST_PREPARED":
+        _canonical_utc_offset(request_offset, "server_utc_offset_seconds")
+        if deal_utc or deal_offset or status:
+            raise MT5JournalError("REQUEST_PREPARED cannot contain deal timestamp metadata")
+        return
+
+    if event_type == "DEAL_RECORDED":
+        if request_offset:
+            raise MT5JournalError("DEAL_RECORDED cannot contain request offset metadata")
+        if status == "unknown":
+            if deal_utc or deal_offset:
+                raise MT5JournalError(
+                    "unknown deal timestamp must not contain fabricated UTC metadata"
+                )
+            return
+        if status != "observed":
+            raise MT5JournalError("deal_time_utc_status must be observed or unknown")
+        offset = _canonical_utc_offset(
+            deal_offset, "deal_server_utc_offset_seconds"
+        )
+        observed_utc = _canonical_utc(deal_utc, "deal_time_utc")
+        raw_msc = _text(event, "deal_time_msc")
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)", raw_msc):
+            raise MT5JournalError("deal_time_msc must be a canonical non-negative integer")
+        milliseconds = int(raw_msc, 10)
+        try:
+            seconds, remainder = divmod(milliseconds, 1000)
+            expected = (
+                datetime.fromtimestamp(seconds, tz=timezone.utc)
+                + timedelta(milliseconds=remainder)
+                - timedelta(seconds=offset)
+            )
+        except (OverflowError, OSError, ValueError) as exc:
+            raise MT5JournalError("deal_time_msc is outside the supported timestamp range") from exc
+        timespec = "milliseconds" if remainder else "seconds"
+        expected_text = expected.isoformat(timespec=timespec).replace("+00:00", "Z")
+        if observed_utc.isoformat(timespec=timespec).replace("+00:00", "Z") != expected_text:
+            raise MT5JournalError(
+                "deal_time_utc does not match deal_time_msc and its observed server offset"
+            )
+        return
+
+    if request_offset or deal_utc or deal_offset or status:
+        raise MT5JournalError(
+            f"{event_type} cannot contain request/deal timestamp metadata"
+        )
 
 
 def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
@@ -87,9 +184,16 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
         missing = [field for field in MT5_JOURNAL_FIELDS if field not in row]
         if missing:
             raise MT5JournalError("missing journal field(s): " + ", ".join(missing))
+        is_v2 = any(field in row for field in _TIMESTAMP_METADATA_FIELDS)
+        if is_v2:
+            _validate_v2_timestamp_metadata(row)
 
         event_id = _text(row, "event_id")
-        fingerprint = tuple((field, row.get(field)) for field in MT5_JOURNAL_FIELDS) + (("state", row.get("state")),)
+        fingerprint = (
+            tuple((field, row.get(field)) for field in MT5_JOURNAL_FIELDS)
+            + tuple((field, row.get(field)) for field in _TIMESTAMP_METADATA_FIELDS)
+            + (("state", row.get("state")),)
+        )
         if event_id in events:
             if events[event_id] != fingerprint:
                 raise MT5JournalError(f"conflicting duplicate event_id: {event_id}")
@@ -133,6 +237,9 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 "pip_size": pip_size,
                 "session": _text(row, "session"),
                 "volatility_regime": _text(row, "volatility_regime"),
+                "server_utc_offset_seconds": (
+                    row["server_utc_offset_seconds"] if is_v2 else ""
+                ),
                 "order_id": "",
             }
             continue
@@ -192,6 +299,13 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
 
             fill_rows.append({
                 "timestamp": _text(row, "event_time_utc"),
+                "deal_time_utc": row.get("deal_time_utc", ""),
+                "deal_server_utc_offset_seconds": row.get(
+                    "deal_server_utc_offset_seconds", ""
+                ),
+                "deal_time_utc_status": (
+                    row.get("deal_time_utc_status", "unknown")
+                ),
                 "broker": request["broker"],
                 "account_type": request["account_type"],
                 "account_mode": "demo",
@@ -247,7 +361,8 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
 
 # Binary JSONL framing: 8 hex payload-length bytes, ':', SHA-256 hex,
 # ':', UTF-8 JSON envelope, '\\n'. The envelope carries an explicit version.
-_JOURNAL_SCHEMA_VERSION = 1
+_JOURNAL_SCHEMA_VERSION = 2
+_SUPPORTED_JOURNAL_SCHEMA_VERSIONS = (1, 2)
 _JOURNAL_HEADER_SIZE = 8 + 1 + 64 + 1
 
 
@@ -295,6 +410,7 @@ def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None
     """
     if not isinstance(event, Mapping):
         raise MT5JournalError("journal event must be an object")
+    _validate_v2_timestamp_metadata(event)
     event_id = _text(event, "event_id")
     existing = replay_journal(path)
     for record in existing:
@@ -391,12 +507,19 @@ def replay_journal(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
             raise MT5JournalError("corrupt journal JSON payload") from exc
         if not isinstance(envelope, dict):
             raise MT5JournalError("journal envelope must be an object")
-        if envelope.get("schema_version") != _JOURNAL_SCHEMA_VERSION:
+        schema_version = envelope.get("schema_version")
+        if type(schema_version) is not int or schema_version not in _SUPPORTED_JOURNAL_SCHEMA_VERSIONS:
             raise MT5JournalError("unsupported journal schema_version")
         event = envelope.get("event")
         if not isinstance(event, dict):
             raise MT5JournalError("journal event payload must be an object")
         _text(event, "event_id")
+        if schema_version == 1 and any(
+            field in event for field in _TIMESTAMP_METADATA_FIELDS
+        ):
+            raise MT5JournalError("schema-v1 event contains schema-v2 timestamp metadata")
+        if schema_version == 2:
+            _validate_v2_timestamp_metadata(event)
         records.append(event)
         offset = payload_end + 1
 
