@@ -59,9 +59,42 @@ class InMemoryNewsRepository:
             if existing.get("content_hash") != record.get("content_hash"):
                 raise ValueError("revision identity reused with conflicting content hash")
             return False
+        # Enforce a single, monotonic revision chain within each provider item.
+        sequence = record.get("revision_sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError("revision_sequence must be a positive integer")
+        supersedes = record.get("supersedes_revision_id")
+        if sequence == 1 and supersedes is not None:
+            raise ValueError("initial revision cannot supersede another revision")
+        if sequence > 1:
+            if not isinstance(supersedes, str) or not supersedes:
+                raise ValueError("later revision must identify its predecessor")
+            predecessor_key = (key[0], key[1], supersedes)
+            predecessor = self._records.get(predecessor_key)
+            if predecessor is None:
+                raise ValueError("revision predecessor does not exist")
+            predecessor_sequence = predecessor.get("revision_sequence")
+            if (
+                isinstance(predecessor_sequence, bool)
+                or not isinstance(predecessor_sequence, int)
+                or predecessor_sequence >= sequence
+            ):
+                raise ValueError("revision sequence must increase beyond its predecessor")
+            latest_sequence = max(
+                (
+                    existing.get("revision_sequence")
+                    for existing_key, existing in self._records.items()
+                    if existing_key[:2] == key[:2]
+                    and isinstance(existing.get("revision_sequence"), int)
+                    and not isinstance(existing.get("revision_sequence"), bool)
+                ),
+                default=0,
+            )
+            if predecessor_sequence != latest_sequence:
+                raise ValueError("revision must supersede the latest stored revision")
         # A revision sequence is unique within one provider item.
         for other_key, other in self._records.items():
-            if other_key[:2] == key[:2] and other.get("revision_sequence") == record.get("revision_sequence"):
+            if other_key[:2] == key[:2] and other.get("revision_sequence") == sequence:
                 raise ValueError("revision sequence reused for a different revision")
         self._records[key] = deepcopy(record)
         return True
