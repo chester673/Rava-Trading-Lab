@@ -31,7 +31,7 @@ def item(revision_id="rev-1", sequence=1, published_at="2026-12-27T09:00:00Z",
         "provider_updated_at": published_at,
         "rights_classification": {
             "collection": "permitted", "storage": "permitted",
-            "translation": "unknown", "display": "unknown",
+            "internal_research": "unknown", "translation": "unknown", "display": "unknown",
             "redistribution": "prohibited",
         },
     }
