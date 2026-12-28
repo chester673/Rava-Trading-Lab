@@ -66,5 +66,30 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             )
 
 
+    def test_canonical_event_serializer_has_escape_and_sorted_key_contract(self):
+        source = (MT5_DIR / "Rava_Journal_Event.mqh").read_text(encoding="utf-8")
+        for required in (
+            "RavaJsonQuote",
+            "RavaJournalBuildCanonicalEvent",
+            'RavaJsonAppendStringField(event_json, "account_mode"',
+            'RavaJsonAppendStringField(event_json, "volatility_regime"',
+            'StringSubstr(value, i, 1)',
+            'StringFormat("\\\\u%04x"',
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, source)
+
+        keys = [
+            "account_mode", "account_type", "ask", "bid", "broker",
+            "client_tag", "deal_id", "deal_time_msc", "event_id",
+            "event_time_utc", "event_type", "fill_price",
+            "fill_volume_lots", "local_request_id", "order_id",
+            "pip_size", "request_time_utc", "requested_volume_lots",
+            "role", "session", "side", "state", "symbol",
+            "volatility_regime",
+        ]
+        self.assertEqual(keys, sorted(keys))
+
+
 if __name__ == "__main__":
     unittest.main()
