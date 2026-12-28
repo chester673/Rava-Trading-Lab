@@ -1,7 +1,7 @@
 # Rava News Intelligence — Provider Capability Matrix
 
 - **Reviewed:** 2026-12-28
-- **Scope:** Intended Rava use: backend collection, permitted retention, Persian translation/derived analysis, and display to Rava users.
+- **Scope:** Intended Rava use: backend collection, permitted retention, internal research/analysis, Persian translation/derived analysis, and separate display/redistribution to Rava users.
 - **Decision vocabulary:** `approved`, `approved_with_limits`, `rejected`, `pending_verification`.
 - **Important:** This is an engineering capability review, not legal advice. A provider is not production-approved until the relevant written terms, contract, and distribution rights are verified for the actual Rava deployment.
 
