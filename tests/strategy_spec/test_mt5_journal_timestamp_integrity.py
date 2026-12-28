@@ -1,0 +1,241 @@
+"""Behavioral tests for MT5 journal schema-v2 timestamp provenance."""
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "strategy-spec"))
+
+from mt5_execution_journal import (
+    MT5JournalError,
+    append_event,
+    recover_mt5_demo_journal,
+    replay_journal,
+)
+
+
+def base_event(event_id, event_type, **overrides):
+    row = {
+        "event_id": event_id,
+        "event_type": event_type,
+        "event_time_utc": "2026-12-27T10:00:01Z",
+        "local_request_id": "REQ-1",
+        "client_tag": "",
+        "order_id": "",
+        "deal_id": "",
+        "request_time_utc": "",
+        "broker": "",
+        "account_type": "",
+        "account_mode": "",
+        "symbol": "",
+        "side": "",
+        "role": "",
+        "bid": "",
+        "ask": "",
+        "requested_volume_lots": "",
+        "pip_size": "",
+        "session": "",
+        "volatility_regime": "",
+        "fill_price": "",
+        "fill_volume_lots": "",
+        "deal_time_msc": "",
+        "state": "",
+    }
+    row.update(overrides)
+    return row
+
+
+def prepared_v1():
+    return base_event(
+        "EV-1", "REQUEST_PREPARED",
+        event_time_utc="2026-12-27T10:00:00Z",
+        local_request_id="REQ-1",
+        client_tag="RAVA-REQ-0001",
+        request_time_utc="2026-12-27T10:00:00Z",
+        broker="Broker-A",
+        account_type="ECN",
+        account_mode="demo",
+        symbol="XAUUSD",
+        side="buy",
+        role="entry",
+        bid="2650.00",
+        ask="2650.20",
+        requested_volume_lots="0.01",
+        pip_size="0.01",
+        session="London",
+        volatility_regime="normal",
+    )
+
+
+def order_bound_v1():
+    return base_event(
+        "EV-2", "ORDER_BOUND",
+        event_time_utc="2026-12-27T10:00:00Z",
+        client_tag="RAVA-REQ-0001",
+        order_id="ORDER-1",
+    )
+
+
+def deal_v1():
+    return base_event(
+        "EV-3", "DEAL_RECORDED",
+        event_time_utc="2026-12-27T10:00:01Z",
+        order_id="ORDER-1",
+        deal_id="DEAL-1",
+        fill_price="2650.25",
+        fill_volume_lots="0.01",
+        deal_time_msc="1798365601000",
+    )
+
+
+def with_v2_metadata(event, *, request_offset="", deal_utc="",
+                     deal_offset="", utc_status=""):
+    result = dict(event)
+    result.update({
+        "server_utc_offset_seconds": request_offset,
+        "deal_time_utc": deal_utc,
+        "deal_server_utc_offset_seconds": deal_offset,
+        "deal_time_utc_status": utc_status,
+    })
+    return result
+
+
+def framed_record(event, version):
+    payload = json.dumps(
+        {"event": event, "schema_version": version},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return (
+        f"{len(payload):08x}:".encode("ascii")
+        + hashlib.sha256(payload).hexdigest().encode("ascii")
+        + b":"
+        + payload
+        + b"\\n"
+    )
+
+
+class MT5JournalTimestampIntegrityTests(unittest.TestCase):
+    def test_existing_v1_journal_replays_without_fabricating_deal_utc(self):
+        rows = [prepared_v1(), order_bound_v1(), deal_v1()]
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "legacy-v1.journal"
+            journal.write_bytes(b"".join(framed_record(row, 1) for row in rows))
+            replayed = replay_journal(journal)
+
+        result = recover_mt5_demo_journal(replayed)
+        fill = result["fill_rows"][0]
+        self.assertEqual(fill["timestamp"], "2026-12-27T10:00:01Z")
+        self.assertEqual(fill["deal_time_msc"], "1798365601000")
+        self.assertEqual(fill["deal_time_utc"], "")
+        self.assertEqual(fill["deal_server_utc_offset_seconds"], "")
+        self.assertEqual(fill["deal_time_utc_status"], "unknown")
+
+    def test_mixed_v1_and_v2_records_replay_in_append_order(self):
+        prepared = with_v2_metadata(prepared_v1(), request_offset="3600")
+        bound = with_v2_metadata(order_bound_v1())
+        deal = with_v2_metadata(
+            deal_v1(),
+            deal_utc="2026-12-27T09:00:01Z",
+            deal_offset="3600",
+            utc_status="observed",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "mixed.journal"
+            journal.write_bytes(
+                framed_record(prepared_v1(), 1)
+                + framed_record(bound, 2)
+                + framed_record(deal, 2)
+            )
+            replayed = replay_journal(journal)
+
+        self.assertEqual([row["event_id"] for row in replayed],
+                         ["EV-1", "EV-2", "EV-3"])
+        result = recover_mt5_demo_journal(replayed)
+        fill = result["fill_rows"][0]
+        self.assertEqual(fill["timestamp"], "2026-12-27T10:00:01Z")
+        self.assertEqual(fill["deal_time_utc"], "2026-12-27T09:00:01Z")
+        self.assertEqual(fill["deal_server_utc_offset_seconds"], "3600")
+        self.assertEqual(fill["deal_time_utc_status"], "observed")
+
+    def test_new_appends_use_schema_v2_and_sorted_event_keys(self):
+        event = with_v2_metadata(prepared_v1(), request_offset="3600")
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "new.journal"
+            append_event(journal, event)
+            raw = journal.read_bytes()
+        header_end = raw.index(b":", 9) + 1
+        payload_length = int(raw[:8], 16)
+        payload = json.loads(raw[header_end:header_end + payload_length])
+        self.assertEqual(payload["schema_version"], 2)
+        self.assertEqual(list(payload["event"]), sorted(payload["event"]))
+        self.assertEqual(replay_journal(journal), [event])
+
+    def test_request_offset_must_be_a_bounded_canonical_integer(self):
+        for invalid in ("50401", "-50401", "3600.0", "03", "+3600", ""):
+            with self.subTest(offset=invalid):
+                event = with_v2_metadata(prepared_v1(), request_offset=invalid)
+                with self.assertRaises(MT5JournalError):
+                    recover_mt5_demo_journal([event])
+
+    def test_observed_deal_requires_canonical_utc_and_valid_offset(self):
+        valid_request = with_v2_metadata(prepared_v1(), request_offset="3600")
+        bound = with_v2_metadata(order_bound_v1())
+        invalid_deals = (
+            with_v2_metadata(
+                deal_v1(), deal_utc="2026-12-27 09:00:01",
+                deal_offset="3600", utc_status="observed",
+            ),
+            with_v2_metadata(
+                deal_v1(), deal_utc="2026-12-27T09:00:01Z",
+                deal_offset="", utc_status="observed",
+            ),
+            with_v2_metadata(
+                deal_v1(), deal_utc="2026-12-27T09:00:01Z",
+                deal_offset="50401", utc_status="observed",
+            ),
+        )
+        for event in invalid_deals:
+            with self.subTest(event=event):
+                with self.assertRaises(MT5JournalError):
+                    recover_mt5_demo_journal([valid_request, bound, event])
+
+    def test_unknown_recovered_deal_keeps_raw_time_and_empty_utc_metadata(self):
+        rows = [
+            with_v2_metadata(prepared_v1(), request_offset="3600"),
+            with_v2_metadata(order_bound_v1()),
+            with_v2_metadata(deal_v1(), utc_status="unknown"),
+        ]
+        result = recover_mt5_demo_journal(rows)
+        fill = result["fill_rows"][0]
+        self.assertEqual(fill["deal_time_msc"], "1798365601000")
+        self.assertEqual(fill["deal_time_utc"], "")
+        self.assertEqual(fill["deal_server_utc_offset_seconds"], "")
+        self.assertEqual(fill["deal_time_utc_status"], "unknown")
+
+    def test_unknown_status_rejects_fabricated_execution_utc(self):
+        rows = [
+            with_v2_metadata(prepared_v1(), request_offset="3600"),
+            with_v2_metadata(order_bound_v1()),
+            with_v2_metadata(
+                deal_v1(), deal_utc="2026-12-27T09:00:01Z",
+                deal_offset="3600", utc_status="unknown",
+            ),
+        ]
+        with self.assertRaises(MT5JournalError):
+            recover_mt5_demo_journal(rows)
+
+    def test_v2_prepared_event_requires_request_offset(self):
+        with self.assertRaises(MT5JournalError):
+            recover_mt5_demo_journal([
+                with_v2_metadata(prepared_v1(), request_offset="")
+            ])
+
+
+if __name__ == "__main__":
+    unittest.main()
