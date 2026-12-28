@@ -269,6 +269,12 @@ def validate_economic_calendar_event(record: Mapping[str, Any]) -> dict[str, Any
     if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
         raise NewsContractError("revision_sequence must be a positive integer")
     rights = _rights(event["rights_classification"])
+    # Calendar event values and descriptive fields are retained in this
+    # canonical record, so both collection and storage must be explicit.
+    if rights["collection"] != "permitted":
+        raise NewsContractError("calendar event collection is not explicitly permitted")
+    if rights["storage"] != "permitted":
+        raise NewsContractError("calendar event storage is not explicitly permitted")
     provenance = _validate_timestamps(
         event,
         ("scheduled_at", "first_seen_at", "available_at", "ingested_at"),
