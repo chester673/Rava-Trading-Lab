@@ -202,9 +202,11 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
             with_v2_metadata(order_bound_v1()),
             with_v2_metadata(deal_v1(), utc_status="unknown"),
         ]
-        rows[2]["deal_time_msc"] = "01798365601000"
-        with self.assertRaises(MT5JournalError):
-            recover_mt5_demo_journal(rows)
+        for raw_msc in ("01798365601000", " 1798365601000"):
+            with self.subTest(raw_msc=raw_msc):
+                rows[2]["deal_time_msc"] = raw_msc
+                with self.assertRaises(MT5JournalError):
+                    recover_mt5_demo_journal(rows)
 
     def test_legacy_v1_event_retry_remains_idempotent_after_upgrade(self):
         event = prepared_v1()
