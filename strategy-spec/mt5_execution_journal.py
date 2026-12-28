@@ -980,19 +980,19 @@ def reconcile_execution_history(
         deal_ticket = str(broker_deal.get("ticket", ""))
         if not deal_ticket:
             return result("halted", reason="matched MT5 deal has no ticket")
-        if deal_ticket in seen_history_deal_ids:
-            return result("halted", reason=f"duplicate deal ticket in MT5 history: {deal_ticket}")
-        seen_history_deal_ids.add(deal_ticket)
         request = request_by_order[order_ticket]
         entry_type = str(broker_deal.get("entry_type", "in")).lower()
-        if entry_type == "out":
+        if entry_type in ("out", "deal_entry_out", "1"):
             # Broker-generated exits are reconciled in a separate position-
             # lineage pass after all entry deals have established ownership.
             continue
-        if entry_type != "in":
+        if entry_type not in ("in", "deal_entry_in", "0"):
             return result(
                 "halted", reason=f"deal {deal_ticket} uses unsupported entry type"
             )
+        if deal_ticket in seen_history_deal_ids:
+            return result("halted", reason=f"duplicate deal ticket in MT5 history: {deal_ticket}")
+        seen_history_deal_ids.add(deal_ticket)
         prepared_event = prepared_by_id[order_to_local[order_ticket]]
         is_v3_entry = any(field in prepared_event for field in _V3_POSITION_FIELDS)
         broker_position_id = str(broker_deal.get("position_id", ""))
@@ -1083,6 +1083,7 @@ def reconcile_execution_history(
         position_entry_order[position_id] = str(event.get("order_id", ""))
 
     exit_order_to_position: dict[str, str] = {}
+    seen_exit_history_deal_ids: set[str] = set()
     for prior_exit in existing_exit_deals.values():
         prior_order = str(prior_exit.get("order_id", ""))
         prior_position = str(prior_exit.get("position_id", ""))
@@ -1106,9 +1107,9 @@ def reconcile_execution_history(
         deal_ticket = str(broker_deal.get("ticket", ""))
         if not re.fullmatch(r"[1-9][0-9]*", deal_ticket):
             return result("halted", new_events=new_events, reason="broker exit has no canonical deal ticket")
-        if deal_ticket in seen_history_deal_ids:
-            return result("halted", new_events=new_events, reason=f"duplicate deal ticket in MT5 history: {deal_ticket}")
-        seen_history_deal_ids.add(deal_ticket)
+        if deal_ticket in seen_exit_history_deal_ids:
+            return result("halted", new_events=new_events, reason=f"duplicate exit deal ticket in MT5 history: {deal_ticket}")
+        seen_exit_history_deal_ids.add(deal_ticket)
         position_id = str(broker_deal.get("position_id", ""))
         local_id = position_owner.get(position_id)
         if local_id is None:
@@ -1160,7 +1161,11 @@ def reconcile_execution_history(
         if prior_position is not None and prior_position != position_id:
             return result("halted", new_events=new_events, reason="one exit order ticket maps to multiple positions")
         exit_order_to_position[exit_order_id] = position_id
-        if deal_ticket in existing_deals:
+        if deal_ticket in existing_deals or any(
+            event.get("event_type") == "DEAL_RECORDED" and
+            str(event.get("deal_id", "")) == deal_ticket
+            for event in new_events
+        ):
             return result("halted", new_events=new_events, reason="broker exit deal ticket collides with an entry deal")
         prior_exit = existing_exit_deals.get(deal_ticket)
         if prior_exit is not None:
