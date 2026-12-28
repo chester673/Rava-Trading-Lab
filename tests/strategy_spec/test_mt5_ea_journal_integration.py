@@ -160,8 +160,10 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
 
     def test_timed_close_manager_waits_when_order_state_is_not_final(self):
         manage = EA[EA.index("void ManageOurPosition()"):EA.index("void TrySubmitExperiment()")]
-        self.assertIn("if(!RefreshTimedCloseState())", manage)
-        self.assertIn("return;", manage)
+        self.assertRegex(
+            manage,
+            r"if\s*\(\s*!RefreshTimedCloseState\(\)\s*\|\|\s*g_halted\s*\)\s*return\s*;"
+        )
 
     def test_terminal_nonfilled_timed_close_halts_without_retry(self):
         refresh = EA[EA.index("bool RefreshTimedCloseState()"):EA.index("void ManageOurPosition()")]
