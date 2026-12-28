@@ -108,7 +108,7 @@ class NewsReadService:
         if revision_id is not None:
             revision_id = _identity(revision_id, "revision_id")
         record = await self._repository.get_revision(provider_id, provider_item_id, revision_id)
-        _require_source(record, provider_id, provider_item_id)
+        rights = _require_source(record, provider_id, provider_item_id)
         if revision_id is not None and record.get("revision_id") != revision_id:
             raise NewsReadAccessError("news item not found")
         # Explicit projection prevents internal JSONB fields from crossing the
@@ -123,6 +123,7 @@ class NewsReadService:
             response["timestamp_provenance"] = _project_timestamp_provenance(
                 response["timestamp_provenance"]
             )
+        response["rights_classification"] = rights
         return response
 
     async def get_translations(
