@@ -1454,6 +1454,22 @@ bool RavaNativeHasDeal(const RavaJournalReplayResult &replay,
    return false;
 }
 
+bool RavaNativeHasPositionExit(const RavaJournalReplayResult &replay,
+                               const string deal_id,
+                               RavaJournalEvent &existing)
+{
+   for(int i = 0; i < ArraySize(replay.events); i++)
+   {
+      if(replay.events[i].event_type == "POSITION_EXIT_RECORDED" &&
+         replay.events[i].deal_id == deal_id)
+      {
+         existing = replay.events[i];
+         return true;
+      }
+   }
+   return false;
+}
+
 bool RavaNativeAppendEvent(RavaJournalEvent &event, string &reason)
 {
    string json = "";
@@ -1474,6 +1490,7 @@ bool RavaNativeValidateOwnedDealClaims(
    const RavaBrokerSnapshot &snapshot,
    const long expected_magic,
    const string &claimed_order_tickets[],
+   const string &claimed_entry_order_tickets[],
    string &reason)
 {
    for(int i = 0; i < ArraySize(snapshot.historical_deals); i++)
@@ -1491,9 +1508,33 @@ bool RavaNativeValidateOwnedDealClaims(
             break;
          }
       }
+      if(!claimed &&
+         (deal.entry_type == DEAL_ENTRY_OUT ||
+          deal.entry_type == DEAL_ENTRY_OUT_BY))
+      {
+         for(int j = 0; j < ArraySize(snapshot.historical_deals); j++)
+         {
+            const RavaBrokerDeal entry = snapshot.historical_deals[j];
+            if(entry.entry_type != DEAL_ENTRY_IN ||
+               entry.position_id != deal.position_id ||
+               entry.symbol != "XAUUSD" ||
+               entry.magic_number != expected_magic)
+               continue;
+            for(int k = 0; k < ArraySize(claimed_entry_order_tickets); k++)
+            {
+               if(claimed_entry_order_tickets[k] == (string)entry.order_ticket)
+               {
+                  claimed = true;
+                  break;
+               }
+            }
+            if(claimed)
+               break;
+         }
+      }
       if(!claimed)
       {
-         reason = "owned XAUUSD deal has no exact prepared-request order correlation";
+         reason = "owned XAUUSD deal has no exact prepared-request or position-lineage claim";
          return false;
       }
    }
