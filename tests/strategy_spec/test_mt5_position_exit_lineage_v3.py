@@ -383,5 +383,24 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
 
 
 
+    def test_rejects_mixed_legacy_entry_fill_without_position_lineage(self):
+        events = entry_journal()
+        legacy_entry = dict(events[2])
+        for field in ("position_id", "deal_reason", "deal_reason_code",
+                      "exit_local_request_id", "parent_local_request_id"):
+            legacy_entry.pop(field)
+        later_v3_entry = dict(events[2])
+        later_v3_entry.update({
+            "event_id": "EV-ENTRY-DEAL-AFTER-UPGRADE",
+            "deal_id": "30002",
+            "fill_volume_lots": "0.01",
+            "deal_time_msc": "1798452002000",
+            "deal_time_utc": "2026-12-28T10:00:02Z",
+        })
+        with self.assertRaisesRegex(MT5JournalError, "legacy entry fill"):
+            recover_mt5_demo_journal(events[:2] + [legacy_entry, later_v3_entry])
+
+
+
 if __name__ == "__main__":
     unittest.main()
