@@ -285,7 +285,8 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         initial = await translate_text(
             make_request(source), source,
             FakeTranslationProvider("شاخص CPI آمریکا 2.0% افزایش یافت."),
-            self.glossary, repository, translation_permitted=True, now=self.now,
+            self.glossary, repository, translation_permitted=True,
+            **self.attestation_kwargs(source), now=self.now,
         )
         corrected = await append_human_correction(
             repository, initial,
@@ -300,6 +301,69 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(initial.revision, 1)
         self.assertEqual(initial.translated_text, "شاخص CPI آمریکا 2.0% افزایش یافت.")
         self.assertEqual(corrected.source_text_hash, initial.source_text_hash)
+
+    async def test_signed_attestation_rejects_tampering_expiry_and_identity_mismatch(self):
+        source = "USD rose 2.0%."
+        request = make_request(source)
+        provider = FakeTranslationProvider("USD دو درصد رشد کرد.")
+        repository = FakeTranslationRepository()
+        envelope = self.rights_attestation(request)
+        envelope["payload"] = envelope["payload"][:-4] + "AAAA"
+        with self.assertRaises(PermissionError):
+            await translate_text(
+                request, source, provider, self.glossary, repository,
+                translation_permitted=True, rights_attestation=envelope,
+                trusted_public_keys=self.trusted_keys, now=self.now,
+            )
+        self.assertEqual(provider.calls, 0)
+
+        expired = self.rights_attestation(
+            request,
+            issued_at=self.now - timedelta(hours=2),
+            expires_at=self.now - timedelta(hours=1),
+        )
+        with self.assertRaises(PermissionError):
+            await translate_text(
+                request, source, provider, self.glossary, repository,
+                translation_permitted=True, rights_attestation=expired,
+                trusted_public_keys=self.trusted_keys, now=self.now,
+            )
+
+        wrong_identity = make_request(source)
+        wrong_identity = TranslationRequest(
+            source_id=wrong_identity.source_id,
+            provider_id="different-provider",
+            provider_item_id=wrong_identity.provider_item_id,
+            source_revision=wrong_identity.source_revision,
+            source_text_hash=wrong_identity.source_text_hash,
+            source_language=wrong_identity.source_language,
+        )
+        with self.assertRaises(PermissionError):
+            await translate_text(
+                wrong_identity, source, provider, self.glossary, repository,
+                translation_permitted=True,
+                rights_attestation=self.rights_attestation(request),
+                trusted_public_keys=self.trusted_keys, now=self.now,
+            )
+        self.assertEqual(provider.calls, 0)
+
+    async def test_signed_attestation_requires_explicit_translation_permission(self):
+        source = "USD rose 2.0%."
+        request = make_request(source)
+        rights = {
+            "collection": "permitted", "storage": "permitted",
+            "internal_research": "permitted", "translation": "unknown",
+            "display": "permitted", "redistribution": "permitted",
+        }
+        envelope = self.rights_attestation(request, rights=rights)
+        provider = FakeTranslationProvider("USD دو درصد رشد کرد.")
+        with self.assertRaises(PermissionError):
+            await translate_text(
+                request, source, provider, self.glossary, FakeTranslationRepository(),
+                translation_permitted=True, rights_attestation=envelope,
+                trusted_public_keys=self.trusted_keys, now=self.now,
+            )
+        self.assertEqual(provider.calls, 0)
 
 
 if __name__ == "__main__":
