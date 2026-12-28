@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 
 
 SCHEMA_VERSION = "1.0.0"
@@ -45,6 +46,38 @@ def _text(value: Any, name: str) -> str:
 def _schema_version(record: Mapping) -> None:
     if record.get("schema_version") != SCHEMA_VERSION:
         raise NewsContractError(f"schema_version must be {SCHEMA_VERSION}")
+
+
+def _http_url(value: Any, name: str) -> str:
+    raw = _text(value, name)
+    if any(char.isspace() or ord(char) < 32 for char in raw):
+        raise NewsContractError(f"{name} must not contain whitespace or control characters")
+    try:
+        parsed = urlsplit(raw)
+        hostname = parsed.hostname
+        # Accessing .port also validates malformed and out-of-range ports.
+        _ = parsed.port
+    except ValueError as exc:
+        raise NewsContractError(f"{name} must be a valid HTTP(S) URL") from exc
+    if parsed.scheme.lower() not in {"http", "https"} or not hostname:
+        raise NewsContractError(f"{name} must be an HTTP(S) URL with a valid host")
+    if parsed.username is not None or parsed.password is not None:
+        raise NewsContractError(f"{name} must not contain embedded credentials")
+    return raw
+
+
+def _validate_revision_lineage(record: Mapping, sequence: int, name: str) -> str | None:
+    supersedes = record.get("supersedes_revision_id")
+    if sequence == 1 and supersedes is not None:
+        raise NewsContractError(f"{name} revision 1 cannot supersede another revision")
+    if sequence > 1 and supersedes is None:
+        raise NewsContractError(f"{name} later revisions must identify the superseded revision")
+    if supersedes is not None:
+        supersedes = _text(supersedes, "supersedes_revision_id")
+        revision_id = _text(record.get("revision_id"), "revision_id")
+        if supersedes == revision_id:
+            raise NewsContractError(f"{name} revision cannot supersede itself")
+    return supersedes
 
 
 def _rights(value: Any) -> dict[str, str]:
@@ -138,9 +171,7 @@ def validate_news_source(record: Mapping[str, Any]) -> dict[str, Any]:
     access = _text(source["access_method"], "access_method")
     if access not in {"documented_api", "official_feed", "licensed_partner", "manual"}:
         raise NewsContractError("access_method is not a supported documented method")
-    terms_url = _text(source["terms_url"], "terms_url")
-    if not terms_url.startswith(("https://", "http://")):
-        raise NewsContractError("terms_url must be an HTTP(S) URL")
+    terms_url = _http_url(source["terms_url"], "terms_url")
     return {
         "schema_version": SCHEMA_VERSION,
         "provider_id": _text(source["provider_id"], "provider_id"),
@@ -183,6 +214,7 @@ def validate_news_article(record: Mapping[str, Any]) -> dict[str, Any]:
     sequence = article["revision_sequence"]
     if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
         raise NewsContractError("revision_sequence must be a positive integer")
+    supersedes = _validate_revision_lineage(article, sequence, "article")
     rights = _rights(article["rights_classification"])
     # Collection permission is a prerequisite regardless of later storage rights.
     # Unknown, unverified, limited, and prohibited collection rights fail closed.
@@ -205,9 +237,7 @@ def validate_news_article(record: Mapping[str, Any]) -> dict[str, Any]:
     content_hash = _text(article["content_hash"], "content_hash")
     if not _HASH_RE.fullmatch(content_hash):
         raise NewsContractError("content_hash must be a 64-character hexadecimal digest")
-    url = _text(article["canonical_url"], "canonical_url")
-    if not url.startswith(("https://", "http://")):
-        raise NewsContractError("canonical_url must be an HTTP(S) URL")
+    url = _http_url(article["canonical_url"], "canonical_url")
     provenance = _validate_timestamps(
         article,
         ("published_at", "provider_updated_at", "first_seen_at", "available_at", "ingested_at"),
@@ -228,8 +258,8 @@ def validate_news_article(record: Mapping[str, Any]) -> dict[str, Any]:
         "timestamp_provenance": provenance,
         "rights_classification": rights,
     })
-    if "supersedes_revision_id" in article:
-        result["supersedes_revision_id"] = _text(article["supersedes_revision_id"], "supersedes_revision_id")
+    if supersedes is not None:
+        result["supersedes_revision_id"] = supersedes
     return result
 
 
@@ -268,6 +298,7 @@ def validate_economic_calendar_event(record: Mapping[str, Any]) -> dict[str, Any
     sequence = event["revision_sequence"]
     if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
         raise NewsContractError("revision_sequence must be a positive integer")
+    supersedes = _validate_revision_lineage(event, sequence, "calendar event")
     rights = _rights(event["rights_classification"])
     # Calendar event values and descriptive fields are retained in this
     # canonical record, so both collection and storage must be explicit.
@@ -293,6 +324,6 @@ def validate_economic_calendar_event(record: Mapping[str, Any]) -> dict[str, Any
     for field in ("previous", "forecast", "actual"):
         if field in event:
             result[field] = _calendar_value(event[field], field)
-    if "supersedes_revision_id" in event:
-        result["supersedes_revision_id"] = _text(event["supersedes_revision_id"], "supersedes_revision_id")
+    if supersedes is not None:
+        result["supersedes_revision_id"] = supersedes
     return result
