@@ -64,12 +64,12 @@ def entry_journal(volume="0.10", position_id="9001"):
     )
     bound = v3_event(
         "EV-BOUND", "ORDER_BOUND", client_tag="RAVA-ENTRY-1",
-        order_id="ENTRY-ORDER-1",
+        order_id="10001",
     )
     entry = v3_event(
         "EV-ENTRY-DEAL", "DEAL_RECORDED",
         event_time_utc="2026-12-28T10:00:01Z",
-        order_id="ENTRY-ORDER-1", deal_id="ENTRY-DEAL-1",
+        order_id="10001", deal_id="30001",
         fill_price="2650.21", fill_volume_lots=volume,
         deal_time_msc="1798452001000",
         deal_time_utc="2026-12-28T10:00:01Z",
@@ -80,8 +80,8 @@ def entry_journal(volume="0.10", position_id="9001"):
     return [prepared, bound, entry]
 
 
-def exit_event(*, event_id="EV-EXIT", deal_id="EXIT-DEAL-1",
-               order_id="BROKER-SL-ORDER", position_id="9001",
+def exit_event(*, event_id="EV-EXIT", deal_id="40001",
+               order_id="50001", position_id="9001",
                volume="0.10", reason="sl", reason_code="4",
                local_id="REQ-1", side="sell", exit_local_request_id=""):
     return v3_event(
@@ -105,31 +105,31 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
         result = recover_mt5_demo_journal(entry_journal() + [exit_event()])
 
         self.assertEqual(len(result["fill_rows"]), 1)
-        self.assertEqual(result["fill_rows"][0]["deal_id"], "ENTRY-DEAL-1")
+        self.assertEqual(result["fill_rows"][0]["deal_id"], "30001")
         self.assertEqual(result["fill_rows"][0]["position_id"], "9001")
         self.assertEqual(len(result["exit_rows"]), 1)
         exit_row = result["exit_rows"][0]
         self.assertEqual(exit_row["position_id"], "9001")
         self.assertEqual(exit_row["entry_local_request_id"], "REQ-1")
-        self.assertEqual(exit_row["exit_order_id"], "BROKER-SL-ORDER")
-        self.assertEqual(exit_row["exit_deal_id"], "EXIT-DEAL-1")
+        self.assertEqual(exit_row["exit_order_id"], "50001")
+        self.assertEqual(exit_row["exit_deal_id"], "40001")
         self.assertEqual(exit_row["deal_reason"], "sl")
         self.assertEqual(exit_row["deal_reason_code"], "4")
         self.assertEqual(exit_row["volume_lots"], "0.1")
 
     def test_take_profit_partial_exits_remain_independent_and_accumulate(self):
         events = entry_journal() + [
-            exit_event(event_id="EV-TP-1", deal_id="EXIT-1",
-                       order_id="BROKER-TP-ORDER", volume="0.04",
+            exit_event(event_id="EV-TP-1", deal_id="40002",
+                       order_id="50002", volume="0.04",
                        reason="tp", reason_code="5"),
-            exit_event(event_id="EV-TP-2", deal_id="EXIT-2",
-                       order_id="BROKER-TP-ORDER", volume="0.06",
+            exit_event(event_id="EV-TP-2", deal_id="40003",
+                       order_id="50002", volume="0.06",
                        reason="tp", reason_code="5"),
         ]
         result = recover_mt5_demo_journal(events)
 
         self.assertEqual([row["exit_deal_id"] for row in result["exit_rows"]],
-                         ["EXIT-1", "EXIT-2"])
+                         ["40002", "40003"])
         self.assertAlmostEqual(
             sum(float(row["volume_lots"]) for row in result["exit_rows"]), 0.10
         )
@@ -149,7 +149,7 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
     def test_rejects_duplicate_deal_ticket_across_entry_and_exit(self):
         with self.assertRaisesRegex(MT5JournalError, "deal"):
             recover_mt5_demo_journal(entry_journal() + [
-                exit_event(deal_id="ENTRY-DEAL-1")
+                exit_event(deal_id="30001")
             ])
 
     def test_rejects_one_position_identifier_claimed_by_two_entry_requests(self):
@@ -199,7 +199,7 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
             with exits.open(encoding="utf-8", newline="") as handle:
                 rows = list(csv.DictReader(handle))
             self.assertEqual(rows[0]["position_id"], "9001")
-            self.assertEqual(rows[0]["exit_order_id"], "BROKER-SL-ORDER")
+            self.assertEqual(rows[0]["exit_order_id"], "50001")
             self.assertEqual(
                 requests.read_bytes().splitlines()[0],
                 b"request_time_utc,broker,account_type,account_mode,symbol,side,role,bid,ask,volume_lots,pip_size,order_id,session,volatility_regime",
@@ -270,10 +270,10 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
         )
         timed_bound = v3_event(
             "EV-TIMED-BOUND", "ORDER_BOUND", local_id="REQ-EXIT",
-            client_tag="RAVA-TIMED-1", order_id="TIMED-EXIT-ORDER",
+            client_tag="RAVA-TIMED-1", order_id="50004",
         )
         timed_exit = exit_event(
-            order_id="TIMED-EXIT-ORDER",
+            order_id="50004",
             exit_local_request_id="REQ-EXIT",
         )
         result = recover_mt5_demo_journal(entry + [timed_prepared, timed_bound, timed_exit])
