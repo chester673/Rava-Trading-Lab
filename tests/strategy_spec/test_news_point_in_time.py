@@ -23,6 +23,11 @@ def candidate(revision, sequence, *, available_at="2026-12-28T09:00:00Z",
             "revision_id": revision, "revision_sequence": sequence,
             "published_at": published_at, "available_at": available_at,
             "headline": f"headline-{revision}", "content_hash": str(sequence) * 64,
+            "rights_classification": {
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": "permitted", "redistribution": "permitted",
+            },
         },
         "relevance": {
             "instrument_id": "fx-eurusd", "source_revision": revision,
@@ -48,6 +53,23 @@ def candidate(revision, sequence, *, available_at="2026-12-28T09:00:00Z",
 class NewsPointInTimeTests(unittest.TestCase):
     def query(self, mode="strict_point_in_time"):
         return NewsResearchQuery("fx-eurusd", CUTOFF, mode)
+
+    def test_research_requires_separate_explicit_internal_research_permission(self):
+        for state in ("unknown", "unverified", "limited", "prohibited"):
+            with self.subTest(state=state):
+                item = candidate("rev-1", 1)
+                item["source"]["rights_classification"]["internal_research"] = state
+                snapshot = build_research_snapshot(self.query(), [item])
+                self.assertEqual(snapshot.items, ())
+                self.assertTrue(any("internal_research_not_permitted" in x for x in snapshot.limitations))
+
+    def test_translation_is_excluded_without_separate_translation_permission(self):
+        item = candidate("rev-1", 1)
+        item["source"]["rights_classification"]["translation"] = "prohibited"
+        snapshot = build_research_snapshot(self.query(), [item])
+        self.assertEqual(len(snapshot.items), 1)
+        self.assertIsNone(snapshot.items[0]["translation"])
+        self.assertTrue(any("translation_rights_not_permitted" in x for x in snapshot.limitations))
 
     def test_strict_mode_excludes_news_received_after_decision_time(self):
         late = candidate("rev-late", 1, available_at="2026-12-28T10:01:00Z")
