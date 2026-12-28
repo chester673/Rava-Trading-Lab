@@ -100,9 +100,9 @@ class BacktestCostModelTests(unittest.TestCase):
             minimum_lot=0.01,
             lot_step=0.01,
             maximum_lot=10.0,
+            buy_slippage_price_per_side=0.02,
+            sell_slippage_price_per_side=0.10,
         )
-        object.__setattr__(asymmetric, "buy_slippage_price_per_side", 0.02)
-        object.__setattr__(asymmetric, "sell_slippage_price_per_side", 0.10)
         self.assertAlmostEqual(
             estimate_round_trip_cost_per_lot(asymmetric),
             (0.20 + 0.02 + 0.10) * 100.0 + 6.0,
