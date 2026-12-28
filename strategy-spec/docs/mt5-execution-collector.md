@@ -201,6 +201,16 @@ strings, raw deal milliseconds, UTC, offset and UTC status. It is rebuilt
 from the append-only journal and does not alter the legacy request or fill
 CSV contracts.
 
+The Python history-reconciliation oracle follows the same v3 position
+lineage: it recovers entry deals first, preserving each exact broker
+`position_id`, then resolves `DEAL_ENTRY_OUT` deals through that position.
+It emits independent `POSITION_EXIT_RECORDED` events and returns the newly
+recovered projection rows as `new_exit_rows`. Partial exits remain separate;
+duplicate deal tickets, mismatched parent/timed-exit bindings, invalid
+direction or reason codes, and aggregate exit volume above the journaled
+entry volume halt reconciliation. Unowned exits without an exact position
+lineage are not guessed or attached to a request.
+
 The adapter remains offline-only. It verifies executable-side reference price
 (Ask for buys, Bid for sells), spread consistency, demo account mode, exact
 XAUUSD symbol, request/fill correlation, duplicate deal IDs, and aggregate
