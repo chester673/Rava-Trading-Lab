@@ -73,6 +73,7 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
     records = []
     quarantined_items = []
     duplicate_keys = set()
+    duplicate_in_batch = 0
     for provider_item in batch.items:
         try:
             if not isinstance(provider_item, ProviderItem):
@@ -89,6 +90,7 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
                 record["revision_id"],
             )
             if key in duplicate_keys:
+                duplicate_in_batch += 1
                 continue
             duplicate_keys.add(key)
             records.append(record)
@@ -118,6 +120,6 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
     inserted = sum(1 for flag in inserted_flags if flag)
     duplicates = len(inserted_flags) - inserted
     return IngestionReport(
-        provider_id, "success", inserted, duplicates,
+        provider_id, "success", inserted, duplicates + duplicate_in_batch,
         len(quarantined_items), next_cursor
     )
