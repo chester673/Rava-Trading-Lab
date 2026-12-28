@@ -128,6 +128,19 @@ class NewsInstrumentRelevanceTests(unittest.TestCase):
         self.assertEqual(links[0].confidence, "low")
         self.assertEqual(links[0].rationale, "ambiguous_external_symbol")
 
+
+    def test_alias_mapping_requires_source_effective_time_not_assessment_time(self):
+        links = map_news_to_instruments(
+            {
+                "news_id": "timeless-alias-news", "revision_id": "r1",
+                "provider_id": "BrokerA", "external_symbols": ["GOLD.pro"],
+            },
+            self.master, assessed_at=AS_OF,
+        )
+        self.assertEqual(len(links), 1)
+        self.assertIsNone(links[0].instrument_id)
+        self.assertEqual(links[0].rationale, "missing_alias_effective_timestamp")
+
     def test_unsupported_commodity_is_reported_as_unmapped_not_falsely_covered(self):
         links = map_news_to_instruments(
             {"news_id": "unknown-news", "revision_id": "r1", "commodity": "lithium", "published_at": AS_OF},
