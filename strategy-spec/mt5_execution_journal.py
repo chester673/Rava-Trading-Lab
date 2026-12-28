@@ -833,11 +833,13 @@ def reconcile_execution_history(
     _canonical_utc(observed_at_utc, "observed_at_utc")
 
     def result(status: str, *, new_events=None, new_fill_rows=None,
-               unresolved=None, reason: str = "") -> dict[str, Any]:
+               new_exit_rows=None, unresolved=None,
+               reason: str = "") -> dict[str, Any]:
         return {
             "status": status,
             "new_events": list(new_events or []),
             "new_fill_rows": list(new_fill_rows or []),
+            "new_exit_rows": list(new_exit_rows or []),
             "unresolved_local_request_ids": sorted(unresolved or []),
             "halt_reason": reason,
         }
@@ -853,6 +855,7 @@ def reconcile_execution_history(
     prepared_by_id: dict[str, Mapping[str, Any]] = {}
     order_to_local: dict[str, str] = {}
     existing_deals: dict[str, Mapping[str, Any]] = {}
+    existing_exit_deals: dict[str, Mapping[str, Any]] = {}
     for event in event_rows:
         if not isinstance(event, Mapping):
             return result("halted", reason="journal contains a non-object event")
@@ -868,6 +871,10 @@ def reconcile_execution_history(
             deal_id = str(event.get("deal_id", ""))
             if deal_id:
                 existing_deals[deal_id] = event
+        elif event_type == "POSITION_EXIT_RECORDED":
+            deal_id = str(event.get("deal_id", ""))
+            if deal_id:
+                existing_exit_deals[deal_id] = event
 
     unresolved = set(replay["unresolved_local_request_ids"])
     new_events: list[dict[str, Any]] = []
@@ -1048,10 +1055,173 @@ def reconcile_execution_history(
             captured["position_id"] = broker_position_id
         new_events.append(captured)
 
+    # Build the exact position-to-entry map only after every recoverable entry
+    # deal has been processed. Broker history enumeration order is not identity.
+    position_owner: dict[str, str] = {}
+    position_entry_volume: dict[str, float] = {}
+    position_entry_order: dict[str, str] = {}
+    for event in event_rows + new_events:
+        if event.get("event_type") != "DEAL_RECORDED":
+            continue
+        position_id = str(event.get("position_id", ""))
+        if not position_id:
+            continue
+        local_id = str(event.get("local_request_id", ""))
+        if local_id not in prepared_by_id:
+            return result("halted", new_events=new_events, reason="entry position has no prepared request")
+        prior_owner = position_owner.get(position_id)
+        if prior_owner is not None and prior_owner != local_id:
+            return result("halted", new_events=new_events, reason="position identifier maps to multiple entry requests")
+        position_owner[position_id] = local_id
+        try:
+            entry_volume = float(event.get("fill_volume_lots"))
+        except (TypeError, ValueError):
+            return result("halted", new_events=new_events, reason="entry position has invalid journaled volume")
+        if not math.isfinite(entry_volume) or entry_volume <= 0:
+            return result("halted", new_events=new_events, reason="entry position has invalid journaled volume")
+        position_entry_volume[position_id] = position_entry_volume.get(position_id, 0.0) + entry_volume
+        position_entry_order[position_id] = str(event.get("order_id", ""))
+
+    exit_order_to_position: dict[str, str] = {}
+    for prior_exit in existing_exit_deals.values():
+        prior_order = str(prior_exit.get("order_id", ""))
+        prior_position = str(prior_exit.get("position_id", ""))
+        if prior_order and prior_position:
+            previous_position = exit_order_to_position.get(prior_order)
+            if previous_position is not None and previous_position != prior_position:
+                return result("halted", new_events=new_events, reason="journal exit order maps to multiple positions")
+            exit_order_to_position[prior_order] = prior_position
+
+    reason_tokens = {
+        0: "client", 1: "mobile", 2: "web", 3: "expert", 4: "sl",
+        5: "tp", 6: "stop_out", 7: "rollover", 8: "variation_margin",
+        9: "split",
+    }
+    for broker_deal in deal_rows:
+        if not isinstance(broker_deal, Mapping):
+            return result("halted", new_events=new_events, reason="MT5 history contains a non-object deal")
+        entry_type = str(broker_deal.get("entry_type", "in")).lower()
+        if entry_type not in ("out", "deal_entry_out", "1"):
+            continue
+        deal_ticket = str(broker_deal.get("ticket", ""))
+        if not re.fullmatch(r"[1-9][0-9]*", deal_ticket):
+            return result("halted", new_events=new_events, reason="broker exit has no canonical deal ticket")
+        if deal_ticket in seen_history_deal_ids:
+            return result("halted", new_events=new_events, reason=f"duplicate deal ticket in MT5 history: {deal_ticket}")
+        seen_history_deal_ids.add(deal_ticket)
+        position_id = str(broker_deal.get("position_id", ""))
+        local_id = position_owner.get(position_id)
+        if local_id is None:
+            # No position identifier means no ownership inference. Unrelated
+            # account exits are ignored; an owned exit can only be claimed by
+            # an exact position lineage already established above.
+            continue
+        parent = prepared_by_id[local_id]
+        if (parent.get("role") != "entry" or
+                broker_deal.get("symbol") != "XAUUSD" or
+                not re.fullmatch(r"[1-9][0-9]*", position_id)):
+            return result("halted", new_events=new_events, reason="owned broker exit has invalid symbol or position lineage")
+        exit_order_id = str(broker_deal.get("order_ticket", ""))
+        if not re.fullmatch(r"[1-9][0-9]*", exit_order_id):
+            return result("halted", new_events=new_events, reason="owned broker exit has no canonical order ticket")
+        if exit_order_id == position_entry_order.get(position_id):
+            return result("halted", new_events=new_events, reason="position exit reuses its parent entry order ticket")
+        side = str(broker_deal.get("side", "")).lower()
+        expected_side = "sell" if str(parent.get("side", "")).lower() == "buy" else "buy"
+        if side != expected_side:
+            return result("halted", new_events=new_events, reason="owned broker exit direction conflicts with its entry position")
+        raw_reason_code = broker_deal.get("reason_code")
+        try:
+            reason_code_int = int(raw_reason_code)
+        except (TypeError, ValueError):
+            return result("halted", new_events=new_events, reason="owned broker exit has invalid reason code")
+        reason_code = str(reason_code_int)
+        if reason_code_int < 0 or str(raw_reason_code) != reason_code:
+            return result("halted", new_events=new_events, reason="owned broker exit reason code is not canonical")
+        deal_reason = reason_tokens.get(reason_code_int, "other")
+        try:
+            price = float(broker_deal.get("price"))
+            volume = float(broker_deal.get("volume_lots"))
+            time_msc = int(broker_deal.get("time_msc"))
+        except (TypeError, ValueError):
+            return result("halted", new_events=new_events, reason="owned broker exit has invalid execution data")
+        if (not math.isfinite(price) or price <= 0 or
+                not math.isfinite(volume) or volume <= 0 or time_msc < 0):
+            return result("halted", new_events=new_events, reason="owned broker exit has invalid execution data")
+        bound_exit_local = order_to_local.get(exit_order_id, "")
+        if bound_exit_local:
+            exit_request = prepared_by_id.get(bound_exit_local)
+            if (exit_request is None or exit_request.get("role") != "timed_exit" or
+                    str(exit_request.get("position_id", "")) != position_id or
+                    str(exit_request.get("parent_local_request_id", "")) != local_id or
+                    str(exit_request.get("side", "")).lower() != side):
+                return result("halted", new_events=new_events, reason="broker exit order conflicts with exact timed-exit request lineage")
+        prior_position = exit_order_to_position.get(exit_order_id)
+        if prior_position is not None and prior_position != position_id:
+            return result("halted", new_events=new_events, reason="one exit order ticket maps to multiple positions")
+        exit_order_to_position[exit_order_id] = position_id
+        if deal_ticket in existing_deals:
+            return result("halted", new_events=new_events, reason="broker exit deal ticket collides with an entry deal")
+        prior_exit = existing_exit_deals.get(deal_ticket)
+        if prior_exit is not None:
+            try:
+                matches = (
+                    str(prior_exit.get("local_request_id", "")) == local_id and
+                    str(prior_exit.get("position_id", "")) == position_id and
+                    str(prior_exit.get("order_id", "")) == exit_order_id and
+                    str(prior_exit.get("side", "")).lower() == side and
+                    str(prior_exit.get("deal_reason_code", "")) == reason_code and
+                    abs(float(prior_exit.get("fill_price")) - price) <= 1e-10 and
+                    abs(float(prior_exit.get("fill_volume_lots")) - volume) <= 1e-10 and
+                    int(prior_exit.get("deal_time_msc")) == time_msc
+                )
+            except (TypeError, ValueError):
+                matches = False
+            if not matches:
+                return result("halted", new_events=new_events, reason=f"broker exit deal {deal_ticket} conflicts with journal")
+            continue
+
+        captured_exit = dict(parent)
+        captured_exit.update({
+            "event_id": f"{local_id}-EXIT-{deal_ticket}",
+            "event_type": "POSITION_EXIT_RECORDED",
+            "event_time_utc": observed_at_utc,
+            "local_request_id": local_id,
+            "client_tag": "",
+            "order_id": exit_order_id,
+            "deal_id": deal_ticket,
+            "request_time_utc": "",
+            "broker": "",
+            "account_type": "",
+            "account_mode": "",
+            "symbol": "",
+            "side": side,
+            "role": "",
+            "bid": "",
+            "ask": "",
+            "requested_volume_lots": "",
+            "pip_size": "",
+            "session": "",
+            "volatility_regime": "",
+            "fill_price": str(broker_deal.get("price")),
+            "fill_volume_lots": str(broker_deal.get("volume_lots")),
+            "deal_time_msc": str(time_msc),
+            "server_utc_offset_seconds": "",
+            "deal_time_utc": "",
+            "deal_server_utc_offset_seconds": "",
+            "deal_time_utc_status": "unknown",
+            "position_id": position_id,
+            "deal_reason": deal_reason,
+            "deal_reason_code": reason_code,
+            "exit_local_request_id": bound_exit_local,
+            "parent_local_request_id": "",
+        })
+        new_events.append(captured_exit)
+
     try:
         rebuilt = recover_mt5_demo_journal(event_rows + new_events)
     except MT5JournalError as exc:
-        return result("halted", reason=f"recovered journal validation failed: {exc}")
+        return result("halted", new_events=new_events, reason=f"recovered journal validation failed: {exc}")
 
     # Validate aggregate execution volume across the complete reconstructed
     # journal, not merely each individual fill. Open orders may remain partial;
@@ -1092,9 +1262,14 @@ def reconcile_execution_history(
         row for row in rebuilt["fill_rows"]
         if row.get("deal_id") not in prior_fill_ids
     ]
+    prior_exit_ids = set(existing_exit_deals)
+    new_exit_rows = [
+        row for row in rebuilt["exit_rows"]
+        if row.get("exit_deal_id") not in prior_exit_ids
+    ]
     return result(
         "recovered", new_events=new_events, new_fill_rows=new_fill_rows,
-        unresolved=unresolved,
+        new_exit_rows=new_exit_rows, unresolved=unresolved,
     )
 
 
