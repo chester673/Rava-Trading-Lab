@@ -141,7 +141,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         ]
         self.assertIn("g_halted = true;", invalid_timestamp)
         self.assertIn("return false;", invalid_timestamp)
-        self.assertNotRegex(invalid_timestamp, r"(?m)^\\s*return\\s*;\\s*$")
+        self.assertNotRegex(invalid_timestamp, r"(?m)^\s*return\s*;\s*$")
 
 
     def test_timed_exit_requires_supported_fok_before_preparing_intent(self):
