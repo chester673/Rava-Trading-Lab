@@ -418,6 +418,10 @@ def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None
         raise MT5JournalError("journal event must be an object")
     event_id = _text(event, "event_id")
     existing = replay_journal(path)
+    if _journal_has_incomplete_tail(path):
+        raise MT5JournalError(
+            "cannot append behind an incomplete final journal tail; recover it first"
+        )
     for record in existing:
         if _text(record, "event_id") == event_id:
             if dict(record) == dict(event):
@@ -427,11 +431,6 @@ def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None
     # New durable appends are schema v2 only. Exact retries of already persisted
     # v1 records are handled above so upgrades do not break idempotency.
     _validate_v2_timestamp_metadata(event)
-
-    if _journal_has_incomplete_tail(path):
-        raise MT5JournalError(
-            "cannot append behind an incomplete final journal tail; recover it first"
-        )
 
     envelope = {
         "schema_version": _JOURNAL_SCHEMA_VERSION,
