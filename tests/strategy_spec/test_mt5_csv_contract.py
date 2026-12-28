@@ -105,6 +105,24 @@ class MT5CsvContractTests(unittest.TestCase):
         self.assertEqual(result["deal_server_utc_offset_seconds"], "3600")
         self.assertEqual(result["deal_time_utc_status"], "observed")
 
+    def test_observed_deal_utc_preserves_milliseconds(self):
+        row = sample_csv_row(
+            deal_time_utc="2026-12-27T09:00:01.123Z",
+            deal_server_utc_offset_seconds="3600",
+            deal_time_utc_status="observed",
+            deal_time_msc="1798365601123",
+        )
+        result = self.parser()(row)
+        self.assertEqual(result["deal_time_utc"], "2026-12-27T09:00:01.123Z")
+
+    def test_observed_deal_utc_rejects_redundant_zero_milliseconds(self):
+        with self.assertRaisesRegex(ExecutionResearchError, "zero millisecond"):
+            self.parser()(sample_csv_row(
+                deal_time_utc="2026-12-27T09:00:01.000Z",
+                deal_server_utc_offset_seconds="3600",
+                deal_time_utc_status="observed",
+            ))
+
     def test_observed_deal_utc_must_match_raw_server_milliseconds_and_offset(self):
         with self.assertRaisesRegex(ExecutionResearchError, "deal_time_utc"):
             self.parser()(sample_csv_row(
