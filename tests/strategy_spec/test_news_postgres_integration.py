@@ -39,6 +39,18 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         async with self.pool.acquire() as connection:
             await connection.execute(
+                "DELETE FROM rni_news_instrument_links WHERE provider_id = $1",
+                self.provider_id,
+            )
+            await connection.execute(
+                "DELETE FROM rni_instrument_aliases WHERE instrument_id = $1",
+                "metal-xauusd",
+            )
+            await connection.execute(
+                "DELETE FROM rni_instruments WHERE instrument_id = $1",
+                "metal-xauusd",
+            )
+            await connection.execute(
                 "DELETE FROM rni_news_revisions WHERE provider_id = $1",
                 self.provider_id,
             )
