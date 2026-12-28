@@ -3,7 +3,6 @@
 These checks do not replace MetaEditor compilation or terminal execution.
 """
 import hashlib
-import re
 import sys
 import unittest
 from pathlib import Path
