@@ -601,29 +601,54 @@ bool SubmitTimedClose(const ulong ticket)
 
 bool RefreshTimedCloseState()
 {
-   if(!g_timed_close_submitted || g_timed_close_order_id == 0)
+   if(!g_timed_close_submitted)
       return true;
-   if(OrderSelect(g_timed_close_order_id))
+   if(g_timed_close_order_id == 0)
+   {
+      g_halted = true;
+      Print("Rava collector halted: pending timed exit has no broker order ID.");
       return false;
+   }
+   if(OrderSelect(g_timed_close_order_id))
+      return false; // Active order: preserve the duplicate-close guard.
    if(!HistoryOrderSelect(g_timed_close_order_id))
       return false; // Missing broker evidence must preserve the duplicate-close guard.
 
    long close_state = HistoryOrderGetInteger(g_timed_close_order_id, ORDER_STATE);
-   if(close_state == ORDER_STATE_FILLED ||
-      close_state == ORDER_STATE_CANCELED ||
-      close_state == ORDER_STATE_REJECTED ||
-      close_state == ORDER_STATE_EXPIRED)
+   if(close_state == ORDER_STATE_FILLED)
    {
+      // A fully filled close should leave no collector-owned position. If one
+      // remains, do not automatically submit another close after restart.
+      if(CountOurPositions() > 0)
+      {
+         g_halted = true;
+         Print("Rava collector halted: timed-exit order is FILLED but an owned position remains.");
+         return false;
+      }
       g_timed_close_submitted = false;
       g_timed_close_order_id = 0;
       return true;
    }
+
+   if(close_state == ORDER_STATE_CANCELED ||
+      close_state == ORDER_STATE_REJECTED ||
+      close_state == ORDER_STATE_EXPIRED)
+   {
+      // A terminal unsuccessful close is not permission for an automatic
+      // retry. Keep the pending guard and halt for operator reconciliation.
+      g_halted = true;
+      Print("Rava collector halted: timed-exit order ended without FILLED state=", close_state);
+      return false;
+   }
+
+   // Unknown or non-terminal history states remain guarded.
    return false;
 }
 
 void ManageOurPosition()
 {
-   RefreshTimedCloseState();
+   if(!RefreshTimedCloseState() || g_halted)
+      return;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
