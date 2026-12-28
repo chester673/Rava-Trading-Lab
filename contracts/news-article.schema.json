@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ravatronix.dev/schemas/news-article.schema.json",
+  "title": "Rava News Intelligence Article Revision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "article_id",
+    "provider_id",
+    "provider_item_id",
+    "revision_id",
+    "revision_sequence",
+    "source_language",
+    "headline",
+    "body",
+    "canonical_url",
+    "content_hash",
+    "published_at",
+    "provider_updated_at",
+    "first_seen_at",
+    "available_at",
+    "ingested_at",
+    "timestamp_provenance",
+    "rights_classification"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "article_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider_item_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision_sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "supersedes_revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_language": {
+      "type": "string",
+      "minLength": 1
+    },
+    "headline": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "body": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "canonical_url": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://",
+      "minLength": 1
+    },
+    "content_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$"
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "provider_updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "first_seen_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "available_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "ingested_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "timestamp_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "published_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        },
+        "provider_updated_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        },
+        "first_seen_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        },
+        "available_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        },
+        "ingested_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "rights_classification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "storage",
+        "translation",
+        "display",
+        "redistribution"
+      ],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "translation": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "display": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "redistribution": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        }
+      }
+    }
+  }
+}
