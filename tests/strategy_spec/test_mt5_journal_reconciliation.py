@@ -288,10 +288,11 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
             "time_msc": 1798452001000, "entry_type": "in",
             "position_id": "9001", "reason_code": "0",
         }
-        result = self.reconcile(
+        result = journal.reconcile_execution_history(
             v3_entry_recovery_events(),
             [order(ticket="10001", state="filled")],
             [broker_entry],
+            observed_at_utc="2026-12-28T11:00:00Z",
         )
         self.assertEqual(result["status"], "recovered")
         recovered = next(
