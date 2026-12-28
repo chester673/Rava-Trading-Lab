@@ -333,13 +333,14 @@ bool RavaCsvWriteUtf8(const string filename, const string content,
       reason = "incomplete CSV staging write: " + filename;
       return false;
    }
-   ResetLastError();
+   // FileFlush has no success return value in MQL5. Check the final visible
+   // file size, while retaining the documented durability limitation.
    FileFlush(handle);
-   int flush_error = GetLastError();
+   long final_size = FileSize(handle);
    FileClose(handle);
-   if(flush_error != 0)
+   if(final_size != ArraySize(bytes))
    {
-      reason = "CSV staging flush failed: " + filename;
+      reason = "CSV staging file size differs after flush: " + filename;
       return false;
    }
    return true;
