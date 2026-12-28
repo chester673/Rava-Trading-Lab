@@ -39,6 +39,14 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         async with self.pool.acquire() as connection:
             await connection.execute(
+                "DELETE FROM rni_news_impact_assessments WHERE provider_id = $1",
+                self.provider_id,
+            )
+            await connection.execute(
+                "DELETE FROM rni_news_market_reactions WHERE provider_id = $1",
+                self.provider_id,
+            )
+            await connection.execute(
                 "DELETE FROM rni_news_instrument_links WHERE provider_id = $1",
                 self.provider_id,
             )
@@ -293,6 +301,129 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(linked["instrument_id"], "metal-xauusd")
         self.assertEqual(float(linked["relevance_score"]), 0.95)
         self.assertEqual(json.loads(linked["evidence"]), ["commodity:gold"])
+
+
+    async def test_impact_assessment_and_observed_reaction_persist_as_separate_records(self):
+        await self.repository.commit_batch(
+            self.provider_id, [self.record("story-impact")], [],
+            next_cursor=None, health=self.health(), expected_cursor=None,
+        )
+        async with self.pool.acquire() as connection:
+            await connection.execute(
+                """
+                INSERT INTO rni_instruments
+                    (instrument_id, asset_class, canonical_code, metadata, valid_from)
+                VALUES ($1, $2, $3, $4::jsonb, $5::date)
+                """,
+                "impact-fx-eurusd", "fx", "EURUSD",
+                json.dumps({"base_currency": "EUR", "quote_currency": "USD"}),
+                date(2020, 1, 1),
+            )
+            await connection.execute(
+                """
+                INSERT INTO rni_news_impact_assessments
+                    (assessment_key, provider_id, provider_item_id, revision_id, news_id,
+                     instrument_id, direction, impact_score, confidence, horizon_minutes,
+                     rule_version, evidence, uncertainty, assessed_at, available_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                        $12::jsonb, $13::jsonb, $14, $15)
+                """,
+                "a" * 64, self.provider_id, "story-impact", "rev-1", "fixture:story-impact",
+                "impact-fx-eurusd", "bearish", Decimal("0.80000"), "medium", 60, "1.0.0",
+                json.dumps(["currency:USD", "surprise:100000"]),
+                json.dumps(["rule_based_estimate_not_market_observation"]),
+                datetime(2026, 12, 28, 10, 1, tzinfo=timezone.utc),
+                datetime(2026, 12, 28, 10, 1, tzinfo=timezone.utc),
+            )
+            await connection.execute(
+                """
+                INSERT INTO rni_news_market_reactions
+                    (provider_id, provider_item_id, revision_id, news_id, instrument_id,
+                     event_time, horizon_minutes, measurement_status, direction,
+                     baseline_close, observed_close, return_bps, range_bps,
+                     spread_before_bps, spread_after_bps, market_data_source,
+                     market_data_version, bar_count, measured_at, available_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+                        $13, $14, $15, $16, $17, $18, $19, $20)
+                """,
+                self.provider_id, "story-impact", "rev-1", "fixture:story-impact",
+                "impact-fx-eurusd",
+                datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc),
+                5, "measured", "bullish",
+                Decimal("1.10000"), Decimal("1.10110"), Decimal("10.0000"),
+                Decimal("15.0000"), Decimal("2.0"), Decimal("4.0"),
+                "fixture-market", "1.0.0", 1,
+                datetime(2026, 12, 28, 10, 10, tzinfo=timezone.utc),
+                datetime(2026, 12, 28, 10, 10, tzinfo=timezone.utc),
+            )
+            assessment = await connection.fetchrow(
+                """
+                SELECT direction, impact_score, evidence, uncertainty
+                FROM rni_news_impact_assessments
+                WHERE provider_id = $1 AND provider_item_id = $2
+                """,
+                self.provider_id, "story-impact",
+            )
+            reaction = await connection.fetchrow(
+                """
+                SELECT direction, return_bps, measurement_status
+                FROM rni_news_market_reactions
+                WHERE provider_id = $1 AND provider_item_id = $2
+                """,
+                self.provider_id, "story-impact",
+            )
+        self.assertEqual(assessment["direction"], "bearish")
+        self.assertEqual(assessment["impact_score"], Decimal("0.80000"))
+        self.assertEqual(json.loads(assessment["evidence"]), ["currency:USD", "surprise:100000"])
+        self.assertEqual(json.loads(assessment["uncertainty"]), ["rule_based_estimate_not_market_observation"])
+        self.assertEqual(reaction["direction"], "bullish")
+        self.assertEqual(reaction["return_bps"], Decimal("10.0000"))
+        self.assertEqual(reaction["measurement_status"], "measured")
+
+    async def test_impact_records_reject_future_availability_and_in_place_updates(self):
+        await self.repository.commit_batch(
+            self.provider_id, [self.record("story-impact-guard")], [],
+            next_cursor=None, health=self.health(), expected_cursor=None,
+        )
+        async with self.pool.acquire() as connection:
+            await connection.execute(
+                """
+                INSERT INTO rni_news_impact_assessments
+                    (assessment_key, provider_id, provider_item_id, revision_id, news_id,
+                     direction, impact_score, confidence, horizon_minutes, rule_version,
+                     evidence, uncertainty, assessed_at, available_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14)
+                """,
+                "b" * 64, self.provider_id, "story-impact-guard", "rev-1", "fixture:guard",
+                "unknown", Decimal("0"), "low", 5, "1.0.0",
+                json.dumps(["missing_actual"]), json.dumps(["unknown"]),
+                datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc),
+                datetime(2026, 12, 28, 10, 1, tzinfo=timezone.utc),
+            )
+            with self.assertRaises(Exception):
+                await connection.execute(
+                    """
+                    INSERT INTO rni_news_market_reactions
+                        (provider_id, provider_item_id, revision_id, news_id, instrument_id,
+                         event_time, horizon_minutes, measurement_status, direction,
+                         market_data_source, market_data_version, bar_count, measured_at, available_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, 5, 'measured', 'unknown',
+                            'fixture', '1.0', 0, $7, $8)
+                    """,
+                    self.provider_id, "story-impact-guard", "rev-1", "fixture:guard",
+                    "missing-instrument",
+                    datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc),
+                    datetime(2026, 12, 28, 10, 5, tzinfo=timezone.utc),
+                    datetime(2026, 12, 28, 10, 5, tzinfo=timezone.utc),
+                )
+            with self.assertRaisesRegex(Exception, "immutable snapshots"):
+                await connection.execute(
+                    """
+                    UPDATE rni_news_impact_assessments SET direction = 'bullish'
+                    WHERE assessment_key = $1
+                    """,
+                    "b" * 64,
+                )
 
 
 if __name__ == "__main__":
