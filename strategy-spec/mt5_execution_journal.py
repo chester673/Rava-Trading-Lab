@@ -218,6 +218,16 @@ def _validate_v3_event_metadata(event: Mapping[str, Any]) -> None:
             raise MT5JournalError("exit deal_reason is not a supported canonical reason")
         if not re.fullmatch(r"(?:0|[1-9][0-9]*)", reason_code):
             raise MT5JournalError("exit deal_reason_code must be a canonical non-negative integer")
+        known_reason_codes = {
+            "client": 0, "mobile": 1, "web": 2, "expert": 3,
+            "sl": 4, "tp": 5, "stop_out": 6, "rollover": 7,
+            "variation_margin": 8, "split": 9,
+        }
+        numeric_reason_code = int(reason_code, 10)
+        if reason in known_reason_codes and numeric_reason_code != known_reason_codes[reason]:
+            raise MT5JournalError("exit deal_reason token conflicts with broker reason code")
+        if reason == "other" and numeric_reason_code in known_reason_codes.values():
+            raise MT5JournalError("other exit deal_reason conflicts with a known broker reason code")
         if parent_local_id:
             raise MT5JournalError("position exit event cannot contain parent_local_request_id")
         return
