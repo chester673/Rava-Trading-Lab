@@ -91,7 +91,7 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
         ]
         self.assertEqual(keys, sorted(keys))
         emitted = re.findall(
-            r'RavaJsonAppendStringField\\(event_json, "([^"]+)"',
+            r'RavaJsonAppendStringField\(event_json, "([^"]+)"',
             source,
         )
         self.assertEqual(emitted, keys)
