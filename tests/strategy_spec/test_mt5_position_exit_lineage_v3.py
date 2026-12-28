@@ -6,7 +6,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "strategy-spec"))
 
-from mt5_execution_journal import MT5JournalError, recover_mt5_demo_journal
+from mt5_execution_journal import (
+    MT5JournalError, recover_mt5_demo_journal, write_recovered_csvs,
+)
 
 
 def v3_event(event_id, event_type, local_id="REQ-1", **overrides):
@@ -176,6 +178,43 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
             recover_mt5_demo_journal(entry_journal() + [
                 exit_event(side="buy")
             ])
+
+
+    def test_exit_csv_is_deterministic_and_keeps_entry_csv_contracts(self):
+        import csv
+        import tempfile
+
+        recovery = recover_mt5_demo_journal(entry_journal() + [exit_event()])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            requests, fills, exits = root / "requests.csv", root / "fills.csv", root / "exits.csv"
+            counts = write_recovered_csvs(recovery, requests, fills, exits)
+            self.assertEqual(counts, {"request_rows": 1, "fill_rows": 1, "exit_rows": 1})
+            first = (requests.read_bytes(), fills.read_bytes(), exits.read_bytes())
+            write_recovered_csvs(recovery, requests, fills, exits)
+            second = (requests.read_bytes(), fills.read_bytes(), exits.read_bytes())
+            self.assertEqual(first, second)
+            with exits.open(encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(rows[0]["position_id"], "9001")
+            self.assertEqual(rows[0]["exit_order_id"], "BROKER-SL-ORDER")
+            self.assertEqual(
+                requests.read_bytes().splitlines()[0],
+                b"request_time_utc,broker,account_type,account_mode,symbol,side,role,bid,ask,volume_lots,pip_size,order_id,session,volatility_regime",
+            )
+            self.assertEqual(
+                fills.read_bytes().splitlines()[0],
+                b"timestamp,broker,account_type,account_mode,symbol,session,side,execution_type,bid,ask,reference_price,fill_price,spread_price,volume_lots,pip_size,volatility_regime,deal_id,order_id,order_role,request_time_utc,deal_time_msc",
+            )
+
+    def test_exit_csv_destination_is_required_when_exit_rows_exist(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            recovery = recover_mt5_demo_journal(entry_journal() + [exit_event()])
+            with self.assertRaisesRegex(MT5JournalError, "exit CSV"):
+                write_recovered_csvs(recovery, root / "r.csv", root / "f.csv")
+
 
 
 if __name__ == "__main__":
