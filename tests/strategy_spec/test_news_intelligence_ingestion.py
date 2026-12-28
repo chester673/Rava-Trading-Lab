@@ -107,7 +107,8 @@ class RevisionAwareIngestionTests(unittest.IsolatedAsyncioTestCase):
         provider = FixtureNewsProvider("fixture", [item()], next_cursor="cursor-after")
         with self.assertRaises(IngestionError):
             await ingest_batch(provider, repo, "cursor-before", now=datetime(2026, 12, 28, tzinfo=timezone.utc))
-        self.assertEqual(await repo.get_cursor("fixture"), "cursor-before")
+        # A caller-supplied starting cursor is only committed with the batch.
+        self.assertIsNone(await repo.get_cursor("fixture"))
 
     async def test_malformed_item_is_quarantined_without_blocking_valid_item(self):
         repo = InMemoryNewsRepository()
