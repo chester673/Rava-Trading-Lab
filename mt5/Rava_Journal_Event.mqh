@@ -291,11 +291,32 @@ bool RavaJournalV3MetadataValid(const RavaJournalEvent &event)
           event.deal_reason == "variation_margin" ||
           event.deal_reason == "split" ||
           event.deal_reason == "other");
+      bool reason_code_valid =
+         (event.deal_reason == "client" ? reason_code == DEAL_REASON_CLIENT :
+          (event.deal_reason == "mobile" ? reason_code == DEAL_REASON_MOBILE :
+          (event.deal_reason == "web" ? reason_code == DEAL_REASON_WEB :
+          (event.deal_reason == "expert" ? reason_code == DEAL_REASON_EXPERT :
+          (event.deal_reason == "sl" ? reason_code == DEAL_REASON_SL :
+          (event.deal_reason == "tp" ? reason_code == DEAL_REASON_TP :
+          (event.deal_reason == "stop_out" ? reason_code == DEAL_REASON_SO :
+          (event.deal_reason == "rollover" ? reason_code == DEAL_REASON_ROLLOVER :
+          (event.deal_reason == "variation_margin" ? reason_code == DEAL_REASON_VMARGIN :
+          (event.deal_reason == "split" ? reason_code == DEAL_REASON_SPLIT :
+           (reason_code != DEAL_REASON_CLIENT &&
+            reason_code != DEAL_REASON_MOBILE &&
+            reason_code != DEAL_REASON_WEB &&
+            reason_code != DEAL_REASON_EXPERT &&
+            reason_code != DEAL_REASON_SL &&
+            reason_code != DEAL_REASON_TP &&
+            reason_code != DEAL_REASON_SO &&
+            reason_code != DEAL_REASON_ROLLOVER &&
+            reason_code != DEAL_REASON_VMARGIN &&
+            reason_code != DEAL_REASON_SPLIT))))))))));
       return (position_id > 0 &&
               IntegerToString(position_id) == event.position_id &&
               reason_code >= 0 &&
               IntegerToString(reason_code) == event.deal_reason_code &&
-              reason_valid &&
+              reason_valid && reason_code_valid &&
               event.parent_local_request_id == "");
    }
 
