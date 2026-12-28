@@ -367,6 +367,9 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 parent_request = prepared.get(parent_local)
                 if parent_request is None or parent_request["role"] != "entry":
                     raise MT5JournalError("timed exit parent must be an established entry request")
+                expected_exit_side = "sell" if parent_request["side"] == "buy" else "buy"
+                if _text(row, "side").lower() != expected_exit_side:
+                    raise MT5JournalError("timed exit request side conflicts with parent position direction")
 
             prepared[local_id] = {
                 "client_tag": _text(row, "client_tag"),
