@@ -106,6 +106,21 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertEqual(a.dataset_version, b.dataset_version)
         self.assertEqual(len(a.dataset_version), 64)
 
+    def test_future_provider_health_is_not_leaked_into_historical_snapshot(self):
+        snapshot = build_research_snapshot(
+            self.query(), [candidate("rev-1", 1)],
+            source_coverage=[{
+                "provider_id": "licensed-fixture",
+                "fresh": True,
+                "last_attempt_at": "2026-12-28T10:01:00Z",
+                "last_successful_fetch_at": "2026-12-28T09:30:00Z",
+                "updated_at": "2026-12-28T10:01:00Z",
+            }],
+        )
+        coverage = snapshot.source_coverage[0]
+        self.assertNotIn("fresh", coverage)
+        self.assertTrue(any("source_health_not_available_at_cutoff" in item for item in snapshot.limitations))
+
     def test_snapshot_items_are_deeply_immutable(self):
         snapshot = build_research_snapshot(self.query(), [candidate("rev-1", 1)])
         with self.assertRaises(TypeError):
