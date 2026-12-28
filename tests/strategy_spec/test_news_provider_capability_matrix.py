@@ -152,10 +152,17 @@ class ProviderCapabilityGateTests(unittest.TestCase):
     def test_limited_content_right_is_exposed_as_an_explicit_limit(self):
         record = provider_record()
         record["content_rights"][0]["storage"] = "limited"
+        record["content_rights"][0]["limits"] = {
+            "storage": "retain normalized metadata for no more than 30 days"
+        }
         result = evaluate_provider_capability(record)
         self.assertEqual(result["status"], "approved_with_limits")
         self.assertIn(
-            {"content_type": "calendar_event", "right": "storage"},
+            {
+                "content_type": "calendar_event",
+                "right": "storage",
+                "detail": "retain normalized metadata for no more than 30 days",
+            },
             result["limits"]["content_rights"],
         )
 
@@ -176,6 +183,26 @@ class ProviderCapabilityGateTests(unittest.TestCase):
         record["content_rights"][0]["display"] = "probably"
         with self.assertRaises(ProviderCapabilityError):
             evaluate_provider_capability(record)
+
+
+    def test_limited_right_without_exact_scope_remains_pending(self):
+        record = provider_record()
+        record["content_rights"][0]["storage"] = "limited"
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "pending_verification")
+        self.assertIn("storage_limit_unverified:calendar_event", result["reasons"])
+
+    def test_limited_programmatic_access_requires_explicit_scope(self):
+        record = provider_record(
+            access_method={
+                "programmatic_access": "limited",
+                "method": "documented_api",
+                "evidence_ref": "https://provider.example/api",
+            }
+        )
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "pending_verification")
+        self.assertIn("programmatic_access_limit_unverified", result["reasons"])
 
 
 if __name__ == "__main__":
