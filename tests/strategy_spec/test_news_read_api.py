@@ -1,0 +1,106 @@
+"""Read-only RNI service authorization and rights-gate tests."""
+import asyncio
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "news-intelligence"))
+
+from read_api import NewsReadAccessError, NewsReadService
+
+
+def source_record(**rights):
+    classification = {
+        "collection": "permitted", "storage": "permitted",
+        "translation": "permitted", "display": "permitted",
+        "redistribution": "unknown",
+    }
+    classification.update(rights)
+    return {
+        "provider_id": "licensed-fixture",
+        "provider_item_id": "story-1",
+        "revision_id": "rev-2",
+        "revision_sequence": 2,
+        "headline": "Fixture headline",
+        "body": "Fixture body",
+        "rights_classification": classification,
+    }
+
+
+class FakeReadRepository:
+    def __init__(self, record=None, translations=()):
+        self.record = record
+        self.translations = list(translations)
+        self.calls = []
+
+    async def get_revision(self, provider_id, provider_item_id, revision_id=None):
+        self.calls.append(("get_revision", provider_id, provider_item_id, revision_id))
+        if self.record is None:
+            return None
+        if provider_id != self.record["provider_id"] or provider_item_id != self.record["provider_item_id"]:
+            return None
+        if revision_id is not None and revision_id != self.record["revision_id"]:
+            return None
+        return dict(self.record)
+
+    async def list_translations(self, provider_id, provider_item_id, source_revision):
+        self.calls.append(("list_translations", provider_id, provider_item_id, source_revision))
+        return [
+            item for item in self.translations
+            if item["provider_id"] == provider_id
+            and item["provider_item_id"] == provider_item_id
+            and item["source_revision"] == source_revision
+        ]
+
+
+class NewsReadServiceTests(unittest.TestCase):
+    def test_article_requires_explicit_storage_and_display_rights(self):
+        for rights in (
+            {"storage": "unknown"},
+            {"storage": "limited"},
+            {"display": "unknown"},
+            {"display": "prohibited"},
+        ):
+            with self.subTest(rights=rights):
+                service = NewsReadService(FakeReadRepository(source_record(**rights)))
+                with self.assertRaises(NewsReadAccessError):
+                    asyncio.run(service.get_article("licensed-fixture", "story-1"))
+
+    def test_article_returns_exact_requested_revision_only(self):
+        repository = FakeReadRepository(source_record())
+        service = NewsReadService(repository)
+        result = asyncio.run(service.get_article("licensed-fixture", "story-1", "rev-2"))
+        self.assertEqual(result["revision_id"], "rev-2")
+        self.assertEqual(repository.calls[-1], ("get_revision", "licensed-fixture", "story-1", "rev-2"))
+
+    def test_translation_requires_separate_translation_permission(self):
+        service = NewsReadService(FakeReadRepository(source_record(translation="unknown")))
+        with self.assertRaises(NewsReadAccessError):
+            asyncio.run(service.get_translations("licensed-fixture", "story-1", "rev-2"))
+
+    def test_translation_results_are_bound_to_exact_provider_item_and_revision(self):
+        rows = [
+            {"provider_id": "licensed-fixture", "provider_item_id": "story-1",
+             "source_revision": "rev-2", "translated_text": "ترجمه"},
+            {"provider_id": "other-provider", "provider_item_id": "story-1",
+             "source_revision": "rev-2", "translated_text": "نباید نمایش داده شود"},
+            {"provider_id": "licensed-fixture", "provider_item_id": "story-1",
+             "source_revision": "rev-1", "translated_text": "نسخهٔ قدیمی"},
+        ]
+        repository = FakeReadRepository(source_record(), rows)
+        result = asyncio.run(NewsReadService(repository).get_translations(
+            "licensed-fixture", "story-1", "rev-2"
+        ))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["translated_text"], "ترجمه")
+        self.assertEqual(repository.calls[-1], ("list_translations", "licensed-fixture", "story-1", "rev-2"))
+
+    def test_missing_source_revision_is_not_found(self):
+        service = NewsReadService(FakeReadRepository(None))
+        with self.assertRaises(NewsReadAccessError):
+            asyncio.run(service.get_article("licensed-fixture", "missing"))
+
+
+if __name__ == "__main__":
+    unittest.main()
