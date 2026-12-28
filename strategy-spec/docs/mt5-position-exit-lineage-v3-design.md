@@ -38,7 +38,7 @@ For event types that do not use a field, its value is the empty string. A `REQUE
 
 - `DEAL_RECORDED` remains the entry-fill event for `DEAL_ENTRY_IN` only. It records the actual entry `order_id`, `deal_id`, `position_id`, price, volume and execution timestamp.
 - `POSITION_EXIT_RECORDED` represents each `DEAL_ENTRY_OUT` deal, regardless of whether the exit was triggered by SL/TP, a user, mobile/web, an expert, or a local timed-exit request. It records the actual exit `order_id` and `deal_id`, the parent entry `local_request_id`, `position_id`, `deal_reason`, numeric `deal_reason_code`, volume, price and timestamp. `exit_local_request_id` is populated only when an exact prior locally prepared exit request is proven.
-- `DEAL_ENTRY_INOUT` and any other unsupported/reversal entry modes fail closed. The supported account mode remains isolated retail hedging.
+- `DEAL_ENTRY_INOUT` and any other unsupported/reversal entry modes fail closed. The supported account mode remains isolated retail hedging. A prepared entry request maps to exactly one position identifier, and a position identifier maps to exactly one prepared entry request. `DEAL_ENTRY_INOUT` and `DEAL_ENTRY_OUT_BY` close-by semantics are unsupported and fail closed.
 
 The `deal_reason` token is a stable normalized name (for example `sl`, `tp`, `client`, `mobile`, `web`, `expert`, `stop_out`, `rollover`, `variation_margin`, `split`, or `other`). The numeric broker enum value is retained in `deal_reason_code` so unknown future reasons are not silently discarded. Unknown numeric reasons map to `other` and remain distinguishable by their code.
 
