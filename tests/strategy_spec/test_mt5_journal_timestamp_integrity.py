@@ -141,7 +141,7 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             journal = Path(directory) / "wrong-version.journal"
             journal.write_bytes(framed_record(event, 1))
-            with self.assertRaisesRegex(MT5JournalError, "schema v1"):
+            with self.assertRaisesRegex(MT5JournalError, "schema-v1"):
                 replay_journal(journal)
 
     def test_mixed_v1_and_v2_records_replay_in_append_order(self):
