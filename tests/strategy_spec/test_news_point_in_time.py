@@ -108,9 +108,12 @@ class NewsPointInTimeTests(unittest.TestCase):
 
     def test_translation_rights_are_evaluated_per_source_item(self):
         permitted = candidate("rev-a", 1)
-        permitted["source"]["provider_item_id"] = "story-a"
         prohibited = candidate("rev-b", 1)
-        prohibited["source"]["provider_item_id"] = "story-b"
+        for item, item_id in ((permitted, "story-a"), (prohibited, "story-b")):
+            item["source"]["provider_item_id"] = item_id
+            item["translation"]["provider_item_id"] = item_id
+            item["impact"]["provider_item_id"] = item_id
+            item["reactions"][0]["provider_item_id"] = item_id
         prohibited["source"]["rights_classification"]["translation"] = "prohibited"
         snapshot = build_research_snapshot(self.query(), [permitted, prohibited])
         by_item = {
