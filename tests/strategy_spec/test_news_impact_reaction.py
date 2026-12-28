@@ -108,6 +108,34 @@ class NewsImpactAssessmentTests(unittest.TestCase):
         self.assertEqual(result.direction, "unknown")
         self.assertIn("instrument_mapping_unresolved", result.uncertainty)
 
+    def test_impact_assessment_never_uses_unreleased_or_unavailable_news(self):
+        event = {
+            "category": "employment", "currency": "USD",
+            "actual": "250000", "forecast": "150000", "unit": "jobs",
+            "release_at": "2026-12-28T10:00:00Z",
+            "available_at": "2026-12-28T10:00:00Z",
+        }
+        link = make_link("fx-eurusd", ["quote_currency:USD"])
+        before_release = assess_news_impact(
+            event, link, make_rule(), assessed_at="2026-12-28T09:59:00Z"
+        )
+        self.assertEqual(before_release.direction, "unknown")
+        self.assertIn("assessment_precedes_release", before_release.uncertainty)
+
+        unavailable = {**event, "available_at": "2026-12-28T10:02:00Z"}
+        too_early = assess_news_impact(
+            unavailable, link, make_rule(), assessed_at="2026-12-28T10:01:00Z"
+        )
+        self.assertEqual(too_early.direction, "unknown")
+        self.assertIn("event_not_yet_available", too_early.uncertainty)
+
+        future_link = {**link, "assessed_at": "2026-12-28T10:02:00Z"}
+        late_mapping = assess_news_impact(
+            event, future_link, make_rule(), assessed_at="2026-12-28T10:01:00Z"
+        )
+        self.assertEqual(late_mapping.direction, "unknown")
+        self.assertIn("mapping_assessment_after_impact_time", late_mapping.uncertainty)
+
     def test_rule_category_mismatch_does_not_infer_direction(self):
         event = {
             "category": "inflation", "currency": "USD",
@@ -241,6 +269,15 @@ class ImpactReactionSchemaTests(unittest.TestCase):
             "available_at": "2026-12-28T10:10:00Z",
         }
         Draft202012Validator(reaction_schema).validate(valid_reaction)
+        invalid_rule = {
+            "event_category": "employment",
+            "positive_surprise_currency_effect": 0,
+            "horizon_minutes": 60,
+            "surprise_scale": "100000",
+            "version": "1.0.0",
+        }
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(rule_schema).validate(invalid_rule)
         invalid_reaction = {**valid_reaction, "return_bps": None}
         with self.assertRaises(ValidationError):
             Draft202012Validator(reaction_schema).validate(invalid_reaction)
