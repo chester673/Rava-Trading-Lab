@@ -35,14 +35,17 @@ def candidate(revision, sequence, *, available_at="2026-12-28T09:00:00Z",
             "score": "0.8",
         },
         "translation": {
+            "provider_id": "licensed-fixture", "provider_item_id": "story-1",
             "source_revision": revision, "created_at": translation_at,
             "translated_text": f"ترجمه-{revision}", "revision": 1,
         },
         "impact": {
+            "provider_id": "licensed-fixture", "provider_item_id": "story-1",
             "source_revision": revision, "available_at": impact_at,
             "assessed_at": impact_at, "direction": "bearish",
         },
         "reactions": [{
+            "provider_id": "licensed-fixture", "provider_item_id": "story-1",
             "source_revision": revision, "available_at": reaction_at,
             "measured_at": reaction_at, "horizon_minutes": 5,
             "return_bps": "12.5",
@@ -150,6 +153,29 @@ class NewsPointInTimeTests(unittest.TestCase):
         snapshot = build_research_snapshot(self.query(), [old, latest])
         self.assertEqual(snapshot.items, ())
         self.assertTrue(any("relevance" in item for item in snapshot.limitations))
+
+    def test_derivatives_must_match_exact_provider_item_and_source_revision(self):
+        for derivative_name in ("translation", "impact", "reactions"):
+            for field, wrong_value in (
+                ("provider_id", "another-provider"),
+                ("provider_item_id", "another-story"),
+                ("source_revision", "another-revision"),
+            ):
+                with self.subTest(derivative=derivative_name, field=field):
+                    item = candidate("rev-1", 1)
+                    if derivative_name == "reactions":
+                        item["reactions"][0][field] = wrong_value
+                    else:
+                        item[derivative_name][field] = wrong_value
+                    snapshot = build_research_snapshot(self.query(), [item])
+                    self.assertEqual(len(snapshot.items), 1)
+                    selected = snapshot.items[0]
+                    if derivative_name == "translation":
+                        self.assertIsNone(selected["translation"])
+                    elif derivative_name == "impact":
+                        self.assertIsNone(selected["impact"])
+                    else:
+                        self.assertEqual(selected["reactions"], ())
 
     def test_excludes_late_translation_impact_and_market_reaction_independently(self):
         late = candidate(
