@@ -153,7 +153,7 @@ def build_research_snapshot(
             # Explicitly weaker historical mode; publication is only a proxy.
             limitations.add(f"availability_time_missing_historical_estimate:{provider_id}:{item_id}:{revision_id}")
         elif not _at_or_before(available_at, cutoff):
-            limitations.add(f"source_not_available_at_cutoff:{provider_id}:{item_id}:{revision_id}")
+            limitations.add(f"source_availability_after_cutoff:{provider_id}:{item_id}:{revision_id}")
             continue
 
         if not _derivative_at_or_before(relevance, cutoff, "assessed_at", "created_at"):
