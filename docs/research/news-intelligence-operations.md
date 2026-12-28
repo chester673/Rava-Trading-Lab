@@ -40,7 +40,7 @@ principal needs `rni:read`; source ACL denial is returned as 404. The factory
 refuses to start without both callbacks. No token format, identity provider,
 tenant store or secret mechanism is invented by RNI.
 
-Source delivery requires explicit `storage`, `display` and
+Source delivery requires explicit `collection`, `storage`, `display` and
 `redistribution` permission. Translation delivery additionally requires
 explicit `translation` permission. Unknown, unverified, limited, prohibited
 or incomplete rights are denied. Never infer permission from a public URL or
