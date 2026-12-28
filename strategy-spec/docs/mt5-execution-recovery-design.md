@@ -78,6 +78,40 @@ Python tests cover journal replay, idempotency, exact correlation, malformed/tru
 
 MQL5 integration still requires source review, MetaEditor compilation, and controlled MT5 demo runtime validation. Until then, no claim is made that the EA itself performs durable recovery. The experiment input remains disabled by default.
 
+### EA write-ahead integration progress (offline source only)
+
+The EA now includes the canonical event serializer and wire writer and has
+source-level write-order integration:
+
+- Entry requests allocate a terminal-persisted monotonic local request sequence,
+  derive a broker-visible client tag, and append `REQUEST_PREPARED` before
+  calling `CTrade.Buy` or `CTrade.Sell`.
+- Accepted entry orders append `ORDER_BOUND` before their in-memory quote
+  snapshot is made available to fill processing.
+- Each fill appends `DEAL_RECORDED` before the derived CSV fill row is written.
+- Timed exits append `REQUEST_PREPARED` before calling
+  `CTrade.PositionClose`, then append `ORDER_BOUND` after acceptance.
+- A failed append prevents the corresponding broker request. A rejected
+  request leaves an unresolved prepared event and halts further requests in
+  the current EA instance.
+- If a non-empty journal already exists at EA startup, the EA refuses to arm.
+  Startup replay and exact MT5 history reconciliation are not yet integrated;
+  this guard intentionally prevents a restart from blindly issuing another
+  experiment while prior journal state is unresolved.
+- The timed-exit path uses `CTrade.PositionClose`, which does not expose a
+  caller-supplied broker comment in this call. Its generated `client_tag`
+  therefore cannot yet be relied on for exact comment-based recovery across
+  the send/bind crash window. This path remains an explicit recovery gap and
+  must be replaced with a verified comment-bearing close request or otherwise
+  reconciled by an exact broker identifier before restart recovery can be
+  considered complete.
+
+Static Python checks cover include wiring, pre-send ordering, order binding,
+fill-before-CSV ordering, persistent request IDs, fail-closed unresolved
+requests, and startup refusal when prior journal records exist. These checks
+are not MQL5 compilation or terminal execution. The EA remains disabled by
+default; no runtime safety claim is made.
+
 ## Constraints
 
 - Keep changes on `feat/mt5-xauusd-execution-collector`.
