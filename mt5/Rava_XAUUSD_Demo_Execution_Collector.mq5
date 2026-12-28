@@ -1309,6 +1309,113 @@ void OnTimer()
    TrySubmitExperiment();
 }
 
+// Reconcile an exit callback whose parent entry snapshot has not arrived yet.
+// MT5 does not guarantee transaction callback ordering. Recover only from exact
+// broker order/deal/position lineage; never infer ownership from time or price.
+bool RecoverUnmatchedLiveExit(const ulong deal_id, const ulong order_id,
+                              const long position_id, const ulong deal_magic)
+{
+   RavaRecoveryResult recovery;
+   string recovery_reason = "";
+   if(!RavaRunNativeStartupRecovery((long)MagicNumber, recovery, recovery_reason))
+   {
+      g_halted = true;
+      Print("Rava collector halted: out-of-order exit history recovery failed: ",
+            recovery_reason);
+      return false;
+   }
+
+   // Merge exact recovered snapshots into the live correlation table. Existing
+   // order snapshots are updated only when every immutable request field agrees.
+   for(int i = 0; i < ArraySize(recovery.snapshots); i++)
+   {
+      const RavaRecoveredQuoteSnapshot restored = recovery.snapshots[i];
+      int existing_index = FindSnapshot(restored.order_id);
+      if(existing_index >= 0)
+      {
+         const QuoteSnapshot existing = g_snapshots[existing_index];
+         if(existing.local_request_id != restored.local_request_id ||
+            existing.client_tag != restored.client_tag ||
+            existing.role != restored.role ||
+            existing.side != restored.side ||
+            existing.request_time != restored.request_time ||
+            existing.parent_local_request_id != restored.parent_local_request_id ||
+            MathAbs(existing.bid - restored.bid) > 0.00000001 ||
+            MathAbs(existing.ask - restored.ask) > 0.00000001 ||
+            (existing.position_id > 0 && restored.position_id > 0 &&
+             existing.position_id != restored.position_id))
+         {
+            g_halted = true;
+            Print("Rava collector halted: recovered order snapshot conflicts with live request lineage.");
+            return false;
+         }
+         if(restored.position_id > 0)
+            g_snapshots[existing_index].position_id = restored.position_id;
+      }
+      else if(!AddSnapshot(restored.order_id, restored.bid, restored.ask,
+                           restored.side, restored.role, restored.request_time,
+                           restored.local_request_id, restored.client_tag,
+                           restored.position_id, restored.parent_local_request_id))
+      {
+         g_halted = true;
+         Print("Rava collector halted: recovered order snapshot could not be merged.");
+         return false;
+      }
+   }
+
+   int parent_index = -1;
+   if(!FindEntrySnapshotByPositionId(position_id, parent_index))
+   {
+      // An unrelated XAUUSD exit is not ours. A deal carrying our magic without
+      // exact parent lineage is a hard conflict, not a reason to guess.
+      if(deal_magic == MagicNumber)
+      {
+         g_halted = true;
+         Print("Rava collector halted: recovered owned exit has no unique parent position lineage; deal=",
+               deal_id, "; order=", order_id, "; position_id=", position_id);
+      }
+      return false;
+   }
+
+   RavaJournalReplayResult recovered_journal;
+   if(!RavaJournalReplay(recovered_journal, recovery_reason) ||
+      recovered_journal.incomplete_final_record)
+   {
+      g_halted = true;
+      Print("Rava collector halted: journal replay failed after out-of-order exit recovery: ",
+            recovery_reason);
+      return false;
+   }
+
+   bool exact_exit_found = false;
+   for(int event_index = 0;
+       event_index < ArraySize(recovered_journal.events); event_index++)
+   {
+      const RavaJournalEvent event = recovered_journal.events[event_index];
+      if(event.deal_id != (string)deal_id)
+         continue;
+      if(event.event_type != "POSITION_EXIT_RECORDED" ||
+         event.order_id != (string)order_id ||
+         event.position_id != (string)position_id ||
+         event.local_request_id != g_snapshots[parent_index].local_request_id)
+      {
+         g_halted = true;
+         Print("Rava collector halted: recovered live exit conflicts with exact broker lineage.");
+         return false;
+      }
+      exact_exit_found = true;
+   }
+
+   if(!exact_exit_found)
+   {
+      g_halted = true;
+      Print("Rava collector halted: broker exit was not represented by exact recovered journal evidence; deal=",
+            deal_id);
+      return false;
+   }
+   return true;
+}
+
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                          const MqlTradeRequest &request,
                          const MqlTradeResult &result)
@@ -1499,13 +1606,14 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    int parent_index = -1;
    if(!FindEntrySnapshotByPositionId(position_id, parent_index))
    {
-      if(magic == MagicNumber)
+      if(!RecoverUnmatchedLiveExit(trans.deal, order_id, position_id, magic))
+         return;
+      if(!FindEntrySnapshotByPositionId(position_id, parent_index))
       {
          g_halted = true;
-         Print("Rava collector halted: owned broker exit has no unique parent position lineage; deal=",
-               trans.deal, "; position_id=", position_id);
+         Print("Rava collector halted: exact history recovery did not restore the live exit parent.");
+         return;
       }
-      return;
    }
 
    const QuoteSnapshot parent_entry = g_snapshots[parent_index];
