@@ -662,18 +662,32 @@ bool HasAnyPositionOnSymbol(bool &has_position)
    return true;
 }
 
-int CountOurPositions()
+bool CountOurPositions(int &count)
 {
-   int count = 0;
+   count = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if(ticket > 0 &&
-         PositionGetString(POSITION_SYMBOL) == RAVA_SYMBOL &&
-         (ulong)PositionGetInteger(POSITION_MAGIC) == MagicNumber)
+      if(ticket == 0)
+      {
+         g_halted = true;
+         Print("Rava collector halted: could not enumerate a position while counting owned exposure.");
+         return false;
+      }
+
+      string symbol = "";
+      long magic = 0;
+      if(!PositionGetString(POSITION_SYMBOL, symbol) || symbol == "" ||
+         !PositionGetInteger(POSITION_MAGIC, magic))
+      {
+         g_halted = true;
+         Print("Rava collector halted: could not read position identity while counting owned exposure.");
+         return false;
+      }
+      if(symbol == RAVA_SYMBOL && (ulong)magic == MagicNumber)
          count++;
    }
-   return count;
+   return true;
 }
 
 bool SubmitTimedClose(const ulong ticket)
@@ -806,7 +820,10 @@ bool RefreshTimedCloseState()
    {
       // A fully filled close should leave no collector-owned position. If one
       // remains, do not automatically submit another close after restart.
-      if(CountOurPositions() > 0)
+      int remaining_positions = 0;
+      if(!CountOurPositions(remaining_positions))
+         return false;
+      if(remaining_positions > 0)
       {
          g_halted = true;
          Print("Rava collector halted: timed-exit order is FILLED but an owned position remains.");
@@ -1080,7 +1097,12 @@ void OnTimer()
 
    // A halted collector must still manage an already-open experiment position.
    ManageOurPosition();
-   if(g_halted || g_timed_close_submitted || CountOurPositions() > 0)
+   if(g_halted || g_timed_close_submitted)
+      return;
+   int owned_positions = 0;
+   if(!CountOurPositions(owned_positions))
+      return;
+   if(owned_positions > 0)
       return;
    TrySubmitExperiment();
 }
