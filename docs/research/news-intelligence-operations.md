@@ -56,6 +56,15 @@ the decision time. It selects the latest available source revision for each
 provider/item and will not fall back to an older revision when the latest
 revision has no eligible relevance assessment.
 
+The research snapshot requires explicit `collection`, `storage` and
+`internal_research` permission for the exact source revision. These rights are
+independent: storage permission does not imply internal research permission,
+and internal research permission does not imply user-facing display or
+redistribution. `display` and `redistribution` remain mandatory for the
+separate read API. Legacy records missing `internal_research` are excluded from
+research until the right is reviewed and recorded. A translation is included
+only when its separate `translation` right is explicitly permitted.
+
 Translation artifacts, impact assessments and observed reactions must each
 match that exact source revision and have their own availability/creation and
 assessment/measurement times at or before the cutoff. Later corrections,
