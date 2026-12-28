@@ -91,5 +91,13 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("SYMBOL_FILLING_MODE", helper)
         self.assertIn("SYMBOL_FILLING_FOK", helper)
 
+
+    def test_timed_close_is_not_submitted_twice_while_pending(self):
+        self.assertIn("bool   g_timed_close_submitted = false;", EA)
+        close = EA[EA.index("bool SubmitTimedClose("):EA.index("void ManageOurPosition()")]
+        manage = EA[EA.index("void ManageOurPosition()"):EA.index("void TrySubmitExperiment()")]
+        self.assertIn("g_timed_close_submitted = true;", close)
+        self.assertIn("!g_timed_close_submitted", manage)
+
 if __name__ == "__main__":
     unittest.main()
