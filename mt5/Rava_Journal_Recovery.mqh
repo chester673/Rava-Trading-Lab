@@ -699,6 +699,18 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
             return false;
          }
 
+         for(int prior = 0; prior < i; prior++)
+         {
+            if((result.events[prior].event_type == "ORDER_BOUND" ||
+                result.events[prior].event_type == "ORDER_RECOVERED") &&
+               result.events[prior].order_id == current.order_id &&
+               result.events[prior].local_request_id != current.exit_local_request_id)
+            {
+               reason = "position exit order ticket conflicts with another prepared request binding";
+               return false;
+            }
+         }
+
          if(current.exit_local_request_id != "")
          {
             int exit_request_index = -1;
