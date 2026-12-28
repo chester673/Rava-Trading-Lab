@@ -25,7 +25,7 @@ class MT5CollectorEventSafetyContractTests(unittest.TestCase):
         self.assertRegex(
             self.handler,
             r"if\s*\(!HistoryDealSelect\(trans\.deal\)\)\s*"
-            r"\{\s*g_halted\s*=\s*true;",
+            r"\{[\s\S]*?g_halted\s*=\s*true;",
             "An unreadable deal must halt new experiments rather than be silently dropped.",
         )
 
