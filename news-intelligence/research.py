@@ -180,14 +180,26 @@ def build_research_snapshot(
             current_revision = current_source.get("revision_id")
             current_hash = current_source.get("content_hash")
             candidate_hash = source.get("content_hash")
-            if (
-                revision_id != current_revision
-                or candidate_hash != current_hash
-            ):
+            if revision_id != current_revision or candidate_hash != current_hash:
                 conflicted_items.add(key)
                 eligible.pop(key, None)
                 limitations.add(
                     f"revision_sequence_conflict:{provider_id}:{item_id}:{sequence}"
+                )
+            elif json.dumps(
+                _jsonable(source), sort_keys=True, ensure_ascii=False,
+                separators=(",", ":"), default=str,
+            ) != json.dumps(
+                _jsonable(current_source), sort_keys=True, ensure_ascii=False,
+                separators=(",", ":"), default=str,
+            ):
+                # A revision identity and content hash are not sufficient if
+                # its immutable publication/availability metadata disagrees.
+                # Fail closed rather than selecting whichever timestamp sorts.
+                conflicted_items.add(key)
+                eligible.pop(key, None)
+                limitations.add(
+                    f"revision_metadata_conflict:{provider_id}:{item_id}:{revision_id}"
                 )
             elif key not in conflicted_items and candidate_key < current[2]:
                 # Identical immutable source revision delivered more than once:
