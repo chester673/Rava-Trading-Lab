@@ -346,5 +346,42 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
 
 
 
+    def test_unknown_future_broker_reason_code_is_preserved_as_other(self):
+        result = recover_mt5_demo_journal(entry_journal() + [
+            exit_event(reason="other", reason_code="10")
+        ])
+        self.assertEqual(result["exit_rows"][0]["deal_reason"], "other")
+        self.assertEqual(result["exit_rows"][0]["deal_reason_code"], "10")
+
+    def test_rejects_one_exit_order_ticket_assigned_to_multiple_positions(self):
+        first = entry_journal(position_id="9001")
+        second = entry_journal(position_id="9002")
+        second[0].update({
+            "event_id": "EV-PREP-2",
+            "local_request_id": "REQ-2",
+            "client_tag": "RAVA-ENTRY-2",
+        })
+        second[1].update({
+            "event_id": "EV-BOUND-2",
+            "local_request_id": "REQ-2",
+            "client_tag": "RAVA-ENTRY-2",
+            "order_id": "10002",
+        })
+        second[2].update({
+            "event_id": "EV-ENTRY-DEAL-2",
+            "local_request_id": "REQ-2",
+            "order_id": "10002",
+            "deal_id": "30002",
+        })
+        exits = [
+            exit_event(event_id="EV-EXIT-1", deal_id="40001", order_id="50003"),
+            exit_event(event_id="EV-EXIT-2", deal_id="40002", order_id="50003",
+                       position_id="9002", local_id="REQ-2"),
+        ]
+        with self.assertRaisesRegex(MT5JournalError, "multiple positions"):
+            recover_mt5_demo_journal(first + second + exits)
+
+
+
 if __name__ == "__main__":
     unittest.main()
