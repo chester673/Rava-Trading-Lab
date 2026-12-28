@@ -161,9 +161,13 @@ def build_research_snapshot(
             limitations.add(f"source_availability_after_cutoff:{provider_id}:{item_id}:{revision_id}")
             continue
 
-        if not _derivative_at_or_before(relevance, cutoff, "assessed_at", "created_at"):
+        if isinstance(relevance, dict) and (
+            relevance.get("source_revision") != revision_id
+            or not _derivative_at_or_before(relevance, cutoff, "assessed_at", "created_at")
+        ):
             limitations.add(f"relevance_not_available_at_cutoff:{provider_id}:{item_id}:{revision_id}")
-            continue
+            relevance = None
+            candidate = {**candidate, "relevance": None}
 
         key = (provider_id, item_id)
         current = eligible.get(key)
