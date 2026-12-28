@@ -368,6 +368,16 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
 
     def test_timed_exit_recovery_requires_and_preserves_exact_parent_binding(self):
         events = v3_entry_recovery_events()
+        entry_event = dict(events[0])
+        entry_event.update({
+            "event_id": "EV-ENTRY-DEAL", "event_type": "DEAL_RECORDED",
+            "event_time_utc": "2026-12-28T10:00:01Z", "order_id": "10001",
+            "deal_id": "30001", "fill_price": "2650.25",
+            "fill_volume_lots": "0.01", "deal_time_msc": "1798452001000",
+            "position_id": "9001", "server_utc_offset_seconds": "",
+            "deal_time_utc": "", "deal_server_utc_offset_seconds": "",
+            "deal_time_utc_status": "unknown",
+        })
         timed = dict(events[0])
         timed.update({
             "event_id": "EV-TIMED-PREP", "local_request_id": "REQ-EXIT",
@@ -408,7 +418,7 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
             "side": "sell", "volume_lots": "0.01", "state": "filled",
         }
         result = journal.reconcile_execution_history(
-            events + [timed, timed_bound],
+            events + [entry_event, timed, timed_bound],
             [order(ticket="10001", state="filled"), timed_order],
             [entry, exit_deal], observed_at_utc="2026-12-28T11:00:00Z",
         )
