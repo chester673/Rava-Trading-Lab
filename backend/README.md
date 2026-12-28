@@ -109,8 +109,8 @@ approved authentication and authorization system before deployment. An
 unauthenticated caller receives 401, a principal without the read permission
 receives 403, and a source outside its ACL is hidden as 404.
 
-At the data layer, source records are returned only when both storage and
-display rights are explicitly `permitted`; translation artifacts additionally
+At the data layer, source records are returned only when storage, display and redistribution
+rights are all explicitly `permitted`; translation artifacts additionally
 require explicit translation permission for the exact source revision.
 Unknown, limited, prohibited or incomplete rights fail closed. Translation
 responses are projected to an allowlist and must match provider, item and
