@@ -189,7 +189,8 @@ class JournalFileTests(unittest.TestCase):
             append_event(journal, ack())
             raw = bytearray(journal.read_bytes())
             first_record_end = raw.index(b"\n") + 1
-            raw[first_record_end + 5] ^= 1
+            second_payload_start = first_record_end + 8 + 1 + 64 + 1
+            raw[second_payload_start + 10] ^= 1
             journal.write_bytes(raw)
             with self.assertRaisesRegex(MT5JournalError, "checksum|corrupt"):
                 replay_journal(journal)
