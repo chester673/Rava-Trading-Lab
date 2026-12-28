@@ -72,5 +72,19 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("g_halted = true; // Prepared intent remains unresolved", entry)
         self.assertIn("g_halted = true; // Prepared intent remains unresolved", close)
 
+
+    def test_timed_exit_uses_comment_bearing_exact_position_request(self):
+        close = EA[EA.index("bool SubmitTimedClose("):EA.index("void ManageOurPosition()")]
+        self.assertIn("request.position = ticket;", close)
+        self.assertIn("request.comment = client_tag;", close)
+        self.assertIn("request.type_filling = ORDER_FILLING_FOK;", close)
+        self.assertIn("OrderSend(request, result)", close)
+        self.assertNotIn("g_trade.PositionClose(", close)
+
+    def test_timed_exit_requires_supported_fok_before_preparing_intent(self):
+        close = EA[EA.index("bool SubmitTimedClose("):EA.index("void ManageOurPosition()")]
+        self.assertIn("IsFokCloseSupported()", close)
+        self.assertLess(close.index("IsFokCloseSupported()"), close.index("AppendPreparedRequest("))
+
 if __name__ == "__main__":
     unittest.main()
