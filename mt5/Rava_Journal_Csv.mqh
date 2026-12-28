@@ -63,8 +63,36 @@ bool RavaCsvPositiveNumber(const string value, double &parsed)
 {
    if(!RavaCsvRequired(value))
       return false;
+   int digits = 0;
+   int dots = 0;
+   for(int i = 0; i < StringLen(value); i++)
+   {
+      ushort ch = (ushort)StringGetCharacter(value, i);
+      if(ch >= 48 && ch <= 57)
+         digits++;
+      else if(ch == 46)
+         dots++;
+      else
+         return false;
+   }
+   if(digits == 0 || dots > 1)
+      return false;
    parsed = StringToDouble(value);
    return (MathIsValidNumber(parsed) && parsed > 0.0);
+}
+
+string RavaCsvDealTimestampUtc(const string deal_time_msc)
+{
+   if(!RavaCsvNonNegativeInteger(deal_time_msc))
+      return "";
+   long milliseconds = StringToInteger(deal_time_msc);
+   datetime deal_server_time = (datetime)(milliseconds / 1000);
+   long server_gmt_offset = (long)(TimeTradeServer() - TimeGMT());
+   datetime utc_time = (datetime)((long)deal_server_time - server_gmt_offset);
+   string timestamp = TimeToString(utc_time, TIME_DATE | TIME_SECONDS);
+   StringReplace(timestamp, ".", "-");
+   StringReplace(timestamp, " ", "T");
+   return timestamp + "Z";
 }
 
 bool RavaCsvNonNegativeInteger(const string value)
@@ -203,8 +231,11 @@ bool RavaCsvFillRow(const RavaJournalReplayResult &journal,
       return false;
 
    double reference_price = (prepared.side == "buy" ? ask : bid);
+   string deal_timestamp = RavaCsvDealTimestampUtc(deal_event.deal_time_msc);
+   if(deal_timestamp == "")
+      return false;
    string fields[RAVA_FILL_CSV_FIELD_COUNT];
-   fields[0] = deal_event.event_time_utc;
+   fields[0] = deal_timestamp;
    fields[1] = prepared.broker;
    fields[2] = prepared.account_type;
    fields[3] = prepared.account_mode;
