@@ -137,9 +137,11 @@ aggregate exit volume cannot exceed the position's journaled entry volume.
 A timed-exit request itself records the target `position_id` and
 `parent_local_request_id`, and its exit event must match the exact bound
 order ticket, parent and position. Netting-only `DEAL_ENTRY_INOUT` and hedging close-by
-`DEAL_ENTRY_OUT_BY` semantics remain unsupported and fail closed. Legacy v1/v2 timed-exit records remain replayable, but native
-recovery refuses to infer missing position lineage from a legacy timed-exit
-fill; unresolved legacy timed exits halt startup.
+`DEAL_ENTRY_OUT_BY` semantics remain unsupported and fail closed. Legacy v1/v2 entry-fill records remain replayable, but a single request
+cannot mix legacy entry fills without position lineage with later v3 entry
+fills. Legacy v1/v2 timed-exit records remain replayable, but native recovery
+refuses to infer missing position lineage from a legacy timed-exit fill;
+unresolved legacy timed exits halt startup.
 
 Before each new entry, the EA enumerates all open positions and checks their
 symbols. A zero ticket or failed/empty symbol read halts the collector instead
@@ -173,7 +175,7 @@ provenance columns, for 24 columns total:
 - `deal_server_utc_offset_seconds`
 - `deal_time_utc_status`
 
-For schema-v2 rows, the existing `timestamp` column is the journal
+For schema-v2/v3 rows, the existing `timestamp` column is the journal
 observation/recovery time. For legacy schema-v1 rows, the original stored
 `event_time_utc` value is preserved verbatim; its historical meaning may be
 affected by the old current-offset conversion and must not be treated as
