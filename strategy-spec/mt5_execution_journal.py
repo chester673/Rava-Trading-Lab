@@ -1108,8 +1108,15 @@ def reconcile_execution_history(
     for broker_deal in deal_rows:
         if not isinstance(broker_deal, Mapping):
             return result("halted", new_events=new_events, reason="MT5 history contains a non-object deal")
-        entry_type = str(broker_deal.get("entry_type", "")).lower()
+        raw_entry_type = broker_deal.get("entry_type")
+        entry_type = str(raw_entry_type if raw_entry_type is not None else "").lower()
         position_id = str(broker_deal.get("position_id", ""))
+        if (not entry_type and position_id in position_owner and
+                broker_deal.get("symbol") == "XAUUSD"):
+            return result(
+                "halted", new_events=new_events,
+                reason="owned position history deal has no explicit broker entry type",
+            )
         if entry_type in unsupported_entry_types and position_id in position_owner:
             return result(
                 "halted", new_events=new_events,
