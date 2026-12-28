@@ -211,8 +211,17 @@ class ImpactReactionSchemaTests(unittest.TestCase):
         from jsonschema import Draft202012Validator, ValidationError
         impact_schema = json.loads((ROOT / "contracts/news-impact-assessment.schema.json").read_text())
         reaction_schema = json.loads((ROOT / "contracts/news-market-reaction.schema.json").read_text())
+        rule_schema = json.loads((ROOT / "contracts/news-impact-rule.schema.json").read_text())
         Draft202012Validator.check_schema(impact_schema)
         Draft202012Validator.check_schema(reaction_schema)
+        Draft202012Validator.check_schema(rule_schema)
+        Draft202012Validator(rule_schema).validate({
+            "event_category": "employment",
+            "positive_surprise_currency_effect": 1,
+            "horizon_minutes": 60,
+            "surprise_scale": "100000",
+            "version": "1.0.0",
+        })
         Draft202012Validator(impact_schema).validate({
             "news_id": "news-1", "source_revision": "rev-1", "instrument_id": "fx-eurusd",
             "direction": "bearish", "impact_score": 0.8, "confidence": "medium",
