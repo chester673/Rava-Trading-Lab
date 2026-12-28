@@ -20,6 +20,16 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
         self.assertIn(next_signature, self.source)
         return self.source.split(signature, 1)[1].split(next_signature, 1)[0]
 
+    def test_configuration_rejects_netting_accounts_for_position_isolation(self):
+        body = self.function_body(
+            "bool ValidateConfiguration()",
+            "bool LoadPersistentCount()",
+        )
+        self.assertIn("ACCOUNT_MARGIN_MODE", body)
+        self.assertIn("ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", body)
+        self.assertRegex(body, r"margin_mode\\s*!=\\s*ACCOUNT_MARGIN_MODE_RETAIL_HEDGING")
+        self.assertRegex(body, r"return false")
+
     def test_entry_gate_distinguishes_position_found_from_enumeration_failure(self):
         body = self.function_body(
             "bool HasAnyPositionOnSymbol(",
