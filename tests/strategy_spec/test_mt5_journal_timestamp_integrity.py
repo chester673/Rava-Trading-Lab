@@ -216,6 +216,14 @@ class MT5JournalTimestampIntegrityTests(unittest.TestCase):
             self.assertEqual(journal.stat().st_size, original_size)
             self.assertEqual(replay_journal(journal), [event])
 
+    def test_idempotent_retry_does_not_bypass_a_torn_journal_tail(self):
+        event = with_v2_metadata(prepared_v1(), request_offset="3600")
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "torn-retry.journal"
+            journal.write_bytes(framed_record(event, 2) + b"0000")
+            with self.assertRaisesRegex(MT5JournalError, "incomplete final"):
+                append_event(journal, event)
+
     def test_request_offset_must_be_a_bounded_canonical_integer(self):
         for invalid in ("50401", "-50401", "3600.0", "03", "+3600", ""):
             with self.subTest(offset=invalid):
