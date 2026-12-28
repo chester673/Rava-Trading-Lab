@@ -1441,7 +1441,18 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       return;
    }
 
-   if(entry_type != DEAL_ENTRY_OUT && entry_type != DEAL_ENTRY_OUT_BY)
+   if(entry_type == DEAL_ENTRY_OUT_BY)
+   {
+      int close_by_parent = -1;
+      if(magic == MagicNumber ||
+         FindEntrySnapshotByPositionId(position_id, close_by_parent))
+      {
+         g_halted = true;
+         Print("Rava collector halted: DEAL_ENTRY_OUT_BY close-by semantics are unsupported.");
+      }
+      return;
+   }
+   if(entry_type != DEAL_ENTRY_OUT)
       return;
 
    int parent_index = -1;
