@@ -53,8 +53,12 @@ rebuildable projections.
   - `deal_time_utc`
   - `deal_server_utc_offset_seconds`
   - `deal_time_utc_status`
-- New journal appends use schema v2. Python and native MQL5 replay accept
-  schema v1 and v2 records in append order, including mixed-version journals.
+- Schema v3 adds five sorted string fields: `position_id`,
+  `deal_reason`, `deal_reason_code`, `exit_local_request_id`, and
+  `parent_local_request_id`.
+- New MQL5 EA events use schema v3. Python retains legacy-shape v1/v2 append
+  compatibility; both Python and native MQL5 replay accept v1, v2 and v3
+  records in mixed append order. V1/v2 canonical field sets remain unchanged.
   Unknown schema versions, malformed records, checksum failures and complete
   interior corruption fail closed. Only a proven incomplete final append is
   treated as a torn tail.
@@ -63,7 +67,7 @@ rebuildable projections.
 
 The journal deliberately keeps three different time values separate:
 
-- In schema v2, `event_time_utc` is when the event was observed or
+- In schema v2/v3, `event_time_utc` is when the event was observed or
   recovered and recorded. In schema v1, its original value is preserved, but
   it may reflect the old current-offset conversion and is not trusted as
   execution UTC.
@@ -71,12 +75,13 @@ The journal deliberately keeps three different time values separate:
 - `deal_time_utc`: execution UTC only when it was captured with a trustworthy
   per-deal server/GMT offset.
 
-A schema-v2 `REQUEST_PREPARED` stores the observed
+A schema-v2/v3 `REQUEST_PREPARED` stores the observed
 `server_utc_offset_seconds` as audit evidence. It is **not** reused to infer
 the UTC time of a later deal.
 
-A live `DEAL_RECORDED` stores the deal's observed UTC, the server offset
-observed at capture, and `deal_time_utc_status="observed"`. The Python and
+A live schema-v3 entry `DEAL_RECORDED` stores the exact broker
+`DEAL_POSITION_ID`, the deal's observed UTC, the server offset observed at
+capture, and `deal_time_utc_status="observed"`. The Python and
 native validators require a canonical offset in the range −14h through +14h,
 canonical UTC formatting, and agreement between raw server milliseconds,
 offset and derived UTC.
@@ -103,7 +108,7 @@ On startup the EA:
 6. Replays the journal again so later steps use the post-recovery state.
 7. Rebuilds the runtime quote/correlation snapshots and pending timed-exit
    guard.
-8. Rebuilds the request and fill CSV projections.
+8. Rebuilds the request, entry-fill and position-exit CSV projections.
 9. Only after successful recovery may the timer-driven experiment workflow
    begin.
 
@@ -113,19 +118,28 @@ inconsistent fill volume halts startup. Recovery never sends a trade action.
 
 During live event capture, an unreadable deal-history record halts the
 collector because the event cannot be safely classified or reconciled. An
-owned XAUUSD deal without its pre-submission quote snapshot also halts the
+owned entry deal without its exact prepared entry snapshot also halts the
 collector; it is not silently discarded and followed by another experiment.
-Both conditions require operator/restart reconciliation before new entries.
+Broker-generated SL/TP or manual exits do not have an entry quote snapshot for
+their own broker order. They are instead correlated through the exact
+`DEAL_POSITION_ID` to the already journaled entry position. Missing or
+ambiguous position lineage still halts the collector.
 
-Native broker-history recovery also validates each deal's `DEAL_ENTRY`
-against the exact prepared request role: entry requests must reconcile to
-`DEAL_ENTRY_IN`, and timed exits to `DEAL_ENTRY_OUT`. Netting-only
-`DEAL_ENTRY_INOUT` and close-by semantics are not accepted by this
-hedging-only collector. After reconciling prepared requests, recovery scans
-all retained XAUUSD deals carrying the collector magic and requires each to
-belong to one exact claimed prepared-request order ticket. An unclaimed owned
-deal (including an unexpected broker-generated stop-loss/exit order) blocks
-startup rather than disappearing from the recovered execution record.
+Native broker-history recovery validates entry requests against
+`DEAL_ENTRY_IN` and timed-exit requests against `DEAL_ENTRY_OUT`. Each
+entry fill establishes one exact `position_id` lineage for its parent entry
+request. Broker-generated SL/TP, client/mobile/web and other position exits
+are recorded as independent `POSITION_EXIT_RECORDED` events, with their own
+broker order ticket, deal ticket, reason token and numeric reason code.
+Ownership is resolved by exact position identifier, not by magic number and
+symbol alone. Multiple entry/exit partial deals remain independent records;
+aggregate exit volume cannot exceed the position's journaled entry volume.
+A timed-exit request itself records the target `position_id` and
+`parent_local_request_id`, and its exit event must match the exact bound
+order ticket, parent and position. Netting-only `DEAL_ENTRY_INOUT` remains
+unsupported. Legacy v1/v2 timed-exit records remain replayable, but native
+recovery refuses to infer missing position lineage from a legacy timed-exit
+fill; unresolved legacy timed exits halt startup.
 
 Before each new entry, the EA enumerates all open positions and checks their
 symbols. A zero ticket or failed/empty symbol read halts the collector instead
@@ -176,6 +190,14 @@ they are not discarded or assigned a guessed execution time.
 The normalized observation keeps `timestamp` and `deal_time_utc` as separate
 fields. Any future time-of-day cohort analysis must use `deal_time_utc` only
 when `deal_time_utc_status="observed"`; unknown values remain unavailable.
+
+The independent position-exit CSV is `Rava_XAUUSD_position_exits.csv` and has
+20 columns: timestamp, broker/account metadata, symbol, position ID, parent
+entry request ID, optional timed-exit request ID, actual exit order/deal
+tickets, reason token/code, position and exit sides, exact fill price/volume
+strings, raw deal milliseconds, UTC, offset and UTC status. It is rebuilt
+from the append-only journal and does not alter the legacy request or fill
+CSV contracts.
 
 The adapter remains offline-only. It verifies executable-side reference price
 (Ask for buys, Bid for sells), spread consistency, demo account mode, exact
