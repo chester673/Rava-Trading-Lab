@@ -6,6 +6,7 @@ isolated PostgreSQL service; ordinary local runs safely skip this module.
 import asyncio
 import json
 import os
+from datetime import date
 import sys
 import unittest
 from pathlib import Path
@@ -225,7 +226,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 VALUES ($1, $2, $3, $4::jsonb, $5::date)
                 """,
                 "metal-xauusd", "precious_metal", "XAUUSD",
-                json.dumps({"commodity": "gold"}), "2020-01-01",
+                json.dumps({"commodity": "gold"}), date(2020, 1, 1),
             )
             await connection.execute(
                 """
@@ -233,7 +234,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     (provider_or_broker, external_symbol, instrument_id, valid_from, valid_to)
                 VALUES ($1, $2, $3, $4::date, $5::date)
                 """,
-                "BrokerA", "GOLD.pro", "metal-xauusd", "2025-01-01", "2026-06-30",
+                "BrokerA", "GOLD.pro", "metal-xauusd", date(2025, 1, 1), date(2026, 6, 30),
             )
             active = await connection.fetchval(
                 """
