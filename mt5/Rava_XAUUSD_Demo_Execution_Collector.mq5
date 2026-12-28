@@ -1259,51 +1259,77 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       return;
    if(!HistoryDealSelect(trans.deal))
    {
-      // The event cannot be classified or reconciled without broker history.
-      // Stop new experiments; startup recovery must resolve the journal state.
       g_halted = true;
       Print("Rava collector halted: could not read transaction deal history; deal=", trans.deal,
             "; error=", GetLastError());
       return;
    }
 
-   string symbol = HistoryDealGetString(trans.deal, DEAL_SYMBOL);
-   ulong magic = (ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
-   if(symbol != RAVA_SYMBOL || magic != MagicNumber)
+   long deal_type = -1;
+   long entry_type = -1;
+   long magic_value = -1;
+   long position_id = 0;
+   long reason_code = -1;
+   long order_value = 0;
+   long deal_time_msc = -1;
+   string symbol = "";
+   double fill_price = 0.0;
+   double volume = 0.0;
+   if(!HistoryDealGetInteger(trans.deal, DEAL_TYPE, deal_type) ||
+      !HistoryDealGetInteger(trans.deal, DEAL_ENTRY, entry_type) ||
+      !HistoryDealGetInteger(trans.deal, DEAL_MAGIC, magic_value) ||
+      !HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID, position_id) ||
+      !HistoryDealGetInteger(trans.deal, DEAL_REASON, reason_code) ||
+      !HistoryDealGetInteger(trans.deal, DEAL_ORDER, order_value) ||
+      !HistoryDealGetInteger(trans.deal, DEAL_TIME_MSC, deal_time_msc) ||
+      !HistoryDealGetString(trans.deal, DEAL_SYMBOL, symbol) ||
+      !HistoryDealGetDouble(trans.deal, DEAL_PRICE, fill_price) ||
+      !HistoryDealGetDouble(trans.deal, DEAL_VOLUME, volume))
+   {
+      g_halted = true;
+      Print("Rava collector halted: one or more required deal properties could not be read.");
       return;
+   }
 
-   long deal_type = HistoryDealGetInteger(trans.deal, DEAL_TYPE);
    if(deal_type != DEAL_TYPE_BUY && deal_type != DEAL_TYPE_SELL)
       return;
+   if(symbol != RAVA_SYMBOL)
+      return;
 
-   ulong order_id = (ulong)HistoryDealGetInteger(trans.deal, DEAL_ORDER);
-   int snapshot_index = FindSnapshot(order_id);
-   if(snapshot_index < 0)
+   ulong magic = (ulong)magic_value;
+   ulong order_id = (ulong)order_value;
+   string deal_side = (deal_type == DEAL_TYPE_BUY ? "buy" : "sell");
+   if(order_id == 0 || position_id <= 0 || reason_code < 0 ||
+      deal_time_msc < 0 || !MathIsValidNumber(fill_price) ||
+      !MathIsValidNumber(volume) || fill_price <= 0.0 || volume <= 0.0)
    {
-      // An owned deal without its prepared quote cannot be safely analyzed or
-      // fully correlated. Do not silently continue with further experiments.
       g_halted = true;
-      Print("Rava collector halted: owned deal has no pre-submission quote snapshot; deal=", trans.deal,
-            " order=", order_id);
+      Print("Rava collector halted: transaction deal has invalid position or execution properties.");
       return;
    }
 
-   string side = (deal_type == DEAL_TYPE_BUY ? "buy" : "sell");
-   double fill_price = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
-   double volume = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
-   long deal_time_msc = HistoryDealGetInteger(trans.deal, DEAL_TIME_MSC);
-   int deal_server_utc_offset_seconds = ServerUtcOffsetSeconds();
-   if(deal_time_msc < 0 ||
-      deal_server_utc_offset_seconds == 2147483647)
+   // Reversal/in-out semantics are deliberately unsupported. If the deal
+   // touches a known owned position or carries our magic, stop fail-closed.
+   if(entry_type == DEAL_ENTRY_INOUT)
    {
-      g_halted = true;
-      Print("Rava collector halted: deal time or observed server UTC offset is invalid.");
+      int owned_index = -1;
+      if(magic == MagicNumber ||
+         FindEntrySnapshotByPositionId(position_id, owned_index))
+      {
+         g_halted = true;
+         Print("Rava collector halted: DEAL_ENTRY_INOUT is unsupported for position lineage.");
+      }
       return;
    }
 
-   string deal_time_utc = IsoUtcFromServerMilliseconds(
-      deal_time_msc, deal_server_utc_offset_seconds
-   );
+   int server_offset = ServerUtcOffsetSeconds();
+   if(server_offset == 2147483647)
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not capture observed server UTC offset for deal.");
+      return;
+   }
+   string deal_time_utc = IsoUtcFromServerMilliseconds(deal_time_msc, server_offset);
    string event_time = CurrentUtcIso();
    if(deal_time_utc == "" || event_time == "")
    {
@@ -1311,25 +1337,121 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       Print("Rava collector halted: could not normalize deal UTC or observation time.");
       return;
    }
-   // The append-only journal is the source of truth; CSV is only a derived export.
-   if(!AppendDealRecorded(g_snapshots[snapshot_index], trans.deal,
-                          fill_price, volume, deal_time_msc, deal_time_utc,
-                          deal_server_utc_offset_seconds, event_time))
+
+   if(entry_type == DEAL_ENTRY_IN)
    {
-      g_halted = true;
-      Print("Rava collector halted: fill journal append failed; CSV export skipped.");
+      if(magic != MagicNumber)
+         return;
+      int snapshot_index = FindSnapshot(order_id);
+      if(snapshot_index < 0 || g_snapshots[snapshot_index].role != "entry")
+      {
+         g_halted = true;
+         Print("Rava collector halted: owned entry deal has no exact prepared entry snapshot; deal=",
+               trans.deal, "; order=", order_id);
+         return;
+      }
+      if(g_snapshots[snapshot_index].position_id != 0 &&
+         g_snapshots[snapshot_index].position_id != position_id)
+      {
+         g_halted = true;
+         Print("Rava collector halted: one entry request resolved to multiple position identifiers.");
+         return;
+      }
+      g_snapshots[snapshot_index].position_id = position_id;
+      if(deal_side != g_snapshots[snapshot_index].side)
+      {
+         g_halted = true;
+         Print("Rava collector halted: entry deal direction conflicts with prepared request.");
+         return;
+      }
+      if(!AppendDealRecorded(g_snapshots[snapshot_index], trans.deal, position_id,
+                             fill_price, volume, deal_time_msc, deal_time_utc,
+                             server_offset, event_time))
+      {
+         g_halted = true;
+         Print("Rava collector halted: entry deal journal append failed.");
+         return;
+      }
+      if(!AppendFill(trans.deal, order_id, deal_side,
+                     g_snapshots[snapshot_index].bid,
+                     g_snapshots[snapshot_index].ask,
+                     fill_price, volume, deal_time_msc,
+                     event_time, deal_time_utc,
+                     server_offset, "observed", "entry",
+                     g_snapshots[snapshot_index].request_time))
+      {
+         g_halted = true;
+         Print("Rava collector halted: journaled entry deal could not be exported to CSV.");
+      }
       return;
    }
-   if(!AppendFill(trans.deal, order_id, side,
-                  g_snapshots[snapshot_index].bid,
-                  g_snapshots[snapshot_index].ask,
-                  fill_price, volume, deal_time_msc,
-                  event_time, deal_time_utc,
-                  deal_server_utc_offset_seconds, "observed",
-                  g_snapshots[snapshot_index].role,
-                  g_snapshots[snapshot_index].request_time))
+
+   if(entry_type != DEAL_ENTRY_OUT && entry_type != DEAL_ENTRY_OUT_BY)
+      return;
+
+   int parent_index = -1;
+   if(!FindEntrySnapshotByPositionId(position_id, parent_index))
+   {
+      if(magic == MagicNumber)
+      {
+         g_halted = true;
+         Print("Rava collector halted: owned broker exit has no unique parent position lineage; deal=",
+               trans.deal, "; position_id=", position_id);
+      }
+      return;
+   }
+
+   const QuoteSnapshot parent_entry = g_snapshots[parent_index];
+   string expected_exit_side =
+      (parent_entry.side == "buy" ? "sell" : "buy");
+   if(deal_side != expected_exit_side)
    {
       g_halted = true;
-      Print("Rava collector halted: journaled fill could not be exported to CSV.");
+      Print("Rava collector halted: broker exit direction conflicts with parent position.");
+      return;
+   }
+
+   string exit_local_request_id = "";
+   int exit_snapshot_index = FindSnapshot(order_id);
+   if(exit_snapshot_index >= 0)
+   {
+      const QuoteSnapshot exit_snapshot = g_snapshots[exit_snapshot_index];
+      if(exit_snapshot.role != "timed_exit" ||
+         exit_snapshot.position_id != position_id ||
+         exit_snapshot.parent_local_request_id != parent_entry.local_request_id)
+      {
+         g_halted = true;
+         Print("Rava collector halted: exit order snapshot conflicts with exact position lineage.");
+         return;
+      }
+      exit_local_request_id = exit_snapshot.local_request_id;
+   }
+
+   RavaJournalEvent exit_event;
+   if(!AppendPositionExitRecorded(
+         parent_entry, exit_local_request_id, order_id, trans.deal,
+         position_id, reason_code, RavaNativeDealReasonToken(reason_code),
+         deal_side, fill_price, volume, deal_time_msc, deal_time_utc,
+         server_offset, event_time, exit_event))
+   {
+      g_halted = true;
+      Print("Rava collector halted: independent position exit event could not be journaled.");
+      return;
+   }
+
+   RavaJournalReplayResult updated_journal;
+   string replay_reason = "";
+   if(!RavaJournalReplay(updated_journal, replay_reason) ||
+      !RavaCsvRebuildPositionExitCsv(updated_journal, replay_reason))
+   {
+      g_halted = true;
+      Print("Rava collector halted: position exit CSV projection failed: ", replay_reason);
+      return;
+   }
+
+   if(exit_local_request_id != "")
+   {
+      g_timed_close_submitted = false;
+      g_timed_close_order_id = 0;
    }
 }
