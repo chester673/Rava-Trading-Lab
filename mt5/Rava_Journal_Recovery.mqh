@@ -1026,6 +1026,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
    state.active_orders = ArraySize(snapshot.active_orders);
    state.reason = "";
 
+   string claimed_order_tickets[];
    for(int request_index = 0;
        request_index < ArraySize(replay.events); request_index++)
    {
@@ -1082,6 +1083,24 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
       }
 
       string ticket = (string)candidate.ticket;
+      for(int claimed = 0; claimed < ArraySize(claimed_order_tickets); claimed++)
+      {
+         if(claimed_order_tickets[claimed] == ticket)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "one broker order ticket matched multiple prepared requests";
+            return false;
+         }
+      }
+      int claimed_count = ArraySize(claimed_order_tickets);
+      if(ArrayResize(claimed_order_tickets, claimed_count + 1) != claimed_count + 1)
+      {
+         state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+         state.reason = "could not track exact broker order claims";
+         return false;
+      }
+      claimed_order_tickets[claimed_count] = ticket;
+
       if(candidate.comment != prepared.client_tag ||
          candidate.symbol != prepared.symbol ||
          candidate.symbol != "XAUUSD" ||
@@ -1139,6 +1158,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
       }
 
       double filled_volume = 0.0;
+      ulong seen_deal_tickets[];
       for(int deal_index = 0;
           deal_index < ArraySize(snapshot.historical_deals); deal_index++)
       {
@@ -1160,6 +1180,23 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
             state.reason = "matched broker deal has invalid execution properties";
             return false;
          }
+         for(int seen = 0; seen < ArraySize(seen_deal_tickets); seen++)
+         {
+            if(seen_deal_tickets[seen] == deal.ticket)
+            {
+               state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+               state.reason = "duplicate broker deal ticket in history";
+               return false;
+            }
+         }
+         int seen_count = ArraySize(seen_deal_tickets);
+         if(ArrayResize(seen_deal_tickets, seen_count + 1) != seen_count + 1)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "could not track broker deal tickets";
+            return false;
+         }
+         seen_deal_tickets[seen_count] = deal.ticket;
          filled_volume += deal.volume;
 
          RavaJournalEvent prior_deal;
