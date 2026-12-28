@@ -149,7 +149,7 @@ class NewsInstrumentRelevanceTests(unittest.TestCase):
 
 
     def test_instrument_and_relevance_json_schemas_are_valid_and_strict(self):
-        from jsonschema import Draft202012Validator
+        from jsonschema import Draft202012Validator, ValidationError
         instrument_schema = json.loads((ROOT / "contracts/instrument.schema.json").read_text())
         link_schema = json.loads((ROOT / "contracts/news-instrument-link.schema.json").read_text())
         Draft202012Validator.check_schema(instrument_schema)
@@ -178,7 +178,7 @@ class NewsInstrumentRelevanceTests(unittest.TestCase):
             "relevance_score": 1.1, "confidence": "low", "rationale": "unknown",
             "evidence": ["unsupported"], "method_version": "1.0.0", "assessed_at": AS_OF,
         }
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             Draft202012Validator(link_schema).validate(invalid_link)
 
     def test_migration_defines_effective_dated_aliases_and_explainable_links(self):
