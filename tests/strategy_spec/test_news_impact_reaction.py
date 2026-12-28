@@ -18,6 +18,8 @@ from impact_reaction import (
 def make_link(instrument_id, evidence, confidence="high"):
     return {
         "news_id": "news-1",
+        "provider_id": "provider-a",
+        "provider_item_id": "item-1",
         "revision_id": "rev-1",
         "instrument_id": instrument_id,
         "relevance_score": 0.9,
