@@ -7,6 +7,7 @@ before comparing the caller's checkpoint, serializing concurrent batch commits.
 from __future__ import annotations
 
 from datetime import datetime
+import json
 from typing import Any, Mapping, Sequence
 
 
@@ -197,7 +198,7 @@ class PostgresNewsRepository:
                         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
                         """,
                         provider_id, item_id, revision_id, sequence,
-                        supersedes, content_hash, dict(record),
+                        supersedes, content_hash, json.dumps(dict(record), ensure_ascii=False, separators=(",", ":")),
                     )
                     inserted.append(True)
 
