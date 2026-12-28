@@ -9,6 +9,7 @@
 #include <Trade/Trade.mqh>
 #include "Rava_Journal_Event.mqh"
 #include "Rava_Journal_Wire.mqh"
+#include "Rava_Journal_Startup.mqh"
 
 input bool   EnableDemoExperiments       = false;
 input double LotsPerExperiment           = 0.01;
@@ -32,6 +33,9 @@ input string VolatilityRegimeLabel       = "unspecified";
 CTrade g_trade;
 bool   g_halted = false;
 bool   g_timed_close_submitted = false;
+ulong  g_timed_close_order_id = 0;
+bool   g_journal_has_entry_history = false;
+int    g_recovered_entry_request_count = 0;
 int    g_experiments_sent = 0;
 datetime g_last_entry_time = 0;
 int    g_next_side = 0; // 0=buy, 1=sell; alternates after each accepted entry.
@@ -191,7 +195,8 @@ bool LoadPersistentCount()
    string key = CountKey();
    if(!GlobalVariableCheck(key))
    {
-      if(GlobalVariableSet(key, 0.0) == 0)
+      // Never recreate lost counters when the journal proves prior entries.
+      if(g_journal_has_entry_history || GlobalVariableSet(key, 0.0) == 0)
          return false;
    }
    double stored = GlobalVariableGet(key);
@@ -199,15 +204,19 @@ bool LoadPersistentCount()
       MathFloor(stored) != stored)
       return false;
    g_experiments_sent = (int)stored;
+   if(g_experiments_sent < g_recovered_entry_request_count)
+      return false;
    if(!GlobalVariableCheck(LastEntryKey()))
    {
-      if(GlobalVariableSet(LastEntryKey(), 0.0) == 0)
+      if(g_journal_has_entry_history || GlobalVariableSet(LastEntryKey(), 0.0) == 0)
          return false;
    }
    double last_entry = GlobalVariableGet(LastEntryKey());
    if(last_entry < 0.0 || last_entry > (double)TimeCurrent())
       return false;
    g_last_entry_time = (datetime)last_entry;
+   if(g_journal_has_entry_history && g_last_entry_time == 0)
+      return false;
    g_next_side = (g_experiments_sent % 2);
    return true;
 }
@@ -576,6 +585,7 @@ bool SubmitTimedClose(const ulong ticket)
       Print("Rava collector halted: accepted timed exit could not be journaled/correlated.");
       return false;
    }
+   g_timed_close_order_id = order_id;
    if(result.retcode == TRADE_RETCODE_DONE_PARTIAL ||
       result.retcode == TRADE_RETCODE_PLACED)
    {
@@ -597,6 +607,26 @@ void ManageOurPosition()
          continue;
 
       datetime opened = (datetime)PositionGetInteger(POSITION_TIME);
+      if(g_timed_close_submitted && g_timed_close_order_id > 0)
+      {
+         // Keep the duplicate-close guard until the exact broker order is
+         // confirmed terminal in history. If evidence is unavailable, stay guarded.
+         if(!OrderSelect(g_timed_close_order_id))
+         {
+            if(HistoryOrderSelect(g_timed_close_order_id))
+            {
+               long close_state = HistoryOrderGetInteger(g_timed_close_order_id, ORDER_STATE);
+               if(close_state == ORDER_STATE_FILLED ||
+                  close_state == ORDER_STATE_CANCELED ||
+                  close_state == ORDER_STATE_REJECTED ||
+                  close_state == ORDER_STATE_EXPIRED)
+               {
+                  g_timed_close_submitted = false;
+                  g_timed_close_order_id = 0;
+               }
+            }
+         }
+      }
       if((TimeCurrent() - opened) >= HoldSeconds && !g_timed_close_submitted)
          SubmitTimedClose(ticket);
       return;
@@ -711,14 +741,35 @@ int OnInit()
    }
    if(!ValidateConfiguration())
       return INIT_FAILED;
-   if(HasPriorJournalRecords())
+
+   RavaRecoveryResult recovery;
+   string recovery_reason = "";
+   if(!RavaRunNativeStartupRecovery((long)MagicNumber, recovery, recovery_reason))
    {
-      Print("Rava collector not armed: journal contains prior records and startup reconciliation is not yet implemented.");
+      Print("Rava collector halted: native startup recovery failed: ", recovery_reason);
       return INIT_FAILED;
    }
+
+   ArrayResize(g_snapshots, 0);
+   for(int i = 0; i < ArraySize(recovery.snapshots); i++)
+   {
+      const RavaRecoveredQuoteSnapshot restored = recovery.snapshots[i];
+      if(!AddSnapshot(restored.order_id, restored.bid, restored.ask,
+                      restored.side, restored.role, restored.request_time,
+                      restored.local_request_id, restored.client_tag))
+      {
+         Print("Rava collector halted: recovered quote snapshot is invalid or duplicated.");
+         return INIT_FAILED;
+      }
+   }
+   g_timed_close_submitted = recovery.timed_close_submitted;
+   g_timed_close_order_id = recovery.timed_close_order_id;
+   g_recovered_entry_request_count = recovery.entry_request_count;
+   g_journal_has_entry_history = (recovery.entry_request_count > 0);
+
    if(!LoadPersistentCount())
    {
-      Print("Rava collector halted: persistent experiment counter is invalid.");
+      Print("Rava collector halted: persistent experiment counter/cooldown is missing or inconsistent with journal history.");
       return INIT_FAILED;
    }
 
