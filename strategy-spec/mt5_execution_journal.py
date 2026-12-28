@@ -348,7 +348,8 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
         }
         canonical_type = aliases.get(event_type, event_type)
         if canonical_type not in (
-            "ORDER_BOUND", "ORDER_RECOVERED", "DEAL_RECORDED", "REQUEST_STATE"
+            "ORDER_BOUND", "ORDER_RECOVERED", "DEAL_RECORDED",
+            "POSITION_EXIT_RECORDED", "REQUEST_STATE"
         ):
             raise MT5JournalError(f"unsupported event_type: {event_type}")
 
