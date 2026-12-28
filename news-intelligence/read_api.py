@@ -74,7 +74,14 @@ class NewsReadService:
         _require_source(record, provider_id, provider_item_id)
         if revision_id is not None and record.get("revision_id") != revision_id:
             raise NewsReadAccessError("news item not found")
-        return dict(record)
+        # Explicit projection prevents internal JSONB fields from crossing the
+        # HTTP boundary, while preserving all fields in the canonical article
+        # contract (including optional revision lineage).
+        return {
+            key: record[key]
+            for key in _ARTICLE_RESPONSE_FIELDS
+            if key in record
+        }
 
     async def get_translations(
         self, provider_id: str, provider_item_id: str, source_revision: str
