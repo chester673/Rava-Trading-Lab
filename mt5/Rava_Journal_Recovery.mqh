@@ -2145,6 +2145,54 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          continue;
       }
 
+      // Reconcile total broker exit volume against every claimed entry fill
+      // for this exact position. Individual partial exits are not sufficient:
+      // their aggregate must never exceed the position's aggregate entry size.
+      double entry_volume_by_position = 0.0;
+      double exit_volume_by_position = 0.0;
+      for(int volume_index = 0;
+          volume_index < ArraySize(snapshot.historical_deals); volume_index++)
+      {
+         const RavaBrokerDeal volume_deal =
+            snapshot.historical_deals[volume_index];
+         if(volume_deal.position_id != exit_deal.position_id ||
+            volume_deal.symbol != "XAUUSD")
+            continue;
+
+         if(volume_deal.entry_type == DEAL_ENTRY_IN &&
+            volume_deal.magic_number == expected_magic)
+         {
+            bool claimed_entry_fill = false;
+            for(int claim_index = 0;
+                claim_index < ArraySize(claimed_entry_order_tickets); claim_index++)
+            {
+               if(claimed_entry_order_tickets[claim_index] ==
+                  (string)volume_deal.order_ticket)
+               {
+                  claimed_entry_fill = true;
+                  break;
+               }
+            }
+            if(claimed_entry_fill)
+               entry_volume_by_position += volume_deal.volume;
+         }
+         else if(volume_deal.entry_type == DEAL_ENTRY_OUT)
+         {
+            exit_volume_by_position += volume_deal.volume;
+         }
+      }
+
+      if(!MathIsValidNumber(entry_volume_by_position) ||
+         !MathIsValidNumber(exit_volume_by_position) ||
+         entry_volume_by_position <= 0.0 ||
+         exit_volume_by_position < 0.0 ||
+         exit_volume_by_position > entry_volume_by_position + 0.00000001)
+      {
+         state.status = RAVA_NATIVE_RECOVERY_VOLUME_MISMATCH;
+         state.reason = "aggregate exit volume exceeds entry volume for position";
+         return false;
+      }
+
       int parent_prepared_index = -1;
       if(!RavaJournalFindPrepared(lineage_replay.events,
                                   ArraySize(lineage_replay.events),
