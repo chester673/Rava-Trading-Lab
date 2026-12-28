@@ -3,7 +3,6 @@
 These checks do not replace MetaEditor compilation or terminal execution.
 """
 import hashlib
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -81,10 +80,11 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
                 self.assertIn(required, source)
 
         keys = sorted((*MT5_JOURNAL_FIELDS, "state"))
-        emitted = re.findall(
-            r'RavaJsonAppendStringField\\(event_json, "([^"]+)"',
-            source,
-        )
+        emitted = [
+            line.split('"')[1]
+            for line in source.splitlines()
+            if line.strip().startswith('RavaJsonAppendStringField(event_json, "')
+        ]
         self.assertEqual(emitted, keys)
 
     def test_event_serializer_validates_each_python_event_type_contract(self):
