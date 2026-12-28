@@ -49,3 +49,8 @@ master population, corporate actions, contract specifications, expiries,
 rollovers, symbol changes and coverage SLAs remain separate release gates.
 Do not claim all broker-listed instruments are supported until those feeds and
 their effective-dated records are validated.
+
+Alias resolution also requires a source publication or event timestamp. If
+that effective time is missing, the mapper emits an unresolved
+missing_alias_effective_timestamp result; it never substitutes the current
+assessment time for a historical alias lookup.
