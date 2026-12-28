@@ -208,19 +208,39 @@ bool PersistCount()
    return true;
 }
 
-string NewLocalRequestId()
+string RequestSequenceKey()
 {
-   // Terminal-local unique correlation token; no account identifier is used.
-   return "R" + (string)GetMicrosecondCount() + "_" + (string)(GetTickCount() % 100000);
+   return "RavaExecRequestSeq_" + RAVA_SYMBOL + "_" + (string)MagicNumber;
 }
 
-string NewClientTag(const string local_request_id)
+bool CreateRequestIdentity(string &local_request_id, string &client_tag)
 {
-   // Keep within common broker comment limits while retaining exact correlation.
-   string tag = "RV" + local_request_id;
-   if(StringLen(tag) > 31)
-      tag = StringSubstr(tag, 0, 31);
-   return tag;
+   // A terminal-persisted monotonic sequence prevents correlation IDs from
+   // repeating when the EA or terminal restarts. No account identifier is stored.
+   string key = RequestSequenceKey();
+   if(!GlobalVariableCheck(key) && GlobalVariableSet(key, 0.0) == 0 &&
+      !GlobalVariableCheck(key))
+      return false;
+
+   for(int attempt = 0; attempt < 20; attempt++)
+   {
+      double previous = GlobalVariableGet(key);
+      if(previous < 0.0 || previous >= 9007199254740990.0 ||
+         MathFloor(previous) != previous)
+         return false;
+      double next_value = previous + 1.0;
+      if(!GlobalVariableSetOnCondition(key, next_value, previous))
+         continue;
+      GlobalVariablesFlush();
+
+      local_request_id = "R" + (string)((long)TimeGMT()) +
+                         "-" + (string)((long)next_value);
+      client_tag = "RV" + local_request_id;
+      if(StringLen(client_tag) > 31)
+         return false;
+      return true;
+   }
+   return false;
 }
 
 bool AppendJournalEvent(RavaJournalEvent &event)
@@ -472,8 +492,13 @@ bool SubmitTimedClose(const ulong ticket)
 
    double position_volume = PositionGetDouble(POSITION_VOLUME);
    string request_time = IsoUtc(TimeTradeServer());
-   string local_request_id = NewLocalRequestId();
-   string client_tag = NewClientTag(local_request_id);
+   string local_request_id, client_tag;
+   if(!CreateRequestIdentity(local_request_id, client_tag))
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not allocate a unique persistent request ID.");
+      return false;
+   }
 
    // Journal intent before asking the broker to close the position.
    if(!AppendPreparedRequest(local_request_id, client_tag, side, "timed_exit",
@@ -564,8 +589,13 @@ void TrySubmitExperiment()
       return;
    }
    string request_time = IsoUtc(TimeTradeServer());
-   string local_request_id = NewLocalRequestId();
-   string client_tag = NewClientTag(local_request_id);
+   string local_request_id, client_tag;
+   if(!CreateRequestIdentity(local_request_id, client_tag))
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not allocate a unique persistent request ID.");
+      return;
+   }
 
    // Write-ahead intent: no broker request may be sent if this append fails.
    if(!AppendPreparedRequest(local_request_id, client_tag, side, "entry",
