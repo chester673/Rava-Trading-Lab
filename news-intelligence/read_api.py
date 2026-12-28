@@ -75,7 +75,8 @@ def _record_rights(record: dict[str, Any]) -> dict[str, str]:
     allowed = required | {"internal_research"}
     if not required.issubset(rights) or set(rights) - allowed:
         raise NewsReadAccessError("source rights are incomplete")
-    if any(not isinstance(value, str) for value in rights.values()):
+    states = {"permitted", "prohibited", "limited", "unknown", "unverified"}
+    if any(not isinstance(value, str) or value not in states for value in rights.values()):
         raise NewsReadAccessError("source rights are invalid")
     return {field: rights.get(field, "unknown") for field in allowed}
 
