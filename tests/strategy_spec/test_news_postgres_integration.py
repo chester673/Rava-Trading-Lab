@@ -352,7 +352,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 5, "measured", "bullish",
                 Decimal("1.10000"), Decimal("1.10110"), Decimal("10.0000"),
                 Decimal("15.0000"), Decimal("2.0"), Decimal("4.0"),
-                "fixture-market", "1.0.0", 1,
+                "fixture-market", "1.0.0", 2,
                 datetime(2026, 12, 28, 10, 10, tzinfo=timezone.utc),
                 datetime(2026, 12, 28, 10, 10, tzinfo=timezone.utc),
             )
