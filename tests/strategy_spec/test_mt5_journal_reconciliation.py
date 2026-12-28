@@ -254,5 +254,52 @@ class MT5JournalReconciliationTests(unittest.TestCase):
         )
 
 
+
+def v3_entry_recovery_events():
+    request = prepared()
+    request.update({
+        "event_id": "EV-V3-PREP", "event_time_utc": "2026-12-28T10:00:00Z",
+        "server_utc_offset_seconds": "0", "deal_time_utc": "",
+        "deal_server_utc_offset_seconds": "", "deal_time_utc_status": "",
+        "position_id": "", "deal_reason": "", "deal_reason_code": "",
+        "exit_local_request_id": "", "parent_local_request_id": "",
+    })
+    binding = dict(request)
+    binding.update({
+        "event_id": "EV-V3-BOUND", "event_type": "ORDER_BOUND",
+        "event_time_utc": "2026-12-28T10:00:01Z", "order_id": "10001",
+    })
+    for field in (
+        "request_time_utc", "broker", "account_type", "account_mode", "symbol",
+        "side", "role", "bid", "ask", "requested_volume_lots", "pip_size",
+        "session", "volatility_regime", "fill_price", "fill_volume_lots",
+        "deal_time_msc", "server_utc_offset_seconds", "deal_time_utc",
+        "deal_server_utc_offset_seconds", "deal_time_utc_status",
+    ):
+        binding[field] = ""
+    return [request, binding]
+
+
+class MT5V3HistoryReconciliationTests(unittest.TestCase):
+    def test_recovered_entry_deal_carries_broker_position_identifier(self):
+        broker_entry = {
+            "ticket": "30001", "order_ticket": "10001", "symbol": "XAUUSD",
+            "side": "buy", "price": "2650.25", "volume_lots": "0.01",
+            "time_msc": 1798452001000, "entry_type": "in",
+            "position_id": "9001", "reason_code": "0",
+        }
+        result = self.reconcile(
+            v3_entry_recovery_events(),
+            [order(ticket="10001", state="filled")],
+            [broker_entry],
+        )
+        self.assertEqual(result["status"], "recovered")
+        recovered = next(
+            event for event in result["new_events"]
+            if event["event_type"] == "DEAL_RECORDED"
+        )
+        self.assertEqual(recovered["position_id"], "9001")
+
+
 if __name__ == "__main__":
     unittest.main()
