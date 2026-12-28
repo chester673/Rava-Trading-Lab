@@ -192,6 +192,19 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
         missing = [field for field in MT5_JOURNAL_FIELDS if field not in row]
         if missing:
             raise MT5JournalError("missing journal field(s): " + ", ".join(missing))
+        event_type = _text(row, "event_type")
+        aliases = {
+            "ORDER_ACCEPTED": "ORDER_BOUND",
+            "FILL_CAPTURED": "DEAL_RECORDED",
+            "ORDER_FINALIZED": "REQUEST_STATE",
+        }
+        canonical_type = aliases.get(event_type, event_type)
+        if canonical_type not in (
+            "REQUEST_PREPARED", "ORDER_BOUND", "ORDER_RECOVERED",
+            "DEAL_RECORDED", "REQUEST_STATE",
+        ):
+            raise MT5JournalError(f"unsupported event_type: {event_type}")
+
         is_v2 = any(field in row for field in _TIMESTAMP_METADATA_FIELDS)
         if is_v2:
             _validate_v2_timestamp_metadata(row)
@@ -208,7 +221,6 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             continue
         events[event_id] = fingerprint
 
-        event_type = _text(row, "event_type")
         local_id = _text(row, "local_request_id")
         _text(row, "event_time_utc")
 
@@ -932,7 +944,14 @@ def run_mt5_recovery_gate(
         return halted("MT5 order/deal history data is unavailable")
     try:
         events = replay_journal(journal_path)
-        reconciliation = reconcile_execution_history(events, orders, deals)
+        observed_at_utc = (
+            datetime.now(timezone.utc)
+            .isoformat(timespec="seconds")
+            .replace("+00:00", "Z")
+        )
+        reconciliation = reconcile_execution_history(
+            events, orders, deals, observed_at_utc=observed_at_utc
+        )
         if reconciliation["status"] != "recovered":
             return {
                 "status": reconciliation["status"], "ready": False,
