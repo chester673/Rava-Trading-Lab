@@ -826,6 +826,11 @@ def reconcile_execution_history(
 ) -> dict[str, Any]:
     """Reconcile journal state with MT5 history using exact identifiers only.
 
+    V3 entry deals establish position lineage first; broker exit deals are then
+    reconciled through that exact position identifier and returned as separate
+    POSITION_EXIT_RECORDED events and new_exit_rows. No time/price/volume
+    matching is used to infer ownership.
+
     The caller supplies and reuses the same canonical UTC observation time
     when retrying an append batch, keeping deterministic recovery event IDs
     idempotent. It is distinct from each deal's server execution time.
@@ -1058,7 +1063,6 @@ def reconcile_execution_history(
     # Build the exact position-to-entry map only after every recoverable entry
     # deal has been processed. Broker history enumeration order is not identity.
     position_owner: dict[str, str] = {}
-    position_entry_volume: dict[str, float] = {}
     position_entry_order: dict[str, str] = {}
     for event in event_rows + new_events:
         if event.get("event_type") != "DEAL_RECORDED":
@@ -1079,7 +1083,6 @@ def reconcile_execution_history(
             return result("halted", new_events=new_events, reason="entry position has invalid journaled volume")
         if not math.isfinite(entry_volume) or entry_volume <= 0:
             return result("halted", new_events=new_events, reason="entry position has invalid journaled volume")
-        position_entry_volume[position_id] = position_entry_volume.get(position_id, 0.0) + entry_volume
         position_entry_order[position_id] = str(event.get("order_id", ""))
 
     exit_order_to_position: dict[str, str] = {}
