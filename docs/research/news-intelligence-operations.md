@@ -22,6 +22,7 @@ Apply SQL migrations in lexical order using the host migration runner:
 3. `0003_news_instruments.sql` — canonical instruments and relevance.
 4. `0004_news_impact_reactions.sql` — impact and reaction snapshots.
 5. `0005_translation_source_identity.sql` — exact provider/item/revision foreign-key provenance.
+6. `0006_translation_rights_attestation.sql` — immutable DSSE rights-attestation evidence.
 
 Migration 0005 is rerunnable. Integration tests apply the migration set against
 a PostgreSQL service. Production deployments still need a migration ledger,
@@ -44,7 +45,12 @@ Source delivery requires explicit `collection`, `storage`, `display` and
 `redistribution` permission. Translation delivery additionally requires
 explicit `translation` permission. Unknown, unverified, limited, prohibited
 or incomplete rights are denied. Never infer permission from a public URL or
-from successful ingestion. Legacy v1.0.0 records without `internal_research`
+from successful ingestion. Translation generation itself additionally requires
+an Ed25519-signed DSSE envelope containing an in-toto Statement. The statement
+binds the provider/item/revision identity and exact source-text SHA-256 digest
+to the six rights states, decision identifier, authorization-document reference,
+scope, approver, issue time and expiry. Verification uses an injected trusted
+public-key registry; the boolean `translation_permitted` flag is not sufficient. Legacy v1.0.0 records without `internal_research`
 are treated as `unknown`, never as permitted.
 
 ## Point-in-time research
@@ -84,6 +90,10 @@ simulation.
 
 ## Security and operations still required before production
 
+- Establish an independent rights-decision/signing authority and production
+  public-key registry (prefer KMS/HSM-backed Ed25519 signing); keep private keys
+  outside Git and PostgreSQL. No production signer or key is configured by this
+  PR, so translation remains unavailable until a trusted registry is supplied.
 - Integrate the API with the real backend identity provider and tenant/source
   authorization policy; test cross-tenant isolation end to end.
 - Add request rate limits, bounded pagination, audit events, metrics, alerting,
