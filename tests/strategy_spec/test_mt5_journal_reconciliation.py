@@ -514,5 +514,29 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
         self.assertEqual(result["new_exit_rows"], [])
 
 
+    def test_v3_recovery_rejects_unknown_entry_type_for_owned_position(self):
+        entry = {
+            "ticket": "30001", "order_ticket": "10001", "symbol": "XAUUSD",
+            "side": "buy", "price": "2650.25", "volume_lots": "0.01",
+            "time_msc": 1798452001000, "entry_type": "in",
+            "position_id": "9001", "reason_code": "0",
+        }
+        unknown_deal = {
+            "ticket": "40001", "order_ticket": "50001", "symbol": "XAUUSD",
+            "side": "sell", "price": "2648.00", "volume_lots": "0.01",
+            "time_msc": 1798452300000, "entry_type": "future_exit_type",
+            "position_id": "9001", "reason_code": "4",
+        }
+        result = journal.reconcile_execution_history(
+            v3_entry_recovery_events(),
+            [order(ticket="10001", state="filled")],
+            [entry, unknown_deal],
+            observed_at_utc="2026-12-28T11:00:00Z",
+        )
+        self.assertEqual(result["status"], "halted")
+        self.assertIn("entry type", result["halt_reason"].lower())
+        self.assertEqual(result["new_exit_rows"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
