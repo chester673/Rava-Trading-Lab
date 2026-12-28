@@ -183,6 +183,30 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(provider.calls, 0)
 
+    async def test_human_correction_requires_explicit_current_translation_permission(self):
+        source = "USD CPI increased 2.0%."
+        repository = FakeTranslationRepository()
+        initial = await translate_text(
+            make_request(source), source,
+            FakeTranslationProvider("شاخص CPI آمریکا 2.0% افزایش یافت."),
+            self.glossary, repository, translation_permitted=True, now=self.now,
+        )
+        with self.assertRaises(PermissionError):
+            await append_human_correction(
+                repository, initial,
+                source_text=source,
+                corrected_text="شاخص قیمت USD به میزان 2.0% افزایش یافت.",
+                reviewer_id="reviewer-1", now=self.now, glossary=self.glossary,
+            )
+        with self.assertRaises(PermissionError):
+            await append_human_correction(
+                repository, initial,
+                source_text=source,
+                corrected_text="شاخص قیمت USD به میزان 2.0% افزایش یافت.",
+                reviewer_id="reviewer-1", now=self.now, glossary=self.glossary,
+                translation_permitted=False,
+            )
+
     async def test_human_correction_appends_revision_without_mutating_source(self):
         source = "USD CPI increased 2.0%."
         repository = FakeTranslationRepository()
