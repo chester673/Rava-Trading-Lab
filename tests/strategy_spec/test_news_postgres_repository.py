@@ -208,5 +208,28 @@ class PostgresRepositoryContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(connection.calls, [])
 
 
+    async def test_batch_rejects_non_boolean_fresh_before_opening_transaction(self):
+        connection = FakeConnection()
+        repository = PostgresNewsRepository(FakePool(connection))
+        with self.assertRaises(ValueError):
+            await repository.commit_batch(
+                "fixture", [], [], expected_cursor=None,
+                next_cursor="cursor-1", health={"fresh": "false"},
+            )
+        self.assertEqual(connection.calls, [])
+
+    async def test_health_accepts_timezone_aware_datetime(self):
+        from datetime import datetime, timezone
+        connection = FakeConnection()
+        repository = PostgresNewsRepository(FakePool(connection))
+        await repository.record_provider_health(
+            "fixture",
+            fresh=True,
+            last_attempt_at=datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(len(connection.calls), 1)
+        self.assertEqual(connection.calls[0][1][2].utcoffset().total_seconds(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
