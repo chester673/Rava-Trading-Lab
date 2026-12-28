@@ -128,8 +128,13 @@ def build_research_snapshot(
             continue
         source = candidate.get("source")
         relevance = candidate.get("relevance")
-        if not isinstance(source, dict) or not isinstance(relevance, dict):
-            limitations.add("source_or_relevance_missing")
+        if not isinstance(source, dict):
+            limitations.add("source_missing")
+            continue
+        if relevance is not None and not isinstance(relevance, dict):
+            limitations.add("invalid_relevance_shape")
+            relevance = None
+        if isinstance(relevance, dict) and relevance.get("instrument_id") != query.instrument_id:
             continue
         provider_id = source.get("provider_id")
         item_id = source.get("provider_item_id")
@@ -140,11 +145,6 @@ def build_research_snapshot(
             continue
         if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
             limitations.add(f"invalid_revision_sequence:{provider_id}:{item_id}")
-            continue
-        if relevance.get("instrument_id") != query.instrument_id:
-            continue
-        if relevance.get("source_revision") != revision_id:
-            limitations.add(f"relevance_revision_mismatch:{provider_id}:{item_id}:{revision_id}")
             continue
         if not _at_or_before(source.get("published_at"), cutoff):
             limitations.add(f"publication_time_missing_or_future:{provider_id}:{item_id}:{revision_id}")
@@ -180,6 +180,15 @@ def build_research_snapshot(
     for (provider_id, item_id), (_, candidate, _) in sorted(eligible.items()):
         source = dict(candidate["source"])
         revision_id = source["revision_id"]
+        relevance = candidate.get("relevance")
+        if (
+            not isinstance(relevance, dict)
+            or relevance.get("instrument_id") != query.instrument_id
+            or relevance.get("source_revision") != revision_id
+            or not _derivative_at_or_before(relevance, cutoff, "assessed_at", "created_at")
+        ):
+            limitations.add(f"relevance_not_available_for_latest_revision_at_cutoff:{provider_id}:{item_id}:{revision_id}")
+            continue
 
         translation_rows = candidate.get("translations")
         if not isinstance(translation_rows, (list, tuple)):
@@ -244,7 +253,7 @@ def build_research_snapshot(
 
         items.append({
             "source": source,
-            "relevance": dict(candidate["relevance"]),
+            "relevance": dict(relevance),
             "translation": translation,
             "impact": impact,
             "reactions": tuple(sorted(
