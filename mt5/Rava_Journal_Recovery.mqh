@@ -1245,7 +1245,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          captured.deal_id = deal_id;
          captured.deal_time_msc = (string)deal.time_msc;
          captured.event_id = prepared.local_request_id + "-DEAL-" + deal_id;
-         captured.event_time_utc = prepared.event_time_utc;
+         captured.event_time_utc = RavaRecoveryDealTimestampUtc(deal.time_msc);
          captured.event_type = "DEAL_RECORDED";
          captured.fill_price = DoubleToString(deal.price, 8);
          captured.fill_volume_lots = DoubleToString(deal.volume, 8);
