@@ -141,7 +141,7 @@ void OnStart()
    string expected_request_header =
       "request_time_utc,broker,account_type,account_mode,symbol,side,role,bid,ask,volume_lots,pip_size,order_id,session,volatility_regime\n";
    string expected_fill_header =
-      "timestamp,broker,account_type,account_mode,symbol,session,side,execution_type,bid,ask,reference_price,fill_price,spread_price,volume_lots,pip_size,volatility_regime,deal_id,order_id,order_role,request_time_utc,deal_time_msc,deal_time_utc,deal_server_utc_offset_seconds,deal_time_utc_status\\n";
+      "timestamp,broker,account_type,account_mode,symbol,session,side,execution_type,bid,ask,reference_price,fill_price,spread_price,volume_lots,pip_size,volatility_regime,deal_id,order_id,order_role,request_time_utc,deal_time_msc,deal_time_utc,deal_server_utc_offset_seconds,deal_time_utc_status\n";
    if(RavaCsvRequestHeader() != expected_request_header ||
       RavaCsvFillHeader() != expected_fill_header)
    {
