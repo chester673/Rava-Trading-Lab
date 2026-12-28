@@ -138,6 +138,15 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertFalse(provider.is_enabled())
 
 
+    def test_collection_storage_resolution_keeps_internal_research_unknown_by_default(self):
+        from providers.base import resolve_collection_storage_rights
+        rights = resolve_collection_storage_rights(
+            approved_capability(), provider_id="fixture", content_type="news_article"
+        )
+        self.assertEqual(rights["collection"], "permitted")
+        self.assertEqual(rights["storage"], "permitted")
+        self.assertEqual(rights["internal_research"], "unknown")
+
     def test_translation_requires_explicit_translation_and_storage_rights(self):
         rights = resolve_translation_rights(
             approved_capability(), provider_id="fixture", content_type="news_article"
