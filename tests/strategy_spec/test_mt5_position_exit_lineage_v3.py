@@ -283,12 +283,48 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
         with self.assertRaisesRegex(MT5JournalError, "parent|lineage"):
             recover_mt5_demo_journal(entry + [wrong_parent, timed_bound, timed_exit])
 
+        wrong_side = dict(timed_prepared, event_id="EV-TIMED-WRONG-SIDE", side="buy")
+        with self.assertRaisesRegex(MT5JournalError, "side"):
+            recover_mt5_demo_journal(entry + [wrong_side, timed_bound, timed_exit])
+
 
 
     def test_rejects_reason_token_that_conflicts_with_broker_reason_code(self):
         with self.assertRaisesRegex(MT5JournalError, "reason"):
             recover_mt5_demo_journal(entry_journal() + [
                 exit_event(reason="sl", reason_code="5")
+            ])
+
+
+
+    def test_multiple_entry_partial_fills_share_one_position_identifier(self):
+        events = entry_journal(volume="0.10")
+        events[2]["fill_volume_lots"] = "0.04"
+        second_entry = dict(events[2])
+        second_entry.update({
+            "event_id": "EV-ENTRY-DEAL-2",
+            "deal_id": "30002",
+            "fill_volume_lots": "0.06",
+            "deal_time_msc": "1798452002000",
+            "deal_time_utc": "2026-12-28T10:00:02Z",
+        })
+        result = recover_mt5_demo_journal(events + [second_entry, exit_event()])
+        self.assertEqual(len(result["fill_rows"]), 2)
+        self.assertEqual(
+            {row["position_id"] for row in result["fill_rows"]}, {"9001"}
+        )
+        self.assertEqual(len(result["exit_rows"]), 1)
+
+    def test_rejects_exit_that_reuses_parent_entry_order_ticket(self):
+        with self.assertRaisesRegex(MT5JournalError, "distinct broker order"):
+            recover_mt5_demo_journal(entry_journal() + [
+                exit_event(order_id="10001")
+            ])
+
+    def test_rejects_noncanonical_exit_broker_ticket(self):
+        with self.assertRaisesRegex(MT5JournalError, "canonical order"):
+            recover_mt5_demo_journal(entry_journal() + [
+                exit_event(order_id="not-a-ticket")
             ])
 
 
