@@ -42,6 +42,8 @@ def valid_row():
         "provider_item_id": "story-a",
         "revision_id": "revision-a",
         "revision_sequence": 2,
+        "supersedes_revision_id": "revision-prev",
+        "content_hash": "a" * 64,
         "published_at": "2026-12-28T08:00:00Z",
         "available_at": "2026-12-28T09:00:00Z",
         "content_hash": "a" * 64,
@@ -51,6 +53,8 @@ def valid_row():
         "provider_item_id": "story-a",
         "revision_id": "revision-a",
         "revision_sequence": 2,
+        "supersedes_revision_id": "revision-prev",
+        "content_hash": "a" * 64,
         "record": record,
         "instrument_id": None,
         "relevance_score": None,
@@ -79,6 +83,8 @@ class ResearchIdentityIntegrityTests(unittest.IsolatedAsyncioTestCase):
             ("provider_item_id", "different-story"),
             ("revision_id", "different-revision"),
             ("revision_sequence", 99),
+            ("supersedes_revision_id", "forged-predecessor"),
+            ("content_hash", "f" * 64),
         )
         for field, forged_value in mismatch_cases:
             with self.subTest(field=field):
