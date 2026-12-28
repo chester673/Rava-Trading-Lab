@@ -178,6 +178,40 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, source)
 
+    def test_native_recovery_validates_deal_entry_against_request_role(self):
+        source = self.recovery_source()
+        self.assertIn("long entry_type;", source)
+        reader = source[
+            source.index("bool RavaReadHistoricalBrokerDeal("):
+            source.index("bool RavaCollectBrokerHistory(")
+        ]
+        self.assertIn("HistoryDealGetInteger(ticket, DEAL_ENTRY, entry_type)", reader)
+        self.assertIn("item.entry_type = entry_type", reader)
+        reconcile = source[
+            source.index("bool RavaReconcileBrokerSnapshot("):
+            source.index("#endif // RAVA_JOURNAL_RECOVERY_MQH")
+        ]
+        self.assertIn("DEAL_ENTRY_IN", reconcile)
+        self.assertIn("DEAL_ENTRY_OUT", reconcile)
+        self.assertIn('prepared.role == "entry"', reconcile)
+        self.assertIn('prepared.role == "timed_exit"', reconcile)
+
+    def test_native_recovery_rejects_unclaimed_owned_symbol_deals(self):
+        source = self.recovery_source()
+        self.assertIn("bool RavaNativeValidateOwnedDealClaims(", source)
+        helper = source[
+            source.index("bool RavaNativeValidateOwnedDealClaims("):
+            source.index("bool RavaReconcileBrokerSnapshot(")
+        ]
+        for token in ("snapshot.historical_deals", "expected_magic", "RAVA_SYMBOL",
+                      "claimed_order_tickets", "return false"):
+            self.assertIn(token, helper)
+        reconcile = source[
+            source.index("bool RavaReconcileBrokerSnapshot("):
+            source.index("#endif // RAVA_JOURNAL_RECOVERY_MQH")
+        ]
+        self.assertIn("RavaNativeValidateOwnedDealClaims(", reconcile)
+
     def test_native_reconciliation_is_read_only_except_append_only_journal(self):
         source = self.recovery_source()
         for forbidden in ("OrderSend(", "CTrade.Buy(", "CTrade.Sell(", "PositionClose("):
