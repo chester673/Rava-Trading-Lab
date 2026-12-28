@@ -297,6 +297,28 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("CountOurPositions(verified_owned_positions)", init)
 
 
+    def test_live_exit_without_snapshot_runs_exact_broker_history_recovery(self):
+        helper_start = EA.index("bool RecoverUnmatchedLiveExit(")
+        helper_end = EA.index("void OnTradeTransaction(", helper_start)
+        helper = EA[helper_start:helper_end]
+        handler = EA[EA.index("void OnTradeTransaction("):]
+        missing_parent = handler.index("if(!FindEntrySnapshotByPositionId(position_id, parent_index))")
+        recovery_call = handler.index("RecoverUnmatchedLiveExit(", missing_parent)
+        self.assertLess(missing_parent, recovery_call)
+        self.assertIn("RavaRunNativeStartupRecovery(", helper)
+        self.assertIn("RavaJournalReplay(", helper)
+        self.assertIn('event_type == "POSITION_EXIT_RECORDED"', helper)
+        self.assertIn("deal_id == (string)deal_id", helper)
+        self.assertIn("position_id", helper)
+        self.assertIn("g_snapshots", helper)
+        self.assertIn("g_halted = true;", helper)
+        self.assertNotRegex(
+            handler[missing_parent:handler.index("const QuoteSnapshot parent_entry", missing_parent)],
+            r"(?s)if\s*\(magic\s*==\s*MagicNumber\s*\).*?return\s*;"
+        )
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
