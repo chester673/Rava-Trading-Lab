@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
@@ -134,7 +134,7 @@ class NewsIntelligenceContractTests(unittest.TestCase):
         )
         for filename, record in cases:
             with self.subTest(schema=filename):
-                with self.assertRaises(Exception):
+                with self.assertRaises(ValidationError):
                     self._load_schema(filename).validate(record)
 
     def test_news_json_schemas_are_draft_2020_12(self):
