@@ -3,6 +3,7 @@
 These checks complement, but do not replace, MetaEditor compilation and MT5
 terminal golden-script execution.
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -370,6 +371,30 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, source)
 
+
+
+    def test_native_exit_csv_header_matches_python_projection_field_order(self):
+        native = self.csv_source()
+        header_start = native.index("string RavaCsvExitHeader()")
+        header_end = native.index("bool RavaCsvWriteUtf8(", header_start)
+        native_header = native[header_start:header_end]
+        native_fields = re.findall(r'fields\\[\\d+\\] = "([^"]+)";', native_header)
+
+        python_source = (ROOT / "strategy-spec" / "mt5_execution_journal.py").read_text(encoding="utf-8")
+        fields_start = python_source.index("_EXIT_FIELDS = (")
+        fields_end = python_source.index("\\n)", fields_start)
+        python_fields = re.findall(r'"([^"]+)"', python_source[fields_start:fields_end])
+        expected = (
+            "timestamp", "broker", "account_type", "account_mode", "symbol",
+            "position_id", "entry_local_request_id", "exit_local_request_id",
+            "exit_order_id", "exit_deal_id", "deal_reason", "deal_reason_code",
+            "position_side", "exit_side", "fill_price", "volume_lots",
+            "deal_time_msc", "deal_time_utc", "deal_server_utc_offset_seconds",
+            "deal_time_utc_status",
+        )
+        self.assertIn("#define RAVA_EXIT_CSV_FIELD_COUNT 20", native)
+        self.assertEqual(tuple(native_fields), expected)
+        self.assertEqual(tuple(python_fields), expected)
 
 
 if __name__ == "__main__":
