@@ -66,6 +66,7 @@ Schema v2 adds server_utc_offset_seconds to REQUEST_PREPARED. The EA captures th
 Schema v2 adds deal_time_utc, deal_server_utc_offset_seconds, and deal_time_utc_status to DEAL_RECORDED:
 - For a live OnTradeTransaction capture, derive UTC from the deal's server timestamp using the offset observed at capture, persist the exact offset and the resulting UTC in the same journal event, and mark status observed.
 - Validate the resulting timestamp's canonical UTC syntax and the numeric offset.
+- **Trust boundary:** MQL5 `TimeGMT()` and `TimeTradeServer()` depend on the client computer's clock/time settings. The captured offset and arithmetic validation prove internal consistency, not absolute UTC accuracy. The status `observed` means live-captured and host-clock-derived; it does not prove OS/NTP synchronization. UTC cohort analysis requires separately retained external evidence that the host clock was synchronized throughout the capture interval. The journal does not currently attest this condition.
 - Preserve deal_time_msc independently; never replace it with a converted value.
 
 ### Restart-recovered deal without a journaled capture
