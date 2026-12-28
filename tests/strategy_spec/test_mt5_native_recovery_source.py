@@ -1,0 +1,89 @@
+"""Source-contract tests for the native MQL5 journal recovery reader.
+
+These checks complement, but do not replace, MetaEditor compilation and MT5
+terminal golden-script execution.
+"""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RECOVERY = ROOT / "mt5" / "Rava_Journal_Recovery.mqh"
+EVENT = ROOT / "mt5" / "Rava_Journal_Event.mqh"
+GOLDEN = ROOT / "mt5" / "tests" / "Rava_Journal_Recovery_Golden.mq5"
+
+
+class NativeJournalReaderSourceTests(unittest.TestCase):
+    def recovery_source(self):
+        self.assertTrue(
+            RECOVERY.is_file(),
+            "native recovery reader is missing: mt5/Rava_Journal_Recovery.mqh",
+        )
+        return RECOVERY.read_text(encoding="utf-8")
+
+    def test_reader_exposes_replay_and_semantic_validation_interfaces(self):
+        source = self.recovery_source()
+        self.assertIn("bool RavaJournalReplay(", source)
+        self.assertIn("bool RavaJournalValidateReplay(", source)
+        self.assertIn("RavaJournalReplayResult", source)
+        self.assertIn("valid_byte_boundary", source)
+        self.assertIn("incomplete_final_record", source)
+
+    def test_reader_validates_binary_frame_length_digest_and_schema(self):
+        source = self.recovery_source()
+        for token in (
+            "FileReadArray",
+            "CRYPT_HASH_SHA256",
+            "CryptEncode",
+            "RAVA_JOURNAL_SCHEMA_VERSION",
+            "schema_version",
+            "CP_UTF8",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+
+    def test_reader_distinguishes_torn_tail_from_complete_record_corruption(self):
+        source = self.recovery_source()
+        self.assertIn("incomplete_final_record", source)
+        self.assertIn("valid_byte_boundary", source)
+        self.assertRegex(source, r"(?i)(torn|incomplete).{0,100}(tail|record)")
+        self.assertRegex(source, r"(?i)(checksum|digest).{0,100}(mismatch|invalid|fail)")
+
+    def test_semantic_replay_rejects_conflicting_ids_and_invalid_event_order(self):
+        source = self.recovery_source()
+        for token in (
+            "event_id",
+            "local_request_id",
+            "ORDER_BOUND",
+            "ORDER_RECOVERED",
+            "DEAL_RECORDED",
+            "REQUEST_STATE",
+            "RavaJournalEventContractValid",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+        self.assertRegex(source, r"(?i)(duplicate|conflict).{0,100}(event|deal|order)")
+
+    def test_reader_is_read_only_and_has_an_order_free_golden_script(self):
+        source = self.recovery_source()
+        for forbidden in (
+            "OrderSend(",
+            "CTrade.Buy(",
+            "CTrade.Sell(",
+            "PositionClose(",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, source)
+        self.assertTrue(
+            GOLDEN.is_file(),
+            "native journal recovery golden script is missing",
+        )
+
+    def test_event_serializer_preserves_utf16_surrogate_pairs(self):
+        source = EVENT.read_text(encoding="utf-8")
+        self.assertRegex(source, r"(?i)(surrogate|high_surrogate|low_surrogate)")
+        self.assertRegex(source, r"(?i)(0xd800|55296)")
+        self.assertRegex(source, r"(?i)(0xdc00|56320)")
+
+
+if __name__ == "__main__":
+    unittest.main()
