@@ -1566,12 +1566,23 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
    }
 
    string claimed_order_tickets[];
+   string claimed_entry_order_tickets[];
+   string claimed_entry_local_ids[];
+   string claimed_timed_exit_order_tickets[];
+   string claimed_timed_exit_local_ids[];
+   string claimed_timed_exit_position_ids[];
    for(int request_index = 0;
        request_index < ArraySize(replay.events); request_index++)
    {
       const RavaJournalEvent prepared = replay.events[request_index];
       if(prepared.event_type != "REQUEST_PREPARED")
          continue;
+      if(prepared.role == "timed_exit" && prepared.schema_version != 3)
+      {
+         state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+         state.reason = "legacy timed-exit request has no durable position lineage; recovery refuses to infer it";
+         return false;
+      }
 
       string known_order_id = "";
       if(!RavaNativeFindOrderEvent(replay, prepared.local_request_id,
@@ -1639,6 +1650,34 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          return false;
       }
       claimed_order_tickets[claimed_count] = ticket;
+      if(prepared.role == "entry")
+      {
+         int entry_count = ArraySize(claimed_entry_order_tickets);
+         if(ArrayResize(claimed_entry_order_tickets, entry_count + 1) != entry_count + 1 ||
+            ArrayResize(claimed_entry_local_ids, entry_count + 1) != entry_count + 1)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "could not track exact entry order-to-request lineage";
+            return false;
+         }
+         claimed_entry_order_tickets[entry_count] = ticket;
+         claimed_entry_local_ids[entry_count] = prepared.local_request_id;
+      }
+      if(prepared.role == "timed_exit")
+      {
+         int exit_count = ArraySize(claimed_timed_exit_order_tickets);
+         if(ArrayResize(claimed_timed_exit_order_tickets, exit_count + 1) != exit_count + 1 ||
+            ArrayResize(claimed_timed_exit_local_ids, exit_count + 1) != exit_count + 1 ||
+            ArrayResize(claimed_timed_exit_position_ids, exit_count + 1) != exit_count + 1)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "could not track exact timed-exit position lineage";
+            return false;
+         }
+         claimed_timed_exit_order_tickets[exit_count] = ticket;
+         claimed_timed_exit_local_ids[exit_count] = prepared.local_request_id;
+         claimed_timed_exit_position_ids[exit_count] = prepared.position_id;
+      }
 
       if(candidate.comment != prepared.client_tag ||
          candidate.symbol != prepared.symbol ||
