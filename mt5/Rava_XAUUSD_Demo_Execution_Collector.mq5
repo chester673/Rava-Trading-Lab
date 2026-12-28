@@ -1080,11 +1080,29 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    double fill_price = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
    double volume = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
    long deal_time_msc = HistoryDealGetInteger(trans.deal, DEAL_TIME_MSC);
+   int deal_server_utc_offset_seconds = ServerUtcOffsetSeconds();
+   if(deal_time_msc < 0 ||
+      deal_server_utc_offset_seconds == 2147483647)
+   {
+      g_halted = true;
+      Print("Rava collector halted: deal time or observed server UTC offset is invalid.");
+      return;
+   }
 
-   string event_time = IsoUtc((datetime)(deal_time_msc / 1000));
+   string deal_time_utc = IsoUtcFromServerMilliseconds(
+      deal_time_msc, deal_server_utc_offset_seconds
+   );
+   string event_time = IsoUtc(TimeTradeServer());
+   if(deal_time_utc == "" || event_time == "")
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not normalize deal UTC or observation time.");
+      return;
+   }
    // The append-only journal is the source of truth; CSV is only a derived export.
    if(!AppendDealRecorded(g_snapshots[snapshot_index], trans.deal,
-                          fill_price, volume, deal_time_msc, event_time))
+                          fill_price, volume, deal_time_msc, deal_time_utc,
+                          deal_server_utc_offset_seconds, event_time))
    {
       g_halted = true;
       Print("Rava collector halted: fill journal append failed; CSV export skipped.");
@@ -1094,6 +1112,8 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                   g_snapshots[snapshot_index].bid,
                   g_snapshots[snapshot_index].ask,
                   fill_price, volume, deal_time_msc,
+                  event_time, deal_time_utc,
+                  deal_server_utc_offset_seconds, "observed",
                   g_snapshots[snapshot_index].role,
                   g_snapshots[snapshot_index].request_time))
    {
