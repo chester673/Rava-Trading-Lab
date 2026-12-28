@@ -2042,6 +2042,37 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
    for(int exit_index = 0; exit_index < ArraySize(snapshot.historical_deals); exit_index++)
    {
       const RavaBrokerDeal exit_deal = snapshot.historical_deals[exit_index];
+      if(exit_deal.entry_type != DEAL_ENTRY_IN &&
+         exit_deal.entry_type != DEAL_ENTRY_OUT &&
+         exit_deal.entry_type != DEAL_ENTRY_INOUT &&
+         exit_deal.entry_type != DEAL_ENTRY_OUT_BY)
+      {
+         bool unknown_owned_position = false;
+         for(int entry_index = 0;
+             entry_index < ArraySize(snapshot.historical_deals); entry_index++)
+         {
+            const RavaBrokerDeal entry_deal = snapshot.historical_deals[entry_index];
+            if(entry_deal.entry_type != DEAL_ENTRY_IN ||
+               entry_deal.position_id != exit_deal.position_id ||
+               entry_deal.symbol != "XAUUSD" ||
+               entry_deal.magic_number != expected_magic)
+               continue;
+            for(int claim_index = 0;
+                claim_index < ArraySize(claimed_entry_order_tickets); claim_index++)
+            {
+               if(claimed_entry_order_tickets[claim_index] ==
+                  (string)entry_deal.order_ticket)
+                  unknown_owned_position = true;
+            }
+         }
+         if(unknown_owned_position || exit_deal.magic_number == expected_magic)
+         {
+            state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+            state.reason = "owned position contains an unknown broker deal entry type";
+            return false;
+         }
+         continue;
+      }
       if(exit_deal.entry_type == DEAL_ENTRY_INOUT ||
          exit_deal.entry_type == DEAL_ENTRY_OUT_BY)
       {
