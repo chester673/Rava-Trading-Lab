@@ -280,7 +280,7 @@ def _journal_has_incomplete_tail(path: str | os.PathLike[str]) -> bool:
         payload_end = payload_start + payload_length
         if payload_end >= len(raw):
             return True
-        if raw[payload_end:payload_end + 1] != b"\\n":
+        if raw[payload_end:payload_end + 1] != b"\n":
             raise MT5JournalError("corrupt journal record terminator")
         offset = payload_end + 1
     return False
