@@ -3,6 +3,8 @@
 **Status:** Approved by the project owner on 2026-12-28  
 **Scope:** PR #4 branch `feat/mt5-xauusd-execution-collector`
 
+**Position-exit extension:** The schema-v3 position lineage and broker-generated exit lifecycle are specified in [MT5 Position Exit Lineage v3](./mt5-position-exit-lineage-v3-design.md).
+
 ## Intent
 
 Preserve trustworthy request-to-order-to-deal relationships when the MT5 Expert Advisor restarts. Recovery must prefer missing data over incorrectly attributing a fill: uncertain or ambiguous records are excluded from slippage analysis and surfaced for review.
@@ -197,13 +199,13 @@ This Python helper is an offline orchestration oracle, not the EA's production s
 
 ### Native MQL5 CSV projection implementation (offline source only)
 
-The branch now contains `mt5/Rava_Journal_Csv.mqh`. It projects the validated journal into the same 14-column request and 24-column fill schemas used by the current Python collector contracts:
+The branch now contains `mt5/Rava_Journal_Csv.mqh`. It projects the validated journal into the existing 14-column request and 24-column entry-fill schemas, plus the separate 20-column position-exit schema defined by v3:
 
 - Request rows are reconstructed from `REQUEST_PREPARED` plus the exact `ORDER_BOUND` / `ORDER_RECOVERED` event for that local request.
-- Each `DEAL_RECORDED` event produces its own fill row. Partial deals are not aggregated or collapsed.
+- Each entry `DEAL_RECORDED` event produces its own fill row. Each `POSITION_EXIT_RECORDED` event produces its own independent exit row. Partial deals are not aggregated or collapsed.
 - The exporter requires a successful native recovery state, zero unresolved requests, and no incomplete journal tail before writing.
 - Headers and rows use fixed field order, RFC-style quote escaping, UTF-8 bytes, and LF line endings. Price fields use the active XAUUSD chart precision; lot and pip values use eight decimal places.
-- Both complete projections are rendered and written to staging files before either existing CSV destination is replaced. Each destination replacement is a separate `FileMove`; the pair is not transactionally atomic. If the process stops between replacements, the journal remains authoritative and the next complete recovery/export repairs both projections.
+- All three projections are rendered and written to staging files before any existing CSV destination is replaced. Each destination replacement is a separate `FileMove`; the set is not transactionally atomic. If the process stops between replacements, the journal remains authoritative and the next complete recovery/export repairs all projections.
 - MQL5 `FileFlush` has no success return value. The writer checks the number of bytes written and the staged file size, but this is not equivalent to Python `fsync` durability and remains subject to terminal crash/restart validation.
 
 Restart-recovered deals preserve the raw broker `deal_time_msc` but keep `deal_time_utc` and the historical offset empty with `deal_time_utc_status="unknown"` when the historical offset cannot be proven. `event_time_utc` records the recovery observation time, not the execution time. CSV regeneration reuses those persisted fields so repeated exports remain deterministic.
