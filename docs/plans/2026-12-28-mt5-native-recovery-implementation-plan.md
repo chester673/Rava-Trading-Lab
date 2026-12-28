@@ -30,9 +30,11 @@
 **Files:**
 - Create: `mt5/Rava_Journal_Recovery.mqh`
 - Modify: `mt5/Rava_Journal_Event.mqh`
+- Modify: `strategy-spec/mt5_execution_journal.py`
 - Test: `mt5/tests/Rava_Journal_Recovery_Golden.mq5`
 - Test: `tests/strategy_spec/test_mt5_native_recovery_source.py`
 - Test: `tests/strategy_spec/test_mt5_mql5_wire_source.py`
+- Test: `tests/strategy_spec/test_mt5_execution_journal.py`
 
 **Interfaces:**
 - Consumes: `RavaJournalEvent`, `RAVA_JOURNAL_FILE`, `RAVA_JOURNAL_SCHEMA_VERSION`, and the existing 74-byte header / UTF-8 payload / LF record framing.
@@ -52,6 +54,7 @@ Add source assertions and an order-free MQL5 script covering:
 5. A short/incomplete final record is identified separately from corruption in an earlier complete record.
 6. All five event types are accepted only with their existing event-specific required fields.
 7. Escaped quotes, backslashes, control characters, Persian BMP text, and a non-BMP Unicode character round-trip correctly.
+8. Python `append_event` refuses to append after an incomplete final record and leaves the original bytes unchanged.
 
 - [ ] **Step 2: Verify the relevant failure**
 
@@ -69,6 +72,7 @@ Implement a bounded byte-oriented reader in `Rava_Journal_Recovery.mqh`:
 5. Distinguish an incomplete final append from any malformed complete/interior record. Do not silently rewrite, truncate, reset, or append behind an incomplete tail. If recovery would need to append while a torn tail exists, return not-ready and preserve the original journal.
 6. Validate duplicate event IDs, duplicate local request IDs, request-to-order uniqueness, order-to-request uniqueness, deal-ticket uniqueness, legal event ordering, and the existing demo/XAUUSD event contract.
 7. Keep the reader read-only. It must not call any trade operation.
+8. Update Python `append_event` to detect a torn final record after replay and raise `MT5JournalError` rather than append behind it; add a regression test proving the journal bytes remain unchanged.
 
 Update `Rava_Journal_Event.mqh` only where needed to make JSON string escaping correctly preserve Unicode surrogate pairs and to keep the serializer/parser field contract identical.
 
@@ -80,14 +84,18 @@ Expected: all new source-contract tests pass. The MQL5 golden script must be pre
 
 - [ ] **Step 5: Run the affected integration check**
 
-Run: `python -m unittest discover -s tests/strategy_spec -p "test_mt5_mql5_wire_source.py" -v`
+Run:
+```bash
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_mql5_wire_source.py" -v
+python -m unittest discover -s tests/strategy_spec -p "test_mt5_execution_journal.py" -v
+```
 
-Expected: existing Python/MQL5 golden-wire and serializer tests remain green.
+Expected: existing Python/MQL5 golden-wire and serializer tests remain green, and the torn-tail append regression passes.
 
 - [ ] **Step 6: Commit the passing deliverable**
 
 ```bash
-git add mt5/Rava_Journal_Recovery.mqh mt5/Rava_Journal_Event.mqh mt5/tests/Rava_Journal_Recovery_Golden.mq5 tests/strategy_spec/test_mt5_native_recovery_source.py tests/strategy_spec/test_mt5_mql5_wire_source.py
+git add mt5/Rava_Journal_Recovery.mqh mt5/Rava_Journal_Event.mqh strategy-spec/mt5_execution_journal.py mt5/tests/Rava_Journal_Recovery_Golden.mq5 tests/strategy_spec/test_mt5_native_recovery_source.py tests/strategy_spec/test_mt5_mql5_wire_source.py tests/strategy_spec/test_mt5_execution_journal.py
 git commit -m "feat: add native MT5 journal replay"
 ```
 
@@ -213,7 +221,7 @@ Reconstruct `QuoteSnapshot` entries from each prepared request plus its recovere
 
 - [ ] **Step 4: Verify the focused pass**
 
-Run: `python -m unittest discover -s tests/strategy-spec -p "test_mt5_native_recovery_source.py" -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_mt5_native_recovery_source.py" -v`
 
 Expected: all new exact-match, duplicate, partial-fill, terminal-underfill, and restart-state assertions pass.
 
