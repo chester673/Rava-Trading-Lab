@@ -1,0 +1,105 @@
+"""Behavioral tests for strict point-in-time RNI research snapshots."""
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "news-intelligence"))
+
+from research import NewsResearchQuery, build_research_snapshot
+
+
+CUTOFF = datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc)
+
+
+def candidate(revision, sequence, *, available_at="2026-12-28T09:00:00Z",
+              published_at="2026-12-28T08:00:00Z", relevance_at="2026-12-28T09:01:00Z",
+              translation_at="2026-12-28T09:10:00Z", impact_at="2026-12-28T09:20:00Z",
+              reaction_at="2026-12-28T09:30:00Z"):
+    return {
+        "source": {
+            "provider_id": "licensed-fixture", "provider_item_id": "story-1",
+            "revision_id": revision, "revision_sequence": sequence,
+            "published_at": published_at, "available_at": available_at,
+            "headline": f"headline-{revision}", "content_hash": str(sequence) * 64,
+        },
+        "relevance": {
+            "instrument_id": "fx-eurusd", "source_revision": revision,
+            "assessed_at": relevance_at, "created_at": relevance_at,
+            "score": "0.8",
+        },
+        "translation": {
+            "source_revision": revision, "created_at": translation_at,
+            "translated_text": f"ترجمه-{revision}", "revision": 1,
+        },
+        "impact": {
+            "source_revision": revision, "available_at": impact_at,
+            "assessed_at": impact_at, "direction": "bearish",
+        },
+        "reactions": [{
+            "source_revision": revision, "available_at": reaction_at,
+            "measured_at": reaction_at, "horizon_minutes": 5,
+            "return_bps": "12.5",
+        }],
+    }
+
+
+class NewsPointInTimeTests(unittest.TestCase):
+    def query(self, mode="strict_point_in_time"):
+        return NewsResearchQuery("fx-eurusd", CUTOFF, mode)
+
+    def test_strict_mode_excludes_news_received_after_decision_time(self):
+        late = candidate("rev-late", 1, available_at="2026-12-28T10:01:00Z")
+        snapshot = build_research_snapshot(self.query(), [late])
+        self.assertEqual(snapshot.items, ())
+        self.assertTrue(any("availability" in item for item in snapshot.limitations))
+
+    def test_selects_latest_revision_available_at_cutoff_and_exact_derivatives(self):
+        old = candidate("rev-1", 1)
+        latest = candidate("rev-2", 2)
+        future_revision = candidate("rev-3", 3, available_at="2026-12-28T10:01:00Z")
+        snapshot = build_research_snapshot(self.query(), [old, latest, future_revision])
+        self.assertEqual(len(snapshot.items), 1)
+        item = snapshot.items[0]
+        self.assertEqual(item["source"]["revision_id"], "rev-2")
+        self.assertEqual(item["translation"]["source_revision"], "rev-2")
+        self.assertEqual(item["impact"]["source_revision"], "rev-2")
+        self.assertEqual(item["reactions"][0]["source_revision"], "rev-2")
+
+    def test_excludes_late_translation_impact_and_market_reaction_independently(self):
+        late = candidate(
+            "rev-1", 1,
+            translation_at="2026-12-28T10:01:00Z",
+            impact_at="2026-12-28T10:02:00Z",
+            reaction_at="2026-12-28T10:03:00Z",
+        )
+        item = build_research_snapshot(self.query(), [late]).items[0]
+        self.assertIsNone(item["translation"])
+        self.assertIsNone(item["impact"])
+        self.assertEqual(item["reactions"], ())
+
+    def test_strict_mode_requires_proven_availability_but_historical_mode_discloses_gap(self):
+        missing = candidate("rev-1", 1)
+        del missing["source"]["available_at"]
+        strict = build_research_snapshot(self.query(), [missing])
+        historical = build_research_snapshot(self.query("historical_estimate"), [missing])
+        self.assertEqual(strict.items, ())
+        self.assertEqual(len(historical.items), 1)
+        self.assertTrue(any("availability_time_missing" in item for item in historical.limitations))
+
+    def test_dataset_version_is_reproducible_and_order_independent(self):
+        first = candidate("rev-1", 1)
+        second = candidate("rev-2", 2, available_at="2026-12-28T09:30:00Z")
+        a = build_research_snapshot(self.query(), [first, second])
+        b = build_research_snapshot(self.query(), [second, first])
+        self.assertEqual(a.dataset_version, b.dataset_version)
+        self.assertEqual(len(a.dataset_version), 64)
+
+    def test_decision_time_must_be_timezone_aware(self):
+        with self.assertRaises(ValueError):
+            NewsResearchQuery("fx-eurusd", datetime(2026, 12, 28, 10, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
