@@ -703,7 +703,11 @@ bool CountOurPositions(int &count)
 bool SubmitTimedClose(const ulong ticket)
 {
    if(!PositionSelectByTicket(ticket))
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not select the exact owned position ticket for timed close.");
       return false;
+   }
    if(!IsFokCloseSupported())
    {
       g_halted = true;
@@ -711,8 +715,20 @@ bool SubmitTimedClose(const ulong ticket)
       return false;
    }
 
+   long position_type_value = -1;
+   double position_volume = 0.0;
+   if(!PositionGetInteger(POSITION_TYPE, position_type_value) ||
+      !PositionGetDouble(POSITION_VOLUME, position_volume) ||
+      (position_type_value != POSITION_TYPE_BUY &&
+       position_type_value != POSITION_TYPE_SELL) ||
+      !MathIsValidNumber(position_volume) || position_volume <= 0.0)
+   {
+      g_halted = true;
+      Print("Rava collector halted: could not read a valid position type and volume for timed close.");
+      return false;
+   }
    ENUM_POSITION_TYPE position_type =
-      (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      (ENUM_POSITION_TYPE)position_type_value;
    string side = (position_type == POSITION_TYPE_BUY ? "sell" : "buy");
 
    MqlTick tick;
@@ -721,7 +737,6 @@ bool SubmitTimedClose(const ulong ticket)
       return false;
    // The spread cap gates new entries only. Timed exits prioritize reducing exposure.
 
-   double position_volume = PositionGetDouble(POSITION_VOLUME);
    int server_utc_offset_seconds = ServerUtcOffsetSeconds();
    if(server_utc_offset_seconds == 2147483647)
    {
