@@ -953,6 +953,19 @@ string RavaNativeOrderSide(const long order_type)
    return "";
 }
 
+string RavaRecoveryDealTimestampUtc(const long deal_time_msc)
+{
+   if(deal_time_msc < 0)
+      return "";
+   datetime deal_server_time = (datetime)(deal_time_msc / 1000);
+   long server_gmt_offset = (long)(TimeTradeServer() - TimeGMT());
+   datetime utc_time = (datetime)((long)deal_server_time - server_gmt_offset);
+   string timestamp = TimeToString(utc_time, TIME_DATE | TIME_SECONDS);
+   StringReplace(timestamp, ".", "-");
+   StringReplace(timestamp, " ", "T");
+   return timestamp + "Z";
+}
+
 string RavaNativeDealSide(const long deal_type)
 {
    if(deal_type == DEAL_TYPE_BUY) return "buy";
