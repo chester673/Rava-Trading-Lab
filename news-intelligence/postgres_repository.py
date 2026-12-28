@@ -6,12 +6,23 @@ before comparing the caller's checkpoint, serializing concurrent batch commits.
 """
 from __future__ import annotations
 
-import json
+from datetime import datetime
 from typing import Any, Mapping, Sequence
 
 
 class StaleCheckpointError(RuntimeError):
     """Raised when a provider checkpoint changed since the batch was fetched."""
+
+
+def _db_timestamp(value):
+    if value is None or isinstance(value, datetime):
+        return value
+    if not isinstance(value, str):
+        raise ValueError("health timestamps must be timezone-aware ISO strings")
+    parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("health timestamps must include a timezone")
+    return parsed
 
 
 class PostgresNewsRepository:
@@ -23,17 +34,16 @@ class PostgresNewsRepository:
         provider_id: str,
         records: Sequence[Mapping[str, Any]],
         quarantined: Sequence[tuple[Any, Exception]],
-        *,
-        expected_cursor: str | None,
         next_cursor: str | None,
         health: Mapping[str, Any],
+        *,
+        expected_cursor: str | None,
     ) -> tuple[bool, ...]:
         """Atomically store one fetched batch and advance its checkpoint.
 
-        The caller must pass the checkpoint observed before fetching. A row lock
-        plus compare-and-set prevents two workers from committing from the same
-        stale checkpoint. Identical revision retries are idempotent; conflicting
-        reuse of a revision identity or sequence aborts the whole transaction.
+        The caller passes the checkpoint observed before fetching. A row lock
+        plus compare-and-set prevents two workers committing from the same
+        stale checkpoint. Identical revision retries are idempotent.
         """
         if not isinstance(provider_id, str) or not provider_id.strip():
             raise ValueError("provider_id must be a non-empty string")
@@ -128,8 +138,7 @@ class PostgresNewsRepository:
                         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
                         """,
                         provider_id, item_id, revision_id, sequence,
-                        supersedes, content_hash,
-                        json.dumps(dict(record), ensure_ascii=False, separators=(",", ":")),
+                        supersedes, content_hash, dict(record),
                     )
                     inserted.append(True)
 
@@ -170,8 +179,8 @@ class PostgresNewsRepository:
                     provider_id,
                     next_cursor,
                     bool(health.get("fresh", False)),
-                    health.get("last_attempt_at"),
-                    health.get("last_successful_fetch_at"),
+                    _db_timestamp(health.get("last_attempt_at")),
+                    _db_timestamp(health.get("last_successful_fetch_at")),
                     health.get("last_error"),
                 )
         return tuple(inserted)
