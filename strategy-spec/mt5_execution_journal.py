@@ -111,8 +111,10 @@ def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
     if event_type == "DEAL_RECORDED":
         if request_offset:
             raise MT5JournalError("DEAL_RECORDED cannot contain request offset metadata")
-        raw_msc = _text(event, "deal_time_msc")
-        if not re.fullmatch(r"(?:0|[1-9][0-9]*)", raw_msc):
+        raw_msc = event.get("deal_time_msc")
+        if not isinstance(raw_msc, str) or not re.fullmatch(
+            r"(?:0|[1-9][0-9]*)", raw_msc
+        ):
             raise MT5JournalError("deal_time_msc must be a canonical non-negative integer")
         milliseconds = int(raw_msc, 10)
         if status == "unknown":
