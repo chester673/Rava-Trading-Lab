@@ -177,3 +177,10 @@ durability. Actual terminal restart/crash behavior remains unverified.
 The headers are integrated into the EA's request/fill write path, but startup
 journal replay and exact broker-history reconciliation are still pending;
 no restart-safe EA behavior is claimed.
+
+
+### Offline CSV rebuild implementation
+
+The Python journal module now provides `write_recovered_csvs(recovery, request_path, fill_path)` for deterministic regeneration of the request and fill CSV projections. It requires a complete replay result with no unresolved request IDs, validates every required column, writes UTF-8 with fixed field order and LF line endings, stages both files before replacement, flushes each staged file, and atomically replaces each destination individually. Repeating the export from the same replay produces byte-identical files. A crash between the two destination replacements can temporarily leave mixed generations; rerunning from the journal repairs both. The journal remains the only source of truth. This exporter is Python-side only and is not yet invoked by the EA at startup.
+
+Focused tests cover fixed headers, row content, byte-identical repeated exports, refusal to export unresolved recovery, incomplete rows, and identical destination paths. This does not yet complete startup recovery inside MQL5.
