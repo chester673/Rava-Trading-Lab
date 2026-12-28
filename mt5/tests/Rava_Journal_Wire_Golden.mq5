@@ -9,9 +9,13 @@ void OnStart()
 {
    const string filename = "Rava_Journal_Wire_Golden.bin";
    const string event_json =
-      "{\"event_id\":\"WIRE-1\","
+      "{\"deal_server_utc_offset_seconds\":\"\","
+      "\"deal_time_utc\":\"\","
+      "\"deal_time_utc_status\":\"\","
+      "\"event_id\":\"WIRE-1\","
       "\"event_time_utc\":\"2026-12-28T00:00:00Z\","
-      "\"event_type\":\"REQUEST_PREPARED\"}";
+      "\"event_type\":\"REQUEST_PREPARED\","
+      "\"server_utc_offset_seconds\":\"0\"}";
 
    FileDelete(filename);
    if(!RavaJournalAppendCanonicalEvent(event_json, filename))
@@ -37,10 +41,12 @@ void OnStart()
    }
 
    const string expected =
-      "0000007a:2bc6c8a49dcb284a9f6db7c735ea0d6bc196f9fafba20a4c013b6616528396d9:"
-      "{\"event\":{\"event_id\":\"WIRE-1\","
-      "\"event_time_utc\":\"2026-12-28T00:00:00Z\","
-      "\"event_type\":\"REQUEST_PREPARED\"},\"schema_version\":1}\n";
+      "000000eb:6f57fa8898fd0e2b250702c7169341d4bcfbde21923b25e98e3c5108b3e3bb3f:"
+      "{\"event\":{\"deal_server_utc_offset_seconds\":\"\","
+      "\"deal_time_utc\":\"\",\"deal_time_utc_status\":\"\","
+      "\"event_id\":\"WIRE-1\",\"event_time_utc\":\"2026-12-28T00:00:00Z\","
+      "\"event_type\":\"REQUEST_PREPARED\",\"server_utc_offset_seconds\":\"0\"},"
+      "\"schema_version\":2}\n";
    uchar expected_bytes[];
    int expected_count = StringToCharArray(expected, expected_bytes, 0,
                                           StringLen(expected), CP_UTF8);
