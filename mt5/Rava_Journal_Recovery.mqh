@@ -9,7 +9,8 @@
 #include "Rava_Journal_Wire.mqh"
 
 #define RAVA_JOURNAL_FRAME_HEADER_SIZE 74
-#define RAVA_JOURNAL_EVENT_FIELD_COUNT 24
+#define RAVA_JOURNAL_EVENT_FIELD_COUNT_V1 24
+#define RAVA_JOURNAL_EVENT_FIELD_COUNT_V2 28
 
 class RavaJournalReplayResult
 {
@@ -167,34 +168,74 @@ bool RavaJournalReadJsonString(const string json, int &position,
    return false;
 }
 
-string RavaJournalExpectedKey(const int index)
+string RavaJournalExpectedKey(const int index,
+                               const int schema_version)
 {
-   switch(index)
+   if(schema_version == 1)
    {
-      case 0: return "account_mode";
-      case 1: return "account_type";
-      case 2: return "ask";
-      case 3: return "bid";
-      case 4: return "broker";
-      case 5: return "client_tag";
-      case 6: return "deal_id";
-      case 7: return "deal_time_msc";
-      case 8: return "event_id";
-      case 9: return "event_time_utc";
-      case 10: return "event_type";
-      case 11: return "fill_price";
-      case 12: return "fill_volume_lots";
-      case 13: return "local_request_id";
-      case 14: return "order_id";
-      case 15: return "pip_size";
-      case 16: return "request_time_utc";
-      case 17: return "requested_volume_lots";
-      case 18: return "role";
-      case 19: return "session";
-      case 20: return "side";
-      case 21: return "state";
-      case 22: return "symbol";
-      case 23: return "volatility_regime";
+      switch(index)
+      {
+         case 0: return "account_mode";
+         case 1: return "account_type";
+         case 2: return "ask";
+         case 3: return "bid";
+         case 4: return "broker";
+         case 5: return "client_tag";
+         case 6: return "deal_id";
+         case 7: return "deal_time_msc";
+         case 8: return "event_id";
+         case 9: return "event_time_utc";
+         case 10: return "event_type";
+         case 11: return "fill_price";
+         case 12: return "fill_volume_lots";
+         case 13: return "local_request_id";
+         case 14: return "order_id";
+         case 15: return "pip_size";
+         case 16: return "request_time_utc";
+         case 17: return "requested_volume_lots";
+         case 18: return "role";
+         case 19: return "session";
+         case 20: return "side";
+         case 21: return "state";
+         case 22: return "symbol";
+         case 23: return "volatility_regime";
+      }
+      return "";
+   }
+
+   if(schema_version == 2)
+   {
+      switch(index)
+      {
+         case 0: return "account_mode";
+         case 1: return "account_type";
+         case 2: return "ask";
+         case 3: return "bid";
+         case 4: return "broker";
+         case 5: return "client_tag";
+         case 6: return "deal_id";
+         case 7: return "deal_server_utc_offset_seconds";
+         case 8: return "deal_time_msc";
+         case 9: return "deal_time_utc";
+         case 10: return "deal_time_utc_status";
+         case 11: return "event_id";
+         case 12: return "event_time_utc";
+         case 13: return "event_type";
+         case 14: return "fill_price";
+         case 15: return "fill_volume_lots";
+         case 16: return "local_request_id";
+         case 17: return "order_id";
+         case 18: return "pip_size";
+         case 19: return "request_time_utc";
+         case 20: return "requested_volume_lots";
+         case 21: return "role";
+         case 22: return "server_utc_offset_seconds";
+         case 23: return "session";
+         case 24: return "side";
+         case 25: return "state";
+         case 26: return "symbol";
+         case 27: return "volatility_regime";
+      }
    }
    return "";
 }
@@ -209,7 +250,10 @@ bool RavaJournalSetEventField(RavaJournalEvent &event, const string key,
    else if(key == "broker") event.broker = value;
    else if(key == "client_tag") event.client_tag = value;
    else if(key == "deal_id") event.deal_id = value;
+   else if(key == "deal_server_utc_offset_seconds") event.deal_server_utc_offset_seconds = value;
    else if(key == "deal_time_msc") event.deal_time_msc = value;
+   else if(key == "deal_time_utc") event.deal_time_utc = value;
+   else if(key == "deal_time_utc_status") event.deal_time_utc_status = value;
    else if(key == "event_id") event.event_id = value;
    else if(key == "event_time_utc") event.event_time_utc = value;
    else if(key == "event_type") event.event_type = value;
@@ -221,6 +265,7 @@ bool RavaJournalSetEventField(RavaJournalEvent &event, const string key,
    else if(key == "request_time_utc") event.request_time_utc = value;
    else if(key == "requested_volume_lots") event.requested_volume_lots = value;
    else if(key == "role") event.role = value;
+   else if(key == "server_utc_offset_seconds") event.server_utc_offset_seconds = value;
    else if(key == "session") event.session = value;
    else if(key == "side") event.side = value;
    else if(key == "state") event.state = value;
@@ -262,6 +307,31 @@ bool RavaJournalParseEventPayload(const uchar &payload_bytes[],
       }
    }
 
+   string suffix_v1 = ",\"schema_version\":1}";
+   string suffix_v2 = ",\"schema_version\":2}";
+   int payload_length = StringLen(payload);
+   int schema_version = 0;
+   int field_count = 0;
+   if(payload_length >= StringLen(suffix_v1) &&
+      StringSubstr(payload, payload_length - StringLen(suffix_v1)) == suffix_v1)
+   {
+      schema_version = 1;
+      field_count = RAVA_JOURNAL_EVENT_FIELD_COUNT_V1;
+   }
+   else if(payload_length >= StringLen(suffix_v2) &&
+           StringSubstr(payload, payload_length - StringLen(suffix_v2)) == suffix_v2)
+   {
+      schema_version = 2;
+      field_count = RAVA_JOURNAL_EVENT_FIELD_COUNT_V2;
+   }
+   else
+   {
+      reason = "unsupported journal schema version or envelope terminator";
+      return false;
+   }
+
+   ZeroMemory(event);
+   event.schema_version = schema_version;
    int position = 0;
    if(StringSubstr(payload, 0, 10) != "{\"event\":{")
    {
@@ -270,13 +340,12 @@ bool RavaJournalParseEventPayload(const uchar &payload_bytes[],
    }
    position = 10;
 
-   for(int field_index = 0; field_index < RAVA_JOURNAL_EVENT_FIELD_COUNT;
-       field_index++)
+   for(int field_index = 0; field_index < field_count; field_index++)
    {
       string key = "";
       string value = "";
       if(!RavaJournalReadJsonString(payload, position, key) ||
-         key != RavaJournalExpectedKey(field_index))
+         key != RavaJournalExpectedKey(field_index, schema_version))
       {
          reason = "journal event keys are missing, duplicated, or out of order";
          return false;
@@ -293,7 +362,7 @@ bool RavaJournalParseEventPayload(const uchar &payload_bytes[],
          reason = "journal event value is invalid";
          return false;
       }
-      if(field_index < RAVA_JOURNAL_EVENT_FIELD_COUNT - 1)
+      if(field_index < field_count - 1)
       {
          if(position >= StringLen(payload) ||
             StringGetCharacter(payload, position++) != 44)
@@ -307,8 +376,7 @@ bool RavaJournalParseEventPayload(const uchar &payload_bytes[],
    if(position >= StringLen(payload) ||
       StringGetCharacter(payload, position++) != 125 ||
       StringSubstr(payload, position) !=
-         ",\"schema_version\":" +
-         IntegerToString(RAVA_JOURNAL_SCHEMA_VERSION) + "}")
+         (schema_version == 1 ? suffix_v1 : suffix_v2))
    {
       reason = "journal schema version or envelope terminator is invalid";
       return false;
