@@ -115,7 +115,7 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
         self.assertEqual(exit_row["exit_deal_id"], "40001")
         self.assertEqual(exit_row["deal_reason"], "sl")
         self.assertEqual(exit_row["deal_reason_code"], "4")
-        self.assertEqual(exit_row["volume_lots"], "0.1")
+        self.assertEqual(exit_row["volume_lots"], "0.10")
 
     def test_take_profit_partial_exits_remain_independent_and_accumulate(self):
         events = entry_journal() + [
