@@ -633,9 +633,8 @@ bool RavaJournalReplay(RavaJournalReplayResult &result,
 
 // Normalized broker evidence. Active orders are kept separate from historical
 // orders; a deal remains an individual execution, including partial fills.
-class RavaBrokerOrder
+struct RavaBrokerOrder
 {
-public:
    ulong ticket;
    string comment;
    string symbol;
@@ -647,9 +646,8 @@ public:
    bool is_active;
 };
 
-class RavaBrokerDeal
+struct RavaBrokerDeal
 {
-public:
    ulong ticket;
    ulong order_ticket;
    string symbol;
