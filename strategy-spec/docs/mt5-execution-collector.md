@@ -165,9 +165,12 @@ python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
   commit `13db647`.
 - User-confirmed full Termux suite on commit `4fe2b12`: **241 tests passed**
   (`python -m unittest discover -s tests/strategy_spec -v`).
+- User-confirmed focused timestamp-integrity suite on commit `6b337ea`: **16/16 passed**.
+- User-confirmed full Termux suite on commit `6b337ea`: **244 tests passed**
+  (`python -m unittest discover -s tests/strategy_spec -v`, 4.111 seconds).
 - The schema-v2 implementation, Python/native source contracts, live capture,
-  recovery provenance, and CSV changes are included in the tested commit
-  `4fe2b12`.
+  recovery provenance, CSV changes, and strict Python event-shape validation
+  are included in the tested commit `6b337ea`.
 - Termux is the authoritative local CI environment for this project. GitHub
   Actions runs have repeatedly returned failed jobs without step lists or
   downloadable logs; those runs are **inconclusive infrastructure evidence**,
