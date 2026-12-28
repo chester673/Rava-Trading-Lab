@@ -90,7 +90,6 @@
       "required": [
         "collection",
         "storage",
-        "internal_research",
         "translation",
         "display",
         "redistribution"
