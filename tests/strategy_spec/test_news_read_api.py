@@ -14,7 +14,7 @@ def source_record(**rights):
     classification = {
         "collection": "permitted", "storage": "permitted",
         "translation": "permitted", "display": "permitted",
-        "redistribution": "unknown",
+        "redistribution": "permitted",
     }
     classification.update(rights)
     return {
@@ -61,6 +61,7 @@ class NewsReadServiceTests(unittest.TestCase):
             {"storage": "limited"},
             {"display": "unknown"},
             {"display": "prohibited"},
+            {"redistribution": "unknown"},
         ):
             with self.subTest(rights=rights):
                 service = NewsReadService(FakeReadRepository(source_record(**rights)))
