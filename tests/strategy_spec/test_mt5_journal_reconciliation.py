@@ -472,5 +472,23 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
                 self.assertIn("unsupported", result["halt_reason"].lower())
 
 
+    def test_v3_recovery_rejects_deal_history_without_explicit_entry_type(self):
+        incomplete_entry = {
+            "ticket": "30001", "order_ticket": "10001", "symbol": "XAUUSD",
+            "side": "buy", "price": "2650.25", "volume_lots": "0.01",
+            "time_msc": 1798452001000, "position_id": "9001",
+            "reason_code": "0",
+        }
+        result = journal.reconcile_execution_history(
+            v3_entry_recovery_events(),
+            [order(ticket="10001", state="filled")],
+            [incomplete_entry],
+            observed_at_utc="2026-12-28T11:00:00Z",
+        )
+        self.assertEqual(result["status"], "halted")
+        self.assertIn("entry type", result["halt_reason"].lower())
+        self.assertEqual(result["new_events"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
