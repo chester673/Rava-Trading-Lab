@@ -223,6 +223,22 @@ class ProviderCapabilityGateTests(unittest.TestCase):
         self.assertIn("historical_storage_limit_unverified", result["reasons"])
 
 
+    def test_internal_research_right_is_reported_without_blocking_other_provider_capabilities(self):
+        record = provider_record()
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "approved")
+        self.assertEqual(
+            result["content_rights"]["news_headline"]["internal_research"],
+            "unknown",
+        )
+        record["content_rights"][1]["internal_research"] = "permitted"
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "approved")
+        self.assertEqual(
+            result["content_rights"]["news_headline"]["internal_research"],
+            "permitted",
+        )
+
     def test_complete_documented_rights_can_be_approved(self):
         result = evaluate_provider_capability(provider_record())
         self.assertEqual(result["status"], "approved")
