@@ -168,6 +168,11 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
                 self.assertNotIn(forbidden, source)
         self.assertIn("RavaJournalAppendCanonicalEvent", source)
 
+    def test_native_reconciliation_refuses_to_append_after_a_torn_tail(self):
+        source = self.recovery_source()
+        self.assertIn("replay.incomplete_final_record", source)
+        self.assertRegex(source, r"(?i)incomplete final append.{0,100}(must not|refus|behind)")
+
 
 if __name__ == "__main__":
     unittest.main()
