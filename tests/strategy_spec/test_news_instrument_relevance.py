@@ -1,0 +1,151 @@
+"""Cross-asset instrument identity and news relevance tests."""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "news-intelligence"))
+
+from instruments import InstrumentAlias, InstrumentIdentity, InstrumentMaster
+from relevance import map_news_to_instruments
+
+
+AS_OF = "2026-12-28T12:00:00Z"
+
+
+def identity(instrument_id, asset_class, code, **metadata):
+    return InstrumentIdentity(
+        instrument_id=instrument_id,
+        asset_class=asset_class,
+        canonical_code=code,
+        metadata=metadata,
+        valid_from="2020-01-01",
+    )
+
+
+def master_fixture():
+    identities = [
+        identity("fx-eurusd", "fx", "EURUSD", base_currency="EUR", quote_currency="USD"),
+        identity("fx-gbpusd", "fx", "GBPUSD", base_currency="GBP", quote_currency="USD"),
+        identity("fx-usdjpy", "fx", "USDJPY", base_currency="USD", quote_currency="JPY"),
+        identity("metal-xauusd", "precious_metal", "XAUUSD", commodity="gold", base_asset="XAU"),
+        identity("energy-wti", "energy", "WTI", commodity="crude_oil", benchmark="WTI"),
+        identity("equity-aapl", "equity", "AAPL", issuer_name="Apple Inc.", sector="technology", country="US"),
+        identity("equity-msft", "equity", "MSFT", issuer_name="Microsoft Corporation", sector="technology", country="US"),
+        identity("index-spx", "equity_index", "SPX500", country="US", region="North America"),
+        identity("crypto-btcusd", "crypto", "BTCUSD", base_asset="BTC", quote_asset="USD"),
+    ]
+    aliases = [
+        InstrumentAlias("BrokerA", "GOLD.pro", "metal-xauusd", "2025-01-01", "2026-06-30"),
+        InstrumentAlias("BrokerA", "XAUUSD.r", "metal-xauusd", "2026-07-01", None),
+    ]
+    return InstrumentMaster(identities, aliases)
+
+
+class NewsInstrumentRelevanceTests(unittest.TestCase):
+    def setUp(self):
+        self.master = master_fixture()
+
+    def test_usd_macro_event_maps_to_all_matching_fx_pairs_with_distinct_scores(self):
+        links = map_news_to_instruments(
+            {
+                "news_id": "news-1", "revision_id": "rev-1",
+                "currency": "USD", "published_at": AS_OF,
+            },
+            self.master,
+            assessed_at=AS_OF,
+        )
+        scores = {link.instrument_id: link.relevance_score for link in links}
+        self.assertEqual(set(scores), {"fx-eurusd", "fx-gbpusd", "fx-usdjpy"})
+        self.assertEqual(scores["fx-eurusd"], 0.9)
+        self.assertEqual(scores["fx-usdjpy"], 0.85)
+
+    def test_gold_and_energy_events_map_to_supported_commodity_instruments(self):
+        gold = map_news_to_instruments(
+            {"news_id": "gold-news", "revision_id": "r1", "commodity": "gold", "published_at": AS_OF},
+            self.master, assessed_at=AS_OF,
+        )
+        oil = map_news_to_instruments(
+            {"news_id": "oil-news", "revision_id": "r1", "commodity": "crude_oil", "published_at": AS_OF},
+            self.master, assessed_at=AS_OF,
+        )
+        self.assertEqual([link.instrument_id for link in gold], ["metal-xauusd"])
+        self.assertEqual([link.instrument_id for link in oil], ["energy-wti"])
+
+    def test_equity_issuer_and_sector_links_are_explainable(self):
+        links = map_news_to_instruments(
+            {
+                "news_id": "equity-news", "revision_id": "r1",
+                "entities": ["Apple Inc."], "sector": "technology",
+                "published_at": AS_OF,
+            },
+            self.master, assessed_at=AS_OF,
+        )
+        by_id = {link.instrument_id: link for link in links}
+        self.assertIn("equity-aapl", by_id)
+        self.assertIn("equity-msft", by_id)
+        self.assertGreater(by_id["equity-aapl"].relevance_score, by_id["equity-msft"].relevance_score)
+        self.assertTrue(by_id["equity-aapl"].evidence)
+        self.assertTrue(by_id["equity-aapl"].rationale)
+
+    def test_crypto_asset_entity_maps_only_to_matching_crypto_instrument(self):
+        links = map_news_to_instruments(
+            {"news_id": "crypto-news", "revision_id": "r1", "entities": ["BTC"], "published_at": AS_OF},
+            self.master, assessed_at=AS_OF,
+        )
+        self.assertEqual([link.instrument_id for link in links], ["crypto-btcusd"])
+
+    def test_aliases_are_provider_scoped_and_respect_effective_dates(self):
+        old = self.master.resolve_alias("BrokerA", "GOLD.pro", "2026-03-01")
+        new = self.master.resolve_alias("BrokerA", "XAUUSD.r", "2026-12-28")
+        expired = self.master.resolve_alias("BrokerA", "GOLD.pro", "2026-12-28")
+        wrong_broker = self.master.resolve_alias("BrokerB", "XAUUSD.r", "2026-12-28")
+        self.assertEqual(old, "metal-xauusd")
+        self.assertEqual(new, "metal-xauusd")
+        self.assertIsNone(expired)
+        self.assertIsNone(wrong_broker)
+
+    def test_overlapping_aliases_are_ambiguous_and_never_guessed(self):
+        ambiguous = InstrumentMaster(
+            list(self.master.identities),
+            [
+                InstrumentAlias("BrokerX", "GOLD", "metal-xauusd", "2020-01-01", None),
+                InstrumentAlias("BrokerX", "GOLD", "energy-wti", "2020-01-01", None),
+            ],
+        )
+        self.assertIsNone(ambiguous.resolve_alias("BrokerX", "GOLD", "2026-12-28"))
+        links = map_news_to_instruments(
+            {
+                "news_id": "alias-news", "revision_id": "r1",
+                "provider_id": "BrokerX", "external_symbols": ["GOLD"],
+                "published_at": AS_OF,
+            },
+            ambiguous, assessed_at=AS_OF,
+        )
+        self.assertEqual(len(links), 1)
+        self.assertIsNone(links[0].instrument_id)
+        self.assertEqual(links[0].confidence, "low")
+        self.assertEqual(links[0].rationale, "ambiguous_external_symbol")
+
+    def test_unsupported_commodity_is_reported_as_unmapped_not_falsely_covered(self):
+        links = map_news_to_instruments(
+            {"news_id": "unknown-news", "revision_id": "r1", "commodity": "lithium", "published_at": AS_OF},
+            self.master, assessed_at=AS_OF,
+        )
+        self.assertEqual(len(links), 1)
+        self.assertIsNone(links[0].instrument_id)
+        self.assertEqual(links[0].rationale, "no_supported_instrument_match")
+
+    def test_all_links_carry_method_version_evidence_and_assessment_time(self):
+        links = map_news_to_instruments(
+            {"news_id": "multi-news", "revision_id": "r1", "currency": "USD", "published_at": AS_OF},
+            self.master, assessed_at=AS_OF,
+        )
+        self.assertTrue(all(link.method_version for link in links))
+        self.assertTrue(all(link.evidence for link in links))
+        self.assertTrue(all(link.assessed_at == AS_OF for link in links))
+        self.assertTrue(all(link.confidence in {"high", "medium", "low"} for link in links))
+
+
+if __name__ == "__main__":
+    unittest.main()
