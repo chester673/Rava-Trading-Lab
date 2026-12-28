@@ -181,29 +181,51 @@ def build_research_snapshot(
         source = dict(candidate["source"])
         revision_id = source["revision_id"]
 
-        translation = candidate.get("translation")
-        if (
-            not isinstance(translation, dict)
-            or translation.get("source_revision") != revision_id
-            or not _derivative_at_or_before(translation, cutoff, "created_at")
-        ):
-            if translation is not None:
-                limitations.add(f"translation_not_available_for_revision_at_cutoff:{provider_id}:{item_id}:{revision_id}")
+        translation_rows = candidate.get("translations")
+        if not isinstance(translation_rows, (list, tuple)):
+            translation_rows = [candidate.get("translation")]
+        eligible_translations = [
+            row for row in translation_rows
+            if isinstance(row, dict)
+            and row.get("source_revision") == revision_id
+            and _derivative_at_or_before(row, cutoff, "created_at")
+        ]
+        if eligible_translations:
+            translation = dict(max(
+                eligible_translations,
+                key=lambda row: (
+                    _parse_time(row.get("created_at")),
+                    row.get("revision", 0),
+                    row.get("translation_id", ""),
+                ),
+            ))
+        else:
             translation = None
-        else:
-            translation = dict(translation)
+            if any(row is not None for row in translation_rows):
+                limitations.add(f"translation_not_available_for_revision_at_cutoff:{provider_id}:{item_id}:{revision_id}")
 
-        impact = candidate.get("impact")
-        if (
-            not isinstance(impact, dict)
-            or impact.get("source_revision") != revision_id
-            or not _derivative_at_or_before(impact, cutoff, "available_at", "assessed_at")
-        ):
-            if impact is not None:
-                limitations.add(f"impact_not_available_for_revision_at_cutoff:{provider_id}:{item_id}:{revision_id}")
-            impact = None
+        impact_rows = candidate.get("impacts")
+        if not isinstance(impact_rows, (list, tuple)):
+            impact_rows = [candidate.get("impact")]
+        eligible_impacts = [
+            row for row in impact_rows
+            if isinstance(row, dict)
+            and row.get("source_revision") == revision_id
+            and _derivative_at_or_before(row, cutoff, "available_at", "assessed_at")
+        ]
+        if eligible_impacts:
+            impact = dict(max(
+                eligible_impacts,
+                key=lambda row: (
+                    _parse_time(row.get("assessed_at")),
+                    row.get("rule_version", ""),
+                    row.get("assessment_key", ""),
+                ),
+            ))
         else:
-            impact = dict(impact)
+            impact = None
+            if any(row is not None for row in impact_rows):
+                limitations.add(f"impact_not_available_for_revision_at_cutoff:{provider_id}:{item_id}:{revision_id}")
 
         reactions = []
         raw_reactions = candidate.get("reactions", ())
