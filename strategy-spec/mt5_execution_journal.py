@@ -408,11 +408,11 @@ def reconcile_execution_history(
         local_id = str(event.get("local_request_id", ""))
         if event_type == "REQUEST_PREPARED":
             prepared_by_id[local_id] = event
-        elif event_type in ("ORDER_ACCEPTED", "ORDER_RECOVERED"):
+        elif event_type in ("ORDER_BOUND", "ORDER_ACCEPTED", "ORDER_RECOVERED"):
             order_id = str(event.get("order_id", ""))
             if order_id:
                 order_to_local[order_id] = local_id
-        elif event_type == "FILL_CAPTURED":
+        elif event_type in ("DEAL_RECORDED", "FILL_CAPTURED"):
             deal_id = str(event.get("deal_id", ""))
             if deal_id:
                 existing_deals[deal_id] = event
@@ -563,7 +563,7 @@ def reconcile_execution_history(
         captured = dict(request)
         captured.update({
             "event_id": f"RECOVERED-DEAL-{deal_ticket}",
-            "event_type": "FILL_CAPTURED",
+            "event_type": "DEAL_RECORDED",
             "event_time_utc": event_time,
             "order_id": order_ticket,
             "deal_id": deal_ticket,
