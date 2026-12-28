@@ -542,22 +542,15 @@ def reconcile_execution_history(
     orders: Iterable[Mapping[str, Any]],
     deals: Iterable[Mapping[str, Any]],
     *,
-    observed_at_utc: str | None = None,
+    observed_at_utc: str,
 ) -> dict[str, Any]:
     """Reconcile journal state with MT5 history using exact identifiers only.
 
-    observed_at_utc is the UTC time at which this recovery pass observes
-    broker history; it is distinct from each deal's server execution time.
+    The caller supplies and reuses the same canonical UTC observation time
+    when retrying an append batch, keeping deterministic recovery event IDs
+    idempotent. It is distinct from each deal's server execution time.
     """
-    from datetime import datetime, timezone
-
-    if observed_at_utc is None:
-        recovery_time = datetime.now(timezone.utc)
-        observed_at_utc = recovery_time.isoformat(
-            timespec="milliseconds"
-        ).replace("+00:00", "Z")
-    else:
-        _canonical_utc(observed_at_utc, "observed_at_utc")
+    _canonical_utc(observed_at_utc, "observed_at_utc")
 
     def result(status: str, *, new_events=None, new_fill_rows=None,
                unresolved=None, reason: str = "") -> dict[str, Any]:
