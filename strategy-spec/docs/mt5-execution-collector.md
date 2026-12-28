@@ -226,9 +226,9 @@ python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
 - The position-ownership, hedging-only, deal-role/orphan-deal and timed-close
   property contracts were added test-first; the focused source-contract suites
   produced the expected Red before each corresponding implementation.
-- MT5 collector CI run #522 passed **255 tests** and Strategy Specification
-  run #687 passed **255 tests**, validating Strategy Specification 1.0.0, on
-  exact documented head `38bc50f1351caa90486d32c0386625c2e6afd2d1`.
+- MT5 collector CI run #524 passed **255 tests** and Strategy Specification
+  run #689 passed **255 tests**, validating Strategy Specification 1.0.0, on
+  exact documented head `d4f4debeb95c4df0af0a5a1f138b90f6c829af19`.
 - The MQL5 source and golden scripts have not been compiled or run in MetaEditor
   or an MT5 terminal in this development environment.
 - Same-host two-terminal lock contention, crash-release behavior, and live
