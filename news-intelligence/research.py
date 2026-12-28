@@ -102,6 +102,23 @@ def _derivative_at_or_before(item: Any, cutoff: datetime, *fields: str) -> bool:
     return True
 
 
+def _derivative_matches_source_identity(
+    item: Any, provider_id: str, provider_item_id: str, revision_id: str
+) -> bool:
+    """Require a derivative to identify the exact source item and revision."""
+    if not isinstance(item, dict):
+        return False
+    if (
+        item.get("provider_id") != provider_id
+        or item.get("provider_item_id") != provider_item_id
+        or item.get("source_revision") != revision_id
+    ):
+        return False
+    # Impact/reaction rows retain the database revision_id as well as the
+    # normalized source_revision field. If both exist, they must agree.
+    return "revision_id" not in item or item.get("revision_id") == revision_id
+
+
 _REQUIRED_SOURCE_RIGHTS = frozenset({
     "collection", "storage", "internal_research",
     "translation", "display", "redistribution",
@@ -283,8 +300,9 @@ def build_research_snapshot(
         eligible_translations = [
             row for row in translation_rows
             if rights["translation"] == "permitted"
-            and isinstance(row, dict)
-            and row.get("source_revision") == revision_id
+            and _derivative_matches_source_identity(
+                row, provider_id, item_id, revision_id
+            )
             and _derivative_at_or_before(row, cutoff, "created_at")
         ]
         if eligible_translations:
@@ -308,8 +326,9 @@ def build_research_snapshot(
             impact_rows = [candidate.get("impact")]
         eligible_impacts = [
             row for row in impact_rows
-            if isinstance(row, dict)
-            and row.get("source_revision") == revision_id
+            if _derivative_matches_source_identity(
+                row, provider_id, item_id, revision_id
+            )
             and _derivative_at_or_before(row, cutoff, "available_at", "assessed_at")
         ]
         if eligible_impacts:
@@ -331,8 +350,9 @@ def build_research_snapshot(
         if isinstance(raw_reactions, (list, tuple)):
             for reaction in raw_reactions:
                 if (
-                    isinstance(reaction, dict)
-                    and reaction.get("source_revision") == revision_id
+                    _derivative_matches_source_identity(
+                        reaction, provider_id, item_id, revision_id
+                    )
                     and _derivative_at_or_before(reaction, cutoff, "available_at", "measured_at")
                 ):
                     reactions.append(dict(reaction))
