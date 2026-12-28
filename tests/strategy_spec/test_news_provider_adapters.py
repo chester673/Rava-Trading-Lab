@@ -26,6 +26,7 @@ def approved_capability():
             "content_type": "news_article",
             "collection": "permitted",
             "storage": "permitted",
+            "internal_research": "unknown",
             "translation": "permitted",
             "display": "permitted",
             "redistribution": "prohibited",
@@ -59,7 +60,7 @@ class ProviderAdapterTests(unittest.TestCase):
             first_seen_at="2026-12-28T07:02:00Z",
             rights_classification={
                 "collection": "permitted", "storage": "permitted",
-                "translation": "permitted", "display": "permitted",
+                "internal_research": "unknown", "translation": "permitted", "display": "permitted",
                 "redistribution": "prohibited",
             },
         )
@@ -120,7 +121,7 @@ class ProviderAdapterTests(unittest.TestCase):
                 "published_at": "2026-12-28T07:00:00Z",
                 "rights_classification": {
                     "collection": "permitted", "storage": "permitted",
-                    "translation": "permitted", "display": "permitted",
+                    "internal_research": "unknown", "translation": "permitted", "display": "permitted",
                     "redistribution": "permitted",
                 },
             }],
