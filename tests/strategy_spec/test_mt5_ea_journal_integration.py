@@ -67,6 +67,23 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
             self.assertIn("return false;", writer)
 
 
+    def test_prepared_request_persists_the_exact_server_utc_offset(self):
+        prepared = EA[EA.index("bool AppendPreparedRequest("):EA.index("bool AppendOrderBound(")]
+        self.assertIn("server_utc_offset_seconds", prepared)
+        self.assertIn('event.server_utc_offset_seconds = IntegerToString(server_utc_offset_seconds)', prepared)
+        self.assertIn("ServerUtcOffsetSeconds()", EA)
+        self.assertIn("IsoUtcWithOffset(TimeTradeServer(),", EA)
+
+    def test_live_deal_captures_execution_utc_separately_from_observation_time(self):
+        handler = EA[EA.index("void OnTradeTransaction("):]
+        self.assertIn("ServerUtcOffsetSeconds()", handler)
+        self.assertIn("IsoUtcFromServerMilliseconds(", handler)
+        self.assertIn("string event_time = IsoUtc(TimeTradeServer())", handler)
+        self.assertIn("deal_time_utc", handler)
+        self.assertIn("deal_server_utc_offset_seconds", handler)
+        self.assertNotIn("IsoUtc((datetime)(deal_time_msc / 1000))", handler)
+        self.assertLess(handler.index("AppendDealRecorded("), handler.index("AppendFill("))
+
     def test_each_fill_is_journaled_before_csv_export(self):
         handler = EA[EA.index("void OnTradeTransaction("):]
         self.assertIn("AppendDealRecorded(", handler)
