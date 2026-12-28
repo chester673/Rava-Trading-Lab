@@ -162,11 +162,17 @@ def build_research_snapshot(
 
         key = (provider_id, item_id)
         current = eligible.get(key)
+        candidate_key = json.dumps(_jsonable(candidate), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         if current is None or sequence > current[0]:
-            eligible[key] = (sequence, candidate)
+            eligible[key] = (sequence, candidate, candidate_key)
+        elif sequence == current[0]:
+            # Same-sequence conflicts are invalid upstream; choose deterministically
+            # here so duplicate delivery order cannot alter a research snapshot.
+            if candidate_key < current[2]:
+                eligible[key] = (sequence, candidate, candidate_key)
 
     items: list[dict[str, Any]] = []
-    for (provider_id, item_id), (_, candidate) in sorted(eligible.items()):
+    for (provider_id, item_id), (_, candidate, _) in sorted(eligible.items()):
         source = dict(candidate["source"])
         revision_id = source["revision_id"]
 
@@ -216,11 +222,23 @@ def build_research_snapshot(
             "impact": impact,
             "reactions": tuple(sorted(
                 reactions,
-                key=lambda row: (row.get("horizon_minutes", 0), row.get("market_data_source", "")),
+                key=lambda row: (
+                    row.get("horizon_minutes", 0),
+                    row.get("market_data_source", ""),
+                    json.dumps(_jsonable(row), sort_keys=True, ensure_ascii=False, separators=(",", ":")),
+                ),
             )),
         })
 
-    normalized_coverage = tuple(_jsonable(item) for item in source_coverage)
+    coverage_items = []
+    for item in source_coverage:
+        if not isinstance(item, Mapping):
+            raise ValueError("source_coverage entries must be mappings")
+        coverage_items.append(_jsonable(dict(item)))
+    normalized_coverage = tuple(sorted(
+        coverage_items,
+        key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False, separators=(",", ":")),
+    ))
     normalized_items = tuple(_jsonable(item) for item in items)
     normalized_limitations = tuple(sorted(limitations))
     manifest = {
@@ -237,7 +255,7 @@ def build_research_snapshot(
     return NewsResearchSnapshot(
         items=tuple(_freeze(item) for item in items),
         availability_cutoff=cutoff_iso,
-        source_coverage=tuple(_freeze(dict(item)) for item in source_coverage),
+        source_coverage=tuple(_freeze(item) for item in normalized_coverage),
         limitations=normalized_limitations,
         dataset_version=version,
     )
