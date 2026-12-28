@@ -139,8 +139,11 @@ as an ordinary exit or silently skipped. Multiple entry/exit partial deals remai
 aggregate exit volume cannot exceed the position's journaled entry volume.
 A timed-exit request itself records the target `position_id` and
 `parent_local_request_id`, and its exit event must match the exact bound
-order ticket, parent and position. Netting-only `DEAL_ENTRY_INOUT` and hedging close-by
-`DEAL_ENTRY_OUT_BY` semantics remain unsupported and fail closed. Legacy v1/v2 entry-fill records remain replayable, but a single request
+order ticket, parent and position. A broker deal already bound to a timed-exit
+order but missing or carrying a different `position_id` halts recovery; it is
+never silently ignored as an unrelated account exit. Netting-only
+`DEAL_ENTRY_INOUT` and hedging close-by `DEAL_ENTRY_OUT_BY` semantics remain
+unsupported and fail closed. Legacy v1/v2 entry-fill records remain replayable, but a single request
 cannot mix legacy entry fills without position lineage with later v3 entry
 fills. Legacy v1/v2 timed-exit records remain replayable, but native recovery
 refuses to infer missing position lineage from a legacy timed-exit fill;
@@ -209,10 +212,10 @@ lineage: it recovers entry deals first, preserving each exact broker
 `position_id`, then resolves `DEAL_ENTRY_OUT` deals through that position.
 It emits independent `POSITION_EXIT_RECORDED` events and returns the newly
 recovered projection rows as `new_exit_rows`. Partial exits remain separate;
-duplicate deal tickets, mismatched parent/timed-exit bindings, invalid
-direction or reason codes, missing/unknown deal-entry types on owned v3
-positions, and aggregate exit volume above the journaled entry volume halt
-reconciliation. Unowned exits without an exact position lineage are not
+duplicate deal tickets, mismatched parent/timed-exit bindings, a bound timed
+exit without exact position lineage, invalid direction or reason codes,
+missing/unknown deal-entry types on owned v3 positions, and aggregate exit
+volume above the journaled entry volume halt reconciliation. Unowned exits without an exact position lineage are not
 guessed or attached to a request. Legacy v1/v2 entry rows retain their existing
 compatibility path; v3 history requires an explicit broker entry type.
 
