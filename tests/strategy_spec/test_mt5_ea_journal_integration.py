@@ -29,11 +29,19 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
 
         self.assertIn("AppendRequest(", entry)
         self.assertGreater(entry.index("AppendRequest("), entry.index("AddSnapshot("))
-        self.assertIn('AppendRequest(order_id, side, "entry", tick.bid, tick.ask, LotsPerExperiment, request_time)', entry)
+        compact_entry = "".join(entry.split())
+        self.assertIn(
+            'AppendRequest(order_id,side,"entry",tick.bid,tick.ask,LotsPerExperiment,request_time)',
+            compact_entry
+        )
 
         self.assertIn("AppendRequest(", close)
         self.assertGreater(close.index("AppendRequest("), close.index("AddSnapshot("))
-        self.assertIn('AppendRequest(order_id, side, "timed_exit", tick.bid, tick.ask, position_volume, request_time)', close)
+        compact_close = "".join(close.split())
+        self.assertIn(
+            'AppendRequest(order_id,side,"timed_exit",tick.bid,tick.ask,position_volume,request_time)',
+            compact_close
+        )
 
 
     def test_timed_exit_is_prepared_before_position_close(self):
