@@ -174,6 +174,9 @@ class NewsImpactAssessmentTests(unittest.TestCase):
         )
         self.assertEqual(result.rule_version, "1.0.0")
         self.assertEqual(result.source_revision, "rev-1")
+        self.assertEqual(result.provider_id, "provider-a")
+        self.assertEqual(result.provider_item_id, "item-1")
+        self.assertEqual(result.available_at, "2026-12-28T10:01:00Z")
         self.assertTrue(result.evidence)
         self.assertIsNotNone(result.uncertainty)
 
@@ -253,7 +256,9 @@ class ImpactReactionSchemaTests(unittest.TestCase):
             "version": "1.0.0",
         })
         Draft202012Validator(impact_schema).validate({
-            "news_id": "news-1", "source_revision": "rev-1", "instrument_id": "fx-eurusd",
+            "news_id": "news-1", "provider_id": "provider-a",
+            "provider_item_id": "item-1", "source_revision": "rev-1",
+            "instrument_id": "fx-eurusd",
             "direction": "bearish", "impact_score": 0.8, "confidence": "medium",
             "horizon_minutes": 60, "rule_version": "1.0.0",
             "evidence": ["currency:USD"], "uncertainty": ["rule_based_estimate_not_market_observation"],
