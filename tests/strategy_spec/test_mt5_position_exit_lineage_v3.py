@@ -164,13 +164,13 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
             "event_id": "EV-BOUND-2",
             "local_request_id": "REQ-2",
             "client_tag": "RAVA-ENTRY-2",
-            "order_id": "ENTRY-ORDER-2",
+            "order_id": "10002",
         })
         second[2].update({
             "event_id": "EV-ENTRY-DEAL-2",
             "local_request_id": "REQ-2",
-            "order_id": "ENTRY-ORDER-2",
-            "deal_id": "ENTRY-DEAL-2",
+            "order_id": "10002",
+            "deal_id": "30002",
         })
         with self.assertRaisesRegex(MT5JournalError, "position"):
             recover_mt5_demo_journal(first + second)
