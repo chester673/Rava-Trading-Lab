@@ -774,6 +774,8 @@ struct RavaBrokerDeal
    string symbol;
    long deal_type;
    long entry_type;
+   long position_id;
+   long reason_code;
    double volume;
    double price;
    long time_msc;
@@ -944,6 +946,8 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
    long order_ticket_value = 0;
    long magic_number = -1;
    long time_msc = -1;
+   long position_id = 0;
+   long reason_code = -1;
    string symbol = "";
    double volume = 0.0;
    double price = 0.0;
@@ -951,6 +955,8 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
    if(!HistoryDealGetInteger(ticket, DEAL_ORDER, order_ticket_value) ||
       !HistoryDealGetInteger(ticket, DEAL_MAGIC, magic_number) ||
       !HistoryDealGetInteger(ticket, DEAL_TIME_MSC, time_msc) ||
+      !HistoryDealGetInteger(ticket, DEAL_POSITION_ID, position_id) ||
+      !HistoryDealGetInteger(ticket, DEAL_REASON, reason_code) ||
       !HistoryDealGetString(ticket, DEAL_SYMBOL, symbol) ||
       !HistoryDealGetDouble(ticket, DEAL_VOLUME, volume) ||
       !HistoryDealGetDouble(ticket, DEAL_PRICE, price))
@@ -959,7 +965,8 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
       return false;
    }
 
-   if(order_ticket_value <= 0 || symbol == "" || time_msc < 0 ||
+   if(order_ticket_value <= 0 || position_id <= 0 || reason_code < 0 ||
+      symbol == "" || time_msc < 0 ||
       !MathIsValidNumber(volume) || !MathIsValidNumber(price) ||
       volume <= 0.0 || price <= 0.0)
    {
@@ -972,6 +979,8 @@ bool RavaReadHistoricalBrokerDeal(const ulong ticket,
    item.symbol = symbol;
    item.deal_type = deal_type;
    item.entry_type = entry_type;
+   item.position_id = position_id;
+   item.reason_code = reason_code;
    item.volume = volume;
    item.price = price;
    item.time_msc = time_msc;
