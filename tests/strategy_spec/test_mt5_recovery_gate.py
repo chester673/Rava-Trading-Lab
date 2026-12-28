@@ -135,5 +135,64 @@ class MT5RecoveryGateTests(unittest.TestCase):
             self.assertEqual(journal.read_bytes(), before)
 
 
+    def test_multiple_exact_client_tag_matches_are_ambiguous(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = root / "journal.bin"
+            append_event(journal, {
+                "event_id": "PREP-DUP", "event_type": "REQUEST_PREPARED",
+                "event_time_utc": "2026-12-28T10:00:00Z", "local_request_id": "REQ-DUP",
+                "client_tag": "RV-DUP", "request_time_utc": "2026-12-28T10:00:00Z",
+                "broker": "Broker-A", "account_type": "ECN", "account_mode": "demo",
+                "symbol": "XAUUSD", "side": "buy", "role": "entry",
+                "bid": "2650.0", "ask": "2650.2", "requested_volume_lots": "0.01",
+                "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
+                "order_id": "", "deal_id": "", "fill_price": "",
+                "fill_volume_lots": "", "deal_time_msc": "",
+            })
+            orders = [
+                {"ticket": "7101", "comment": "RV-DUP", "symbol": "XAUUSD",
+                 "side": "buy", "volume_lots": 0.01},
+                {"ticket": "7102", "comment": "RV-DUP", "symbol": "XAUUSD",
+                 "side": "buy", "volume_lots": 0.01},
+            ]
+            result = run_mt5_recovery_gate(
+                journal, orders, [], root / "r.csv", root / "f.csv",
+                history_complete=True,
+            )
+            self.assertFalse(result["ready"])
+            self.assertEqual(result["status"], "halted")
+            self.assertIn("ambiguous exact client_tag", result["halt_reason"])
+            self.assertFalse((root / "r.csv").exists())
+
+    def test_exact_client_tag_with_conflicting_symbol_halts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = root / "journal.bin"
+            append_event(journal, {
+                "event_id": "PREP-CONFLICT", "event_type": "REQUEST_PREPARED",
+                "event_time_utc": "2026-12-28T10:00:00Z", "local_request_id": "REQ-CONFLICT",
+                "client_tag": "RV-CONFLICT", "request_time_utc": "2026-12-28T10:00:00Z",
+                "broker": "Broker-A", "account_type": "ECN", "account_mode": "demo",
+                "symbol": "XAUUSD", "side": "buy", "role": "entry",
+                "bid": "2650.0", "ask": "2650.2", "requested_volume_lots": "0.01",
+                "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
+                "order_id": "", "deal_id": "", "fill_price": "",
+                "fill_volume_lots": "", "deal_time_msc": "",
+            })
+            orders = [
+                {"ticket": "7201", "comment": "RV-CONFLICT", "symbol": "EURUSD",
+                 "side": "buy", "volume_lots": 0.01},
+            ]
+            result = run_mt5_recovery_gate(
+                journal, orders, [], root / "r.csv", root / "f.csv",
+                history_complete=True,
+            )
+            self.assertFalse(result["ready"])
+            self.assertEqual(result["status"], "halted")
+            self.assertIn("unexpected symbol", result["halt_reason"])
+            self.assertFalse((root / "r.csv").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
