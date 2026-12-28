@@ -287,7 +287,13 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         await PostgresTranslationRepository(self.pool).append_translation(translation)
 
-        research = NewsResearchService(PostgresNewsResearchRepository(self.pool))
+        research_repository = PostgresNewsResearchRepository(self.pool)
+        candidates = await research_repository.list_research_candidates("research-fx-eurusd")
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(len(candidates[0]["impacts"]), 1, candidates[0]["impacts"])
+        self.assertEqual(candidates[0]["impacts"][0]["source_revision"], "rev-1")
+        self.assertEqual(candidates[0]["reactions"][0]["source_revision"], "rev-1")
+        research = NewsResearchService(research_repository)
         snapshot = await research.get_available_news(
             NewsResearchQuery("research-fx-eurusd", now + timedelta(seconds=2))
         )
