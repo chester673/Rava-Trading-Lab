@@ -209,6 +209,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "content_hash": "a" * 64,
             "rights_classification": {
                 "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted",
                 "translation": "permitted", "display": "permitted",
                 "redistribution": "permitted",
             },
