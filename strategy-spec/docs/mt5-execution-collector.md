@@ -116,10 +116,11 @@ There is no fuzzy matching by timestamp, price or volume. Ambiguous or
 conflicting evidence, unresolved active entry orders, a torn journal tail, or
 inconsistent fill volume halts startup. Recovery never sends a trade action.
 
-During live event capture, an unreadable deal-history record halts the
-collector because the event cannot be safely classified or reconciled. An
-owned entry deal without its exact prepared entry snapshot also halts the
-collector; it is not silently discarded and followed by another experiment.
+During live event capture, an unreadable deal-history record or an unknown
+broker deal-entry type on an owned position halts the collector because the
+event cannot be safely classified or reconciled. An owned entry deal without
+its exact prepared entry snapshot also halts the collector; it is not silently
+discarded and followed by another experiment.
 Broker-generated SL/TP or manual exits do not have an entry quote snapshot for
 their own broker order. They are instead correlated through the exact
 `DEAL_POSITION_ID` to the already journaled entry position. Missing or
@@ -132,7 +133,9 @@ request. Broker-generated SL/TP, client/mobile/web and other position exits
 are recorded as independent `POSITION_EXIT_RECORDED` events, with their own
 broker order ticket, deal ticket, reason token and numeric reason code.
 Ownership is resolved by exact position identifier, not by magic number and
-symbol alone. Multiple entry/exit partial deals remain independent records;
+symbol alone. Unknown future deal-entry values on an owned position are
+fail-closed in both live callbacks and restart recovery; they are never treated
+as an ordinary exit or silently skipped. Multiple entry/exit partial deals remain independent records;
 aggregate exit volume cannot exceed the position's journaled entry volume.
 A timed-exit request itself records the target `position_id` and
 `parent_local_request_id`, and its exit event must match the exact bound
@@ -207,9 +210,11 @@ lineage: it recovers entry deals first, preserving each exact broker
 It emits independent `POSITION_EXIT_RECORDED` events and returns the newly
 recovered projection rows as `new_exit_rows`. Partial exits remain separate;
 duplicate deal tickets, mismatched parent/timed-exit bindings, invalid
-direction or reason codes, and aggregate exit volume above the journaled
-entry volume halt reconciliation. Unowned exits without an exact position
-lineage are not guessed or attached to a request.
+direction or reason codes, missing/unknown deal-entry types on owned v3
+positions, and aggregate exit volume above the journaled entry volume halt
+reconciliation. Unowned exits without an exact position lineage are not
+guessed or attached to a request. Legacy v1/v2 entry rows retain their existing
+compatibility path; v3 history requires an explicit broker entry type.
 
 The adapter remains offline-only. It verifies executable-side reference price
 (Ask for buys, Bid for sells), spread consistency, demo account mode, exact
