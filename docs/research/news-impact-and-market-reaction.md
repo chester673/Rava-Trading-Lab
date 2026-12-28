@@ -53,3 +53,9 @@ inferred from OHLCV; it must come from separately measured execution records.
 - Impact assessments and reactions are immutable snapshots. A changed rule,
   source revision, market-data version or measurement time creates a new record.
 - RNI remains read-only and has no strategy authorization or order access.
+
+Impact rules use the strict contract in
+`contracts/news-impact-rule.schema.json`. The current rule type expresses
+only the sign of a currency surprise, its event category, horizon and
+normalization scale. Production rule values still require independent review
+and empirical calibration before they can be enabled.
