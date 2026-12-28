@@ -29,6 +29,65 @@ class PostgresNewsRepository:
     def __init__(self, pool):
         self._pool = pool
 
+    async def get_cursor(self, provider_id: str) -> str | None:
+        async with self._pool.acquire() as connection:
+            row = await connection.fetchrow(
+                "SELECT cursor FROM rni_provider_state WHERE provider_id = $1",
+                provider_id,
+            )
+        return row["cursor"] if row is not None else None
+
+    async def get_provider_health(self, provider_id: str) -> dict[str, Any]:
+        async with self._pool.acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                SELECT fresh, last_attempt_at, last_successful_fetch_at, last_error
+                FROM rni_provider_state
+                WHERE provider_id = $1
+                """,
+                provider_id,
+            )
+        if row is None:
+            return {
+                "fresh": False, "last_attempt_at": None,
+                "last_successful_fetch_at": None, "last_error": None,
+            }
+        return dict(row)
+
+    async def record_provider_health(self, provider_id: str, **health) -> None:
+        allowed = {
+            "fresh", "last_attempt_at", "last_successful_fetch_at", "last_error",
+        }
+        unknown = set(health) - allowed
+        if unknown:
+            raise ValueError(f"unsupported provider health fields: {sorted(unknown)}")
+        async with self._pool.acquire() as connection:
+            await connection.execute(
+                """
+                INSERT INTO rni_provider_state
+                    (provider_id, cursor, fresh, last_attempt_at,
+                     last_successful_fetch_at, last_error)
+                VALUES ($1, NULL, $2, $3, $4, $5)
+                ON CONFLICT (provider_id) DO UPDATE
+                SET fresh = EXCLUDED.fresh,
+                    last_attempt_at = COALESCE(
+                        EXCLUDED.last_attempt_at,
+                        rni_provider_state.last_attempt_at
+                    ),
+                    last_successful_fetch_at = COALESCE(
+                        EXCLUDED.last_successful_fetch_at,
+                        rni_provider_state.last_successful_fetch_at
+                    ),
+                    last_error = EXCLUDED.last_error,
+                    updated_at = NOW()
+                """,
+                provider_id,
+                bool(health.get("fresh", False)),
+                _db_timestamp(health.get("last_attempt_at")),
+                _db_timestamp(health.get("last_successful_fetch_at")),
+                health.get("last_error"),
+            )
+
     async def commit_batch(
         self,
         provider_id: str,
