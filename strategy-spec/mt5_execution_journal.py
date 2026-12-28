@@ -1122,6 +1122,13 @@ def reconcile_execution_history(
                 "halted", new_events=new_events,
                 reason="owned position contains unsupported INOUT or close-by deal semantics",
             )
+        if (position_id in position_owner and broker_deal.get("symbol") == "XAUUSD" and
+                entry_type not in ("in", "deal_entry_in", "0",
+                                   "out", "deal_entry_out", "1")):
+            return result(
+                "halted", new_events=new_events,
+                reason="owned position history contains an unknown broker deal entry type",
+            )
 
     reason_tokens = {
         0: "client", 1: "mobile", 2: "web", 3: "expert", 4: "sl",
