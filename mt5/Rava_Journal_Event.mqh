@@ -239,6 +239,9 @@ bool RavaJournalV2MetadataValid(const RavaJournalEvent &event)
          !RavaJournalParseCanonicalUtcMilliseconds(
             event.deal_time_utc, observed_utc_milliseconds))
          return false;
+      if(StringLen(event.deal_time_utc) == 24 &&
+         (deal_server_milliseconds % 1000) == 0)
+         return false; // Canonical seconds omit a redundant .000 fraction.
       long expected_utc_milliseconds =
          deal_server_milliseconds - deal_offset * 1000;
       return (expected_utc_milliseconds == observed_utc_milliseconds);
