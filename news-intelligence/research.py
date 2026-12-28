@@ -121,6 +121,7 @@ def build_research_snapshot(
     cutoff_iso = _iso(cutoff)
     limitations: set[str] = set()
     eligible: dict[tuple[str, str], tuple[int, dict[str, Any], str]] = {}
+    conflicted_items: set[tuple[str, str]] = set()
 
     for candidate in candidates:
         if not isinstance(candidate, dict):
@@ -175,13 +176,28 @@ def build_research_snapshot(
         if current is None or sequence > current[0]:
             eligible[key] = (sequence, candidate, candidate_key)
         elif sequence == current[0]:
-            # Same-sequence conflicts are invalid upstream; choose deterministically
-            # here so duplicate delivery order cannot alter a research snapshot.
-            if candidate_key < current[2]:
+            current_source = current[1]["source"]
+            current_revision = current_source.get("revision_id")
+            current_hash = current_source.get("content_hash")
+            candidate_hash = source.get("content_hash")
+            if (
+                revision_id != current_revision
+                or candidate_hash != current_hash
+            ):
+                conflicted_items.add(key)
+                eligible.pop(key, None)
+                limitations.add(
+                    f"revision_sequence_conflict:{provider_id}:{item_id}:{sequence}"
+                )
+            elif key not in conflicted_items and candidate_key < current[2]:
+                # Identical immutable source revision delivered more than once:
+                # choose a stable candidate representation independent of order.
                 eligible[key] = (sequence, candidate, candidate_key)
 
     items: list[dict[str, Any]] = []
     for (provider_id, item_id), (_, candidate, _) in sorted(eligible.items()):
+        if (provider_id, item_id) in conflicted_items:
+            continue
         source = dict(candidate["source"])
         revision_id = source["revision_id"]
         relevance = candidate.get("relevance")
