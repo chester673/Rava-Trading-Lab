@@ -132,9 +132,9 @@ class BacktestEngineTests(unittest.TestCase):
             minimum_lot=0.01,
             lot_step=0.01,
             maximum_lot=10.0,
+            buy_slippage_price_per_side=0.02,
+            sell_slippage_price_per_side=0.10,
         )
-        object.__setattr__(asymmetric_costs, "buy_slippage_price_per_side", 0.02)
-        object.__setattr__(asymmetric_costs, "sell_slippage_price_per_side", 0.10)
         short_strategy = strategy()
         short_strategy["entry_rules"] = {
             "long": {"type": "literal", "value": False},
@@ -162,9 +162,9 @@ class BacktestEngineTests(unittest.TestCase):
             minimum_lot=0.01,
             lot_step=0.01,
             maximum_lot=10.0,
+            buy_slippage_price_per_side=0.01,
+            sell_slippage_price_per_side=0.30,
         )
-        object.__setattr__(asymmetric_costs, "buy_slippage_price_per_side", 0.01)
-        object.__setattr__(asymmetric_costs, "sell_slippage_price_per_side", 0.30)
         risk_strategy = strategy(stop_distance=2.0)
         risk_strategy["risk"]["sizing_method"] = "risk_percent"
         risk_strategy["risk"]["risk_percent"] = 1.0
