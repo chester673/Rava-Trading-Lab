@@ -57,7 +57,10 @@ rebuildable projections.
 
 The journal deliberately keeps three different time values separate:
 
-- `event_time_utc`: when the event was observed or recovered and recorded.
+- In schema v2, `event_time_utc` is when the event was observed or
+  recovered and recorded. In schema v1, its original value is preserved, but
+  it may reflect the old current-offset conversion and is not trusted as
+  execution UTC.
 - `deal_time_msc`: the raw broker-server deal timestamp in milliseconds.
 - `deal_time_utc`: execution UTC only when it was captured with a trustworthy
   per-deal server/GMT offset.
