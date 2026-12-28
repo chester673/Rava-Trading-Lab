@@ -370,6 +370,14 @@ class PostgresNewsResearchRepository:
             reactions = _decode_jsonb(row["reactions"], "reactions")
             if not all(isinstance(value, list) for value in (translations, impacts, reactions)):
                 raise ValueError("research derivative collections must be JSON arrays")
+            impacts = [
+                {**item, "source_revision": item.get("revision_id")}
+                for item in impacts if isinstance(item, dict)
+            ]
+            reactions = [
+                {**item, "source_revision": item.get("revision_id")}
+                for item in reactions if isinstance(item, dict)
+            ]
             candidates.append({
                 "source": source,
                 "relevance": relevance,
