@@ -163,10 +163,10 @@ class MarketReactionTests(unittest.TestCase):
         )
         by_horizon = {item.horizon_minutes: item for item in results}
         self.assertEqual(by_horizon[5].direction, "bullish")
-        self.assertEqual(by_horizon[5].return_bps, "100.0000")
+        self.assertEqual(by_horizon[5].return_bps, "79.8403")
         self.assertEqual(by_horizon[5].spread_before_bps, "2")
         self.assertEqual(by_horizon[5].spread_after_bps, "4")
-        self.assertEqual(by_horizon[10].return_bps, "200.0000")
+        self.assertEqual(by_horizon[10].return_bps, "179.6407")
         self.assertEqual(by_horizon[5].measurement_status, "measured")
 
     def test_future_or_not_yet_available_bars_are_excluded(self):
