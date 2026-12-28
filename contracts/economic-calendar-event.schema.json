@@ -1,0 +1,367 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ravatronix.dev/schemas/economic-calendar-event.schema.json",
+  "title": "Rava Economic Calendar Event Revision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "provider_id",
+    "provider_event_id",
+    "revision_id",
+    "revision_sequence",
+    "source_language",
+    "event_name",
+    "region",
+    "currency",
+    "category",
+    "source_importance",
+    "scheduled_at",
+    "first_seen_at",
+    "available_at",
+    "ingested_at",
+    "timestamp_provenance",
+    "rights_classification"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider_event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision_sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "supersedes_revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_language": {
+      "type": "string",
+      "minLength": 1
+    },
+    "event_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "region": {
+      "type": "string",
+      "minLength": 1
+    },
+    "currency": {
+      "type": "string",
+      "minLength": 1
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_importance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scheduled_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "released_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "first_seen_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "available_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "ingested_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "timestamp_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scheduled_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        },
+        "released_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        },
+        "first_seen_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        },
+        "available_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        },
+        "ingested_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw",
+            "utc",
+            "offset_seconds"
+          ],
+          "properties": {
+            "raw": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "utc": {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 1
+            },
+            "offset_seconds": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "previous": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "forecast": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "actual": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "rights_classification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "storage",
+        "translation",
+        "display",
+        "redistribution"
+      ],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "translation": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "display": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
+        "redistribution": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        }
+      }
+    }
+  }
+}

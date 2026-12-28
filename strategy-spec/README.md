@@ -65,3 +65,40 @@ completed market-data validator and deterministic signal pipeline are implemente
 Bands. The initial backtesting cost model and single-position OHLC simulator are implemented on the feature branch. Session-filter evaluation, historical-data ingestion and automated MT5 execution-observation capture remain separate work. Broker Execution Research currently analyzes supplied observations; it does not collect broker data automatically or impose a universal slippage assumption. Chronological In-Sample / Out-of-Sample orchestration is implemented, but no real one-year market dataset has yet been evaluated. Backtest results are only as credible as the supplied historical data and broker cost assumptions. The evaluator consumes indicator snapshots and does
 not calculate indicators itself. The signal pipeline connects the three engines
 without introducing order execution or broker access.
+
+## Rava News Intelligence (RNI) — separate data domain
+
+RNI defines canonical, revision-aware news and economic-calendar records. It
+is deliberately separate from the OHLCV market-data and strategy/signal
+contracts; news records do not extend or mutate completed-bar inputs.
+
+- `contracts/news-source.schema.json`: provider/source identity, documented
+  access method, supported coverage metadata and explicit rights classification.
+- `contracts/news-article.schema.json`: article identity and revision lineage,
+  source content hash, distinct publication/provider-update/first-seen/
+  available/ingested timestamps, timestamp provenance and rights.
+- `contracts/economic-calendar-event.schema.json`: event identity and revision
+  lineage, scheduled/released/first-seen/available/ingested timestamps,
+  timestamp provenance, and precision-preserving decimal values with units.
+- `news-intelligence/news_contracts.py`: strict Python structural and semantic
+  validation, including timestamp-offset consistency, URL validation,
+  revision-lineage rules and fail-closed collection/storage checks.
+- `news-intelligence/provider_capabilities.py`: evidence-based provider
+  capability evaluator. Unknown, unverified or missing permissions never
+  grant access.
+
+All three JSON Schemas use Draft 2020-12 and reject unknown fields. Python
+validators additionally enforce cross-field invariants that JSON Schema alone
+cannot reliably express. Provider rights are evaluated independently for
+collection, storage, translation, display and redistribution.
+
+**Provider gate:** no provider is currently approved for production ingestion
+or user-facing distribution. Do not scrape, ingest, retain, translate, or
+redistribute third-party content until the applicable provider terms and
+written permissions have been reviewed and the capability gate explicitly
+allows the intended operation. The initial RNI scope is read-only and has no
+Trading Gateway or order-execution access.
+
+RNI validation is covered by
+`tests/strategy_spec/test_news_intelligence_contracts.py` and
+`tests/strategy_spec/test_news_provider_capability_matrix.py`.
