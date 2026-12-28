@@ -427,5 +427,27 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
         self.assertEqual(exit_event["exit_local_request_id"], "REQ-EXIT")
 
 
+    def test_rejects_recovered_exit_volume_above_position_entry_volume(self):
+        entry = {
+            "ticket": "30001", "order_ticket": "10001", "symbol": "XAUUSD",
+            "side": "buy", "price": "2650.25", "volume_lots": "0.01",
+            "time_msc": 1798452001000, "entry_type": "in",
+            "position_id": "9001", "reason_code": "0",
+        }
+        exit_deal = {
+            "ticket": "40001", "order_ticket": "50001", "symbol": "XAUUSD",
+            "side": "sell", "price": "2648.00", "volume_lots": "0.011",
+            "time_msc": 1798452300000, "entry_type": "out",
+            "position_id": "9001", "reason_code": "4",
+        }
+        result = journal.reconcile_execution_history(
+            v3_entry_recovery_events(), [order(ticket="10001", state="filled")],
+            [entry, exit_deal], observed_at_utc="2026-12-28T11:00:00Z",
+        )
+        self.assertEqual(result["status"], "halted")
+        self.assertIn("exit volume", result["halt_reason"].lower())
+        self.assertEqual(result["new_exit_rows"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
