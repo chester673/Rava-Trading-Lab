@@ -293,6 +293,7 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
     exit_rows: list[dict[str, Any]] = []
     position_to_local: dict[str, str] = {}
     local_to_position: dict[str, str] = {}
+    legacy_entry_requests: set[str] = set()
     entry_volume_by_position: dict[str, float] = {}
     exit_volume_by_position: dict[str, float] = {}
     exit_order_to_position: dict[str, str] = {}
@@ -453,6 +454,10 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
             position_id = ""
             if is_v3:
                 position_id = _text(row, "position_id")
+                if local_id in legacy_entry_requests:
+                    raise MT5JournalError(
+                        f"legacy entry fill for request {local_id} has no position lineage"
+                    )
                 if request["role"] != "entry":
                     raise MT5JournalError("position lineage entry deal must reference an entry request")
                 existing_local = position_to_local.get(position_id)
@@ -470,6 +475,12 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 entry_volume_by_position[position_id] = (
                     entry_volume_by_position.get(position_id, 0.0) + fill_volume
                 )
+            elif request["role"] == "entry":
+                if local_id in local_to_position:
+                    raise MT5JournalError(
+                        f"legacy entry fill for request {local_id} conflicts with v3 position lineage"
+                    )
+                legacy_entry_requests.add(local_id)
 
             fill_row = {
                 "timestamp": _text(row, "event_time_utc"),
