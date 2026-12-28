@@ -977,6 +977,22 @@ def reconcile_execution_history(
             return result("halted", reason=f"duplicate deal ticket in MT5 history: {deal_ticket}")
         seen_history_deal_ids.add(deal_ticket)
         request = request_by_order[order_ticket]
+        entry_type = str(broker_deal.get("entry_type", "in")).lower()
+        if entry_type == "out":
+            # Broker-generated exits are reconciled in a separate position-
+            # lineage pass after all entry deals have established ownership.
+            continue
+        if entry_type != "in":
+            return result(
+                "halted", reason=f"deal {deal_ticket} uses unsupported entry type"
+            )
+        prepared_event = prepared_by_id[order_to_local[order_ticket]]
+        is_v3_entry = any(field in prepared_event for field in _V3_POSITION_FIELDS)
+        broker_position_id = str(broker_deal.get("position_id", ""))
+        if is_v3_entry and not re.fullmatch(r"[1-9][0-9]*", broker_position_id):
+            return result(
+                "halted", reason=f"entry deal {deal_ticket} has no canonical broker position identifier"
+            )
         try:
             price = float(broker_deal.get("price"))
             volume = float(broker_deal.get("volume_lots"))
@@ -1000,9 +1016,11 @@ def reconcile_execution_history(
                 prior_time = int(prior.get("deal_time_msc"))
             except (TypeError, ValueError):
                 return result("halted", reason=f"journal deal {deal_ticket} is malformed")
+            prior_position = str(prior.get("position_id", ""))
             if (prior_order != order_ticket or
                     abs(prior_price - price) > 1e-10 or
-                    abs(prior_volume - volume) > 1e-10 or prior_time != time_msc):
+                    abs(prior_volume - volume) > 1e-10 or prior_time != time_msc or
+                    (is_v3_entry and prior_position != broker_position_id)):
                 return result(
                     "halted", reason=f"deal {deal_ticket} conflicts with journaled fill data"
                 )
@@ -1026,6 +1044,8 @@ def reconcile_execution_history(
             "deal_server_utc_offset_seconds": "",
             "deal_time_utc_status": "unknown",
         })
+        if is_v3_entry:
+            captured["position_id"] = broker_position_id
         new_events.append(captured)
 
     try:
