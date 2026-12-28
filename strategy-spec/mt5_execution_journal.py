@@ -1005,11 +1005,21 @@ _FILL_FIELDS = (
     "request_time_utc", "deal_time_msc",
 )
 
+_EXIT_FIELDS = (
+    "timestamp", "broker", "account_type", "account_mode", "symbol",
+    "position_id", "entry_local_request_id", "exit_local_request_id",
+    "exit_order_id", "exit_deal_id", "deal_reason", "deal_reason_code",
+    "position_side", "exit_side", "fill_price", "volume_lots",
+    "deal_time_msc", "deal_time_utc", "deal_server_utc_offset_seconds",
+    "deal_time_utc_status",
+)
+
 
 def write_recovered_csvs(
     recovery: Mapping[str, Any],
     request_path: str | os.PathLike[str],
     fill_path: str | os.PathLike[str],
+    exit_path: str | os.PathLike[str] | None = None,
 ) -> dict[str, int]:
     """Deterministically rebuild request/fill CSV projections from journal replay.
 
@@ -1031,14 +1041,24 @@ def write_recovered_csvs(
         raise MT5JournalError("cannot export CSVs while requests remain unresolved")
     request_rows = recovery.get("request_rows")
     fill_rows = recovery.get("fill_rows")
-    if not isinstance(request_rows, list) or not isinstance(fill_rows, list):
-        raise MT5JournalError("recovery result must contain request_rows and fill_rows lists")
+    exit_rows = recovery.get("exit_rows", [])
+    if (not isinstance(request_rows, list) or not isinstance(fill_rows, list)
+            or not isinstance(exit_rows, list)):
+        raise MT5JournalError(
+            "recovery result must contain request_rows, fill_rows and exit_rows lists"
+        )
+    if exit_rows and exit_path is None:
+        raise MT5JournalError("exit CSV destination is required when position exits exist")
 
     request_destination = Path(request_path)
     fill_destination = Path(fill_path)
-    if request_destination.resolve() == fill_destination.resolve():
-        raise MT5JournalError("request and fill CSV destinations must be different")
-    for destination in (request_destination, fill_destination):
+    exit_destination = Path(exit_path) if exit_path is not None else None
+    destinations = [request_destination, fill_destination]
+    if exit_destination is not None:
+        destinations.append(exit_destination)
+    if len({destination.resolve() for destination in destinations}) != len(destinations):
+        raise MT5JournalError("request, fill and exit CSV destinations must be different")
+    for destination in destinations:
         if not destination.parent.is_dir():
             raise MT5JournalError(f"CSV destination directory does not exist: {destination.parent}")
 
@@ -1061,12 +1081,18 @@ def write_recovered_csvs(
 
     request_bytes = render(request_rows, _REQUEST_FIELDS, "request")
     fill_bytes = render(fill_rows, _FILL_FIELDS, "fill")
+    exit_bytes = (
+        render(exit_rows, _EXIT_FIELDS, "exit") if exit_destination is not None else None
+    )
     staged: list[tuple[Path, Path]] = []
     try:
-        for destination, content in (
+        projections = [
             (request_destination, request_bytes),
             (fill_destination, fill_bytes),
-        ):
+        ]
+        if exit_destination is not None and exit_bytes is not None:
+            projections.append((exit_destination, exit_bytes))
+        for destination, content in projections:
             with tempfile.NamedTemporaryFile(
                 mode="wb", dir=destination.parent,
                 prefix=f".{destination.name}.", suffix=".tmp", delete=False,
@@ -1087,7 +1113,10 @@ def write_recovered_csvs(
             except OSError:
                 pass
 
-    return {"request_rows": len(request_rows), "fill_rows": len(fill_rows)}
+    counts = {"request_rows": len(request_rows), "fill_rows": len(fill_rows)}
+    if exit_destination is not None:
+        counts["exit_rows"] = len(exit_rows)
+    return counts
 
 
 def run_mt5_recovery_gate(
@@ -1098,6 +1127,7 @@ def run_mt5_recovery_gate(
     fill_csv_path: str | os.PathLike[str],
     *,
     history_complete: bool,
+    exit_csv_path: str | os.PathLike[str] | None = None,
 ) -> dict[str, Any]:
     """Reconcile MT5 history, persist recovered events, rebuild CSVs, and gate arming.
 
@@ -1147,7 +1177,9 @@ def run_mt5_recovery_gate(
                 "halt_reason": "journal replay still contains unresolved requests",
                 "request_rows": 0, "fill_rows": 0,
             }
-        counts = write_recovered_csvs(rebuilt, request_csv_path, fill_csv_path)
+        counts = write_recovered_csvs(
+            rebuilt, request_csv_path, fill_csv_path, exit_csv_path
+        )
     except (MT5JournalError, OSError, TypeError) as exc:
         return halted(f"recovery gate failed closed: {exc}")
 
