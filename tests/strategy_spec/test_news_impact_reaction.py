@@ -115,7 +115,7 @@ class NewsImpactAssessmentTests(unittest.TestCase):
             "release_at": "2026-12-28T10:00:00Z",
             "available_at": "2026-12-28T10:00:00Z",
         }
-        link = make_link("fx-eurusd", ["quote_currency:USD"])
+        link = {**make_link("fx-eurusd", ["quote_currency:USD"]), "assessed_at": "2026-12-28T09:59:00Z"}
         before_release = assess_news_impact(
             event, link, make_rule(), assessed_at="2026-12-28T09:59:00Z"
         )
@@ -123,8 +123,9 @@ class NewsImpactAssessmentTests(unittest.TestCase):
         self.assertIn("assessment_precedes_release", before_release.uncertainty)
 
         unavailable = {**event, "available_at": "2026-12-28T10:02:00Z"}
+        available_link = {**link, "assessed_at": "2026-12-28T10:01:00Z"}
         too_early = assess_news_impact(
-            unavailable, link, make_rule(), assessed_at="2026-12-28T10:01:00Z"
+            unavailable, available_link, make_rule(), assessed_at="2026-12-28T10:01:00Z"
         )
         self.assertEqual(too_early.direction, "unknown")
         self.assertIn("event_not_yet_available", too_early.uncertainty)
