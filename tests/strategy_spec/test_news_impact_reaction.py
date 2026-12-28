@@ -282,8 +282,9 @@ class ImpactReactionSchemaTests(unittest.TestCase):
             "assessed_at": "2026-12-28T10:01:00Z", "available_at": "2026-12-28T10:01:00Z",
         })
         valid_reaction = {
-            "news_id": "news-1", "source_revision": "rev-1", "instrument_id": "fx-eurusd",
-            "event_time": "2026-12-28T10:00:00Z", "horizon_minutes": 5,
+            "news_id": "news-1", "provider_id": "provider-a",
+            "provider_item_id": "item-1", "source_revision": "rev-1",
+            "instrument_id": "fx-eurusd", "event_time": "2026-12-28T10:00:00Z", "horizon_minutes": 5,
             "measurement_status": "measured", "direction": "bullish",
             "baseline_close": "1.10000", "observed_close": "1.10110",
             "return_bps": "10.0000", "range_bps": "15.0000",
