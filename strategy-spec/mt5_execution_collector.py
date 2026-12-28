@@ -165,9 +165,11 @@ def _csv_timestamp_provenance(
 def normalize_mt5_demo_csv_row(row: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize one DictReader row from the EA fills CSV.
 
-    The row must contain the complete EA fill schema. Numeric CSV strings are
-    parsed explicitly, and the redundant reference/spread columns are checked
-    against Bid/Ask so a malformed or mismatched export fails closed.
+    The row must contain the original 21 fill columns. The three v2
+    timestamp-provenance columns are optional only as a complete group, so
+    legacy rows remain readable with execution UTC marked unknown. Numeric CSV
+    strings are parsed explicitly, and reference/spread columns are checked
+    against Bid/Ask so malformed or mismatched exports fail closed.
     """
     if not isinstance(row, Mapping):
         raise ExecutionResearchError("MT5 fill CSV row must be an object")
