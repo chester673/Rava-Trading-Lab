@@ -346,6 +346,22 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
                 rights_attestation=self.rights_attestation(request),
                 trusted_public_keys=self.trusted_keys, now=self.now,
             )
+        german_request = TranslationRequest(
+            source_id=request.source_id,
+            provider_id=request.provider_id,
+            provider_item_id=request.provider_item_id,
+            source_revision=request.source_revision,
+            source_text_hash=request.source_text_hash,
+            source_language=request.source_language,
+            target_language="de",
+        )
+        with self.assertRaises(PermissionError):
+            await translate_text(
+                german_request, source, provider, self.glossary, repository,
+                translation_permitted=True,
+                rights_attestation=self.rights_attestation(request),
+                trusted_public_keys=self.trusted_keys, now=self.now,
+            )
         self.assertEqual(provider.calls, 0)
 
     async def test_signed_attestation_requires_explicit_translation_permission(self):
