@@ -135,6 +135,10 @@ def _csv_timestamp_provenance(
 
     try:
         seconds, remainder = divmod(deal_time_msc, 1000)
+        if "." in deal_utc and remainder == 0:
+            raise ExecutionResearchError(
+                "deal_time_utc must omit a zero millisecond fraction"
+            )
         expected = (
             datetime.fromtimestamp(seconds, tz=timezone.utc)
             + timedelta(milliseconds=remainder)
