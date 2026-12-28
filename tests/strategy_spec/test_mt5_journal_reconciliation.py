@@ -63,7 +63,10 @@ class MT5JournalReconciliationTests(unittest.TestCase):
             callable(function),
             "reconcile_execution_history must reconcile exact MT5 order/deal history",
         )
-        return function(events, orders, deals)
+        return function(
+            events, orders, deals,
+            observed_at_utc="2026-12-28T11:00:00Z",
+        )
 
     def test_recovers_order_only_by_exact_unique_client_tag(self):
         result = self.reconcile([prepared()], [order()], [])
@@ -74,6 +77,24 @@ class MT5JournalReconciliationTests(unittest.TestCase):
         self.assertEqual(len(recovered), 1)
         self.assertEqual(recovered[0]["order_id"], "ORDER-1")
         self.assertEqual(recovered[0]["client_tag"], "RAVA-REQ-0001")
+
+    def test_recovered_deal_keeps_raw_server_time_and_separate_observation_time(self):
+        result = self.reconcile(
+            [prepared(), accepted()],
+            [order()],
+            [deal()],
+        )
+        self.assertEqual(result["status"], "recovered")
+        recovered_deal = next(
+            event for event in result["new_events"]
+            if event["event_type"] == "DEAL_RECORDED"
+        )
+        self.assertEqual(recovered_deal["event_time_utc"], "2026-12-28T11:00:00Z")
+        self.assertEqual(recovered_deal["deal_time_msc"], "1798452001000")
+        self.assertEqual(recovered_deal["deal_time_utc"], "")
+        self.assertEqual(recovered_deal["deal_server_utc_offset_seconds"], "")
+        self.assertEqual(recovered_deal["deal_time_utc_status"], "unknown")
+        self.assertEqual(result["new_fill_rows"][0]["timestamp"], "2026-12-28T11:00:00Z")
 
     def test_leaves_request_unresolved_when_exact_tag_has_no_match(self):
         result = self.reconcile([prepared()], [], [])
