@@ -55,8 +55,8 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "metal-xauusd",
             )
             await connection.execute(
-                "DELETE FROM rni_instruments WHERE instrument_id = $1",
-                "metal-xauusd",
+                "DELETE FROM rni_instruments WHERE instrument_id = ANY($1::text[])",
+                ["metal-xauusd", "impact-fx-eurusd", "impact-guard"],
             )
             await connection.execute(
                 "DELETE FROM rni_news_revisions WHERE provider_id = $1",
