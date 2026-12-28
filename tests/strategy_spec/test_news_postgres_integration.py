@@ -388,6 +388,29 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as connection:
             await connection.execute(
                 """
+                INSERT INTO rni_instruments
+                    (instrument_id, asset_class, canonical_code, metadata, valid_from)
+                VALUES ($1, $2, $3, $4::jsonb, $5::date)
+                """,
+                "impact-guard", "fx", "EURUSD", json.dumps({}), date(2020, 1, 1),
+            )
+            with self.assertRaises(Exception):
+                await connection.execute(
+                    """
+                    INSERT INTO rni_news_impact_assessments
+                        (assessment_key, provider_id, provider_item_id, revision_id, news_id,
+                         direction, impact_score, confidence, horizon_minutes, rule_version,
+                         evidence, uncertainty, assessed_at, available_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14)
+                    """,
+                    "b" * 64, self.provider_id, "story-impact-guard", "rev-1", "fixture:guard",
+                    "unknown", Decimal("0"), "low", 5, "1.0.0",
+                    json.dumps(["missing_actual"]), json.dumps(["unknown"]),
+                    datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc),
+                    datetime(2026, 12, 28, 10, 1, tzinfo=timezone.utc),
+                )
+            await connection.execute(
+                """
                 INSERT INTO rni_news_impact_assessments
                     (assessment_key, provider_id, provider_item_id, revision_id, news_id,
                      direction, impact_score, confidence, horizon_minutes, rule_version,
@@ -398,7 +421,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "unknown", Decimal("0"), "low", 5, "1.0.0",
                 json.dumps(["missing_actual"]), json.dumps(["unknown"]),
                 datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc),
-                datetime(2026, 12, 28, 10, 1, tzinfo=timezone.utc),
+                datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc),
             )
             with self.assertRaises(Exception):
                 await connection.execute(
@@ -411,7 +434,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                             'fixture', '1.0', 0, $7, $8)
                     """,
                     self.provider_id, "story-impact-guard", "rev-1", "fixture:guard",
-                    "missing-instrument",
+                    "impact-guard",
                     datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc),
                     datetime(2026, 12, 28, 10, 5, tzinfo=timezone.utc),
                     datetime(2026, 12, 28, 10, 5, tzinfo=timezone.utc),
