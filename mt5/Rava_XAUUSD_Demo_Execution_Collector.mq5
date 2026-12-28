@@ -187,6 +187,16 @@ bool ValidateConfiguration()
       Print("Rava collector halted: account is not DEMO.");
       return false;
    }
+   // Netting accounts aggregate all same-symbol trades into one position.
+   // That makes independent ownership/volume attribution unsafe: a manual or
+   // external trade could be included in the collector's timed close.
+   ENUM_ACCOUNT_MARGIN_MODE margin_mode =
+      (ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE);
+   if(margin_mode != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+   {
+      Print("Rava collector halted: only isolated retail-hedging accounts are supported; netting/exchange modes are not safe for position ownership.");
+      return false;
+   }
    if(_Symbol != RAVA_SYMBOL)
    {
       Print("Rava collector halted: attach only to exact symbol XAUUSD.");
