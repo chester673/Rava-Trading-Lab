@@ -63,6 +63,53 @@ string RavaCsvBuildRow(const string &fields[], const int count)
    return row + "\n";
 }
 
+string RavaCsvRequestHeader()
+{
+   string fields[RAVA_REQUEST_CSV_FIELD_COUNT];
+   fields[0] = "request_time_utc";
+   fields[1] = "broker";
+   fields[2] = "account_type";
+   fields[3] = "account_mode";
+   fields[4] = "symbol";
+   fields[5] = "side";
+   fields[6] = "role";
+   fields[7] = "bid";
+   fields[8] = "ask";
+   fields[9] = "volume_lots";
+   fields[10] = "pip_size";
+   fields[11] = "order_id";
+   fields[12] = "session";
+   fields[13] = "volatility_regime";
+   return RavaCsvBuildRow(fields, RAVA_REQUEST_CSV_FIELD_COUNT);
+}
+
+string RavaCsvFillHeader()
+{
+   string fields[RAVA_FILL_CSV_FIELD_COUNT];
+   fields[0] = "timestamp";
+   fields[1] = "broker";
+   fields[2] = "account_type";
+   fields[3] = "account_mode";
+   fields[4] = "symbol";
+   fields[5] = "session";
+   fields[6] = "side";
+   fields[7] = "execution_type";
+   fields[8] = "bid";
+   fields[9] = "ask";
+   fields[10] = "reference_price";
+   fields[11] = "fill_price";
+   fields[12] = "spread_price";
+   fields[13] = "volume_lots";
+   fields[14] = "pip_size";
+   fields[15] = "volatility_regime";
+   fields[16] = "deal_id";
+   fields[17] = "order_id";
+   fields[18] = "order_role";
+   fields[19] = "request_time_utc";
+   fields[20] = "deal_time_msc";
+   return RavaCsvBuildRow(fields, RAVA_FILL_CSV_FIELD_COUNT);
+}
+
 bool RavaCsvRequired(const string value)
 {
    string normalized = value;
@@ -439,8 +486,8 @@ bool RavaRebuildRecoveredCsvs(const RavaJournalReplayResult &journal,
       return false;
    }
 
-   // Stage request projection first, then fill projection; do not touch either
-   // destination until both complete files have been written and flushed.
+   // stage request projection first, then stage fill projection; do not touch
+   // either destination until both complete files have been written and flushed.
    if(!RavaCsvStageRequest(journal, reason))
    {
       FileDelete(RAVA_REQUEST_CSV_STAGE);
