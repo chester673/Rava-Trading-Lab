@@ -674,9 +674,14 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
             reason = "position exit has no prior entry deal with matching position_id";
             return false;
          }
-         if(current.order_id == result.events[prepared_index].order_id)
+         string parent_entry_order = "";
+         if(!RavaJournalFindOrderBinding(result.events, i,
+                                         current.local_request_id,
+                                         parent_entry_order) ||
+            parent_entry_order == "" ||
+            current.order_id == parent_entry_order)
          {
-            reason = "position exit cannot reuse the parent entry order ticket";
+            reason = "position exit must use a distinct broker order ticket from its parent entry";
             return false;
          }
          double exit_volume = StringToDouble(current.fill_volume_lots);
