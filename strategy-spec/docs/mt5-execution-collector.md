@@ -10,7 +10,10 @@ this development work.
 The EA requires an exact MT5 DEMO account, exact `XAUUSD` symbol, explicit
 broker-specific spread/stop/pip settings, bounded lot size and experiment
 count, a server-side emergency stop, and a timed exit. It permits only one
-XAUUSD position at a time. Recovery code is read-only with respect to trading:
+XAUUSD position at a time. Position enumeration and property-read failures
+halt the collector; an unreadable position is never treated as an empty
+account or skipped during timed-exit management. Recovery code is read-only
+with respect to trading:
 it may inspect broker history and append journal evidence, but it does not
 submit, modify, or close orders.
 
@@ -110,6 +113,13 @@ collector because the event cannot be safely classified or reconciled. An
 owned XAUUSD deal without its pre-submission quote snapshot also halts the
 collector; it is not silently discarded and followed by another experiment.
 Both conditions require operator/restart reconciliation before new entries.
+
+Before each new entry, the EA enumerates all open positions and checks their
+symbols. A zero ticket or failed/empty symbol read halts the collector instead
+of being interpreted as "no XAUUSD position". Timed-exit management likewise
+requires successful reads of each enumerated position's ticket, symbol, magic
+number and open time; any failure halts management rather than skipping a
+possibly owned position.
 
 ## CSV contracts and Python adapter
 
