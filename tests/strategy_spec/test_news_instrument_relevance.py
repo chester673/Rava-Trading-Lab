@@ -137,6 +137,17 @@ class NewsInstrumentRelevanceTests(unittest.TestCase):
         self.assertIsNone(links[0].instrument_id)
         self.assertEqual(links[0].rationale, "no_supported_instrument_match")
 
+
+    def test_unmatched_news_without_exposure_fields_still_has_explicit_evidence(self):
+        links = map_news_to_instruments(
+            {"news_id": "unmapped-news", "revision_id": "r1"},
+            self.master, assessed_at=AS_OF,
+        )
+        self.assertEqual(len(links), 1)
+        self.assertIsNone(links[0].instrument_id)
+        self.assertTrue(links[0].evidence)
+        self.assertEqual(links[0].evidence, ("no_matching_exposure_evidence",))
+
     def test_all_links_carry_method_version_evidence_and_assessment_time(self):
         links = map_news_to_instruments(
             {"news_id": "multi-news", "revision_id": "r1", "currency": "USD", "published_at": AS_OF},
