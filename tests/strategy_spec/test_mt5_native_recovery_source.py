@@ -419,5 +419,16 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         self.assertIn("owned position contains an unknown broker deal entry type", exit_pass)
 
 
+
+    def test_native_recovery_rejects_aggregate_position_exit_volume_over_entry_volume(self):
+        recovery = self.recovery_source()
+        start = recovery.index("for(int exit_index = 0;")
+        end = recovery.index("RavaJournalReplayResult final_replay;", start)
+        exit_pass = recovery[start:end]
+        self.assertIn("entry_volume_by_position", exit_pass)
+        self.assertIn("exit_volume_by_position", exit_pass)
+        self.assertIn("aggregate exit volume exceeds entry volume for position", exit_pass)
+        self.assertIn("RAVA_NATIVE_RECOVERY_VOLUME_MISMATCH", exit_pass)
+
 if __name__ == "__main__":
     unittest.main()
