@@ -1290,6 +1290,12 @@ void OnTimer()
 {
    if(!EnableDemoExperiments)
       return;
+   if(g_rava_execution_lock_handle == INVALID_HANDLE)
+   {
+      g_halted = true;
+      Print("Rava collector halted: exclusive host lock handle is no longer valid.");
+      return;
+   }
    if(!IsDemoAccount() || _Symbol != RAVA_SYMBOL)
    {
       g_halted = true;
@@ -1420,6 +1426,14 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                          const MqlTradeRequest &request,
                          const MqlTradeResult &result)
 {
+   if(!EnableDemoExperiments)
+      return;
+   if(g_rava_execution_lock_handle == INVALID_HANDLE)
+   {
+      g_halted = true;
+      Print("Rava collector halted: trade callback received without the exclusive host lock.");
+      return;
+   }
    if(trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0)
       return;
    if(!HistoryDealSelect(trans.deal))
