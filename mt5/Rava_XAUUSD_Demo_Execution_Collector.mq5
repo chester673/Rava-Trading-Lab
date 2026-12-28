@@ -1553,9 +1553,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       return;
    }
 
-   if(exit_local_request_id != "")
-   {
-      g_timed_close_submitted = false;
-      g_timed_close_order_id = 0;
-   }
+   // Keep the duplicate-close guard until RefreshTimedCloseState verifies
+   // the broker order is FILLED and no owned position remains. A partial
+   // deal callback alone is not proof that the close order is complete.
 }
