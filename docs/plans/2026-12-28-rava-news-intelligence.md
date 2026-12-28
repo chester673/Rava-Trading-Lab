@@ -63,7 +63,7 @@ Test that:
 
 - [ ] **Step 2: Verify the relevant failure**
 
-Run: `python -m unittest tests.strategy_spec.test_news_provider_capability_matrix -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_provider_capability_matrix.py" -v`
 
 Expected: tests fail because the provider capability contract and evaluator do not yet exist.
 
@@ -73,7 +73,7 @@ Create a provider capability data contract and pure evaluator. Do not hardcode a
 
 - [ ] **Step 4: Verify the focused pass**
 
-Run: `python -m unittest tests.strategy_spec.test_news_provider_capability_matrix -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_provider_capability_matrix.py" -v`
 
 Expected: all provider-gate tests pass; no provider lacking evidence is approved.
 
@@ -115,7 +115,7 @@ Cover valid article and calendar records; missing source identity; invalid or ti
 
 - [ ] **Step 2: Verify the relevant failure**
 
-Run: `python -m unittest tests.strategy_spec.test_news_intelligence_contracts -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_intelligence_contracts.py" -v`
 
 Expected: tests fail because the news/calendar schemas and validators do not exist.
 
@@ -125,7 +125,7 @@ Implement versioned JSON Schemas and pure validators. Preserve supplied source v
 
 - [ ] **Step 4: Verify the focused pass**
 
-Run: `python -m unittest tests.strategy_spec.test_news_intelligence_contracts -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_intelligence_contracts.py" -v`
 
 Expected: valid records pass and every malformed/ambiguous record fails with `NewsContractError` or schema validation errors.
 
@@ -166,7 +166,7 @@ Test duplicate delivery idempotency; same source ID with changed revision create
 
 - [ ] **Step 2: Verify the relevant failure**
 
-Run: `python -m unittest tests.strategy_spec.test_news_intelligence_ingestion tests.strategy_spec.test_news_provider_adapters -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_intelligence_ingestion.py" -v && python -m unittest discover -s tests/strategy_spec -p "test_news_provider_adapters.py" -v`
 
 Expected: tests fail because adapter, ingestion and repository interfaces do not yet exist.
 
@@ -176,7 +176,7 @@ Implement a provider-neutral adapter protocol and ingestion orchestrator. Provid
 
 - [ ] **Step 4: Verify the focused pass**
 
-Run: `python -m unittest tests.strategy_spec.test_news_intelligence_ingestion tests.strategy_spec.test_news_provider_adapters -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_intelligence_ingestion.py" -v && python -m unittest discover -s tests/strategy_spec -p "test_news_provider_adapters.py" -v`
 
 Expected: duplicate/retry/revision/outage tests pass and unapproved connector activation is refused.
 
@@ -189,7 +189,7 @@ Expected: all existing tests remain green. Backend integration tests must also p
 - [ ] **Step 6: Commit the passing deliverable**
 
 ```bash
-git add news-intelligence tests/strategy_spec/test_news_intelligence_ingestion.py tests/strategy_spec/test_news_provider_adapters.py [verified migration files]
+git add news-intelligence tests/strategy_spec/test_news_intelligence_ingestion.py tests/strategy_spec/test_news_provider_adapters.py
 git commit -m "feat: add revision-aware news ingestion"
 ```
 
@@ -215,7 +215,7 @@ Cover source hash linkage; translation version changes when source revision chan
 
 - [ ] **Step 2: Verify the relevant failure**
 
-Run: `python -m unittest tests.strategy_spec.test_news_translation -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_translation.py" -v`
 
 Expected: tests fail because translation artifacts, integrity checks and glossary contract do not exist.
 
@@ -225,7 +225,7 @@ Build provider-neutral translation orchestration and a versioned financial gloss
 
 - [ ] **Step 4: Verify the focused pass**
 
-Run: `python -m unittest tests.strategy_spec.test_news_translation -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_translation.py" -v`
 
 Expected: translation provenance, protected-entity checks, failure fallback and revision tests pass.
 
@@ -238,7 +238,7 @@ Expected: all existing tests remain green; translation records link only to vali
 - [ ] **Step 6: Commit the passing deliverable**
 
 ```bash
-git add news-intelligence/translation.py news-intelligence/glossary.py tests/strategy_spec/test_news_translation.py docs/research/news-translation-quality.md [verified migration files]
+git add news-intelligence/translation.py news-intelligence/glossary.py tests/strategy_spec/test_news_translation.py docs/research/news-translation-quality.md
 git commit -m "feat: add versioned Persian news translation"
 ```
 
@@ -265,7 +265,7 @@ Cover FX base/quote relationships; USD macro event linking to multiple USD pairs
 
 - [ ] **Step 2: Verify the relevant failure**
 
-Run: `python -m unittest tests.strategy_spec.test_news_instrument_relevance -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_instrument_relevance.py" -v`
 
 Expected: tests fail because the instrument master and relevance mapper do not exist.
 
@@ -275,7 +275,7 @@ Implement canonical instrument identity separately from provider/broker symbol a
 
 - [ ] **Step 4: Verify the focused pass**
 
-Run: `python -m unittest tests.strategy_spec.test_news_instrument_relevance -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_instrument_relevance.py" -v`
 
 Expected: all cross-asset mapping, alias, ambiguity and explainability tests pass.
 
@@ -288,7 +288,7 @@ Expected: all existing tests remain green; mapping is deterministic for fixed ma
 - [ ] **Step 6: Commit the passing deliverable**
 
 ```bash
-git add news-intelligence/instruments.py news-intelligence/relevance.py contracts/instrument.schema.json contracts/news-instrument-link.schema.json tests/strategy_spec/test_news_instrument_relevance.py docs/research/instrument-relevance.md [verified migration files]
+git add news-intelligence/instruments.py news-intelligence/relevance.py contracts/instrument.schema.json contracts/news-instrument-link.schema.json tests/strategy_spec/test_news_instrument_relevance.py docs/research/instrument-relevance.md
 git commit -m "feat: map news across supported instruments"
 ```
 
@@ -318,7 +318,7 @@ Reaction tests: event anchor provenance is mandatory; configurable pre/post/base
 
 - [ ] **Step 2: Verify the relevant failure**
 
-Run: `python -m unittest tests.strategy_spec.test_news_impact tests.strategy_spec.test_news_market_reaction -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_impact.py" -v && python -m unittest discover -s tests/strategy_spec -p "test_news_market_reaction.py" -v`
 
 Expected: tests fail because impact and reaction contracts/engines do not exist.
 
@@ -328,7 +328,7 @@ Create immutable, versioned impact assessments that distinguish source importanc
 
 - [ ] **Step 4: Verify the focused pass**
 
-Run: `python -m unittest tests.strategy_spec.test_news_impact tests.strategy_spec.test_news_market_reaction -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_impact.py" -v && python -m unittest discover -s tests/strategy_spec -p "test_news_market_reaction.py" -v`
 
 Expected: impact and reaction tests pass, including time cutoff and missing-data cases.
 
@@ -341,7 +341,7 @@ Expected: all existing tests remain green; reaction outputs are reproducible for
 - [ ] **Step 6: Commit the passing deliverable**
 
 ```bash
-git add news-intelligence/impact.py news-intelligence/reaction.py contracts/news-impact-assessment.schema.json contracts/market-reaction.schema.json tests/strategy_spec/test_news_impact.py tests/strategy_spec/test_news_market_reaction.py docs/research/news-impact-evaluation.md [verified migration files]
+git add news-intelligence/impact.py news-intelligence/reaction.py contracts/news-impact-assessment.schema.json contracts/market-reaction.schema.json tests/strategy_spec/test_news_impact.py tests/strategy_spec/test_news_market_reaction.py docs/research/news-impact-evaluation.md
 git commit -m "feat: assess news impact and measure market reaction"
 ```
 
@@ -369,7 +369,7 @@ Test strict point-in-time exclusion of articles published before but received af
 
 - [ ] **Step 2: Verify the relevant failure**
 
-Run: `python -m unittest tests.strategy_spec.test_news_point_in_time tests.strategy_spec.test_news_research_integration -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_point_in_time.py" -v && python -m unittest discover -s tests/strategy_spec -p "test_news_research_integration.py" -v`
 
 Expected: tests fail because point-in-time query and research snapshot APIs do not exist.
 
@@ -379,7 +379,7 @@ Implement strict and explicitly weaker historical query modes. Strict mode filte
 
 - [ ] **Step 4: Verify the focused pass**
 
-Run: `python -m unittest tests.strategy_spec.test_news_point_in_time tests.strategy_spec.test_news_research_integration -v`
+Run: `python -m unittest discover -s tests/strategy_spec -p "test_news_point_in_time.py" -v && python -m unittest discover -s tests/strategy_spec -p "test_news_research_integration.py" -v`
 
 Expected: all temporal leakage, snapshot, authorization and read-only boundary tests pass.
 
