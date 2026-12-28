@@ -10,6 +10,7 @@
 #include "Rava_Journal_Event.mqh"
 #include "Rava_Journal_Wire.mqh"
 #include "Rava_Journal_Startup.mqh"
+#include "Rava_Execution_Lock.mqh"
 
 input bool   EnableDemoExperiments       = false;
 input double LotsPerExperiment           = 0.01;
@@ -883,11 +884,20 @@ int OnInit()
    if(!ValidateConfiguration())
       return INIT_FAILED;
 
+   // A host-wide exclusive handle prevents two collector instances from
+   // racing through recovery and submitting simultaneous experiments.
+   if(!RavaExecutionLockAcquire())
+   {
+      Print("Rava collector halted: another collector instance owns the host lock.");
+      return INIT_FAILED;
+   }
+
    RavaRecoveryResult recovery;
    string recovery_reason = "";
    if(!RavaRunNativeStartupRecovery((long)MagicNumber, recovery, recovery_reason))
    {
       Print("Rava collector halted: native startup recovery failed: ", recovery_reason);
+      RavaExecutionLockRelease();
       return INIT_FAILED;
    }
 
@@ -900,6 +910,7 @@ int OnInit()
                       restored.local_request_id, restored.client_tag))
       {
          Print("Rava collector halted: recovered quote snapshot is invalid or duplicated.");
+         RavaExecutionLockRelease();
          return INIT_FAILED;
       }
    }
@@ -912,6 +923,7 @@ int OnInit()
    if(!LoadPersistentCount())
    {
       Print("Rava collector halted: persistent experiment counter/cooldown is missing or inconsistent with journal history.");
+      RavaExecutionLockRelease();
       return INIT_FAILED;
    }
 
@@ -919,7 +931,12 @@ int OnInit()
    g_trade.SetDeviationInPoints((ulong)MaxDeviationPoints);
    g_trade.SetTypeFillingBySymbol(_Symbol);
    g_trade.SetAsyncMode(false);
-   EventSetTimer(1);
+   if(!EventSetTimer(1))
+   {
+      Print("Rava collector halted: timer initialization failed; execution lock released.");
+      RavaExecutionLockRelease();
+      return INIT_FAILED;
+   }
    Print("Rava collector armed on DEMO only. Existing symbol positions block new experiments. Count=",
          g_experiments_sent, "/", MaxExperiments);
    return INIT_SUCCEEDED;
@@ -928,6 +945,8 @@ int OnInit()
 void OnDeinit(const int reason)
 {
    EventKillTimer();
+   if(!RavaExecutionLockRelease())
+      Print("Rava collector warning: execution lock release reported failure.");
 }
 
 void OnTimer()
