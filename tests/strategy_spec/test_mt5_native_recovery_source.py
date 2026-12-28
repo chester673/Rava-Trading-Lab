@@ -81,8 +81,8 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
     def test_broker_snapshot_exposes_active_orders_history_and_deals(self):
         source = self.recovery_source()
         for token in (
-            "class RavaBrokerOrder",
-            "class RavaBrokerDeal",
+            "struct RavaBrokerOrder",
+            "struct RavaBrokerDeal",
             "class RavaBrokerSnapshot",
             "active_orders",
             "historical_orders",
