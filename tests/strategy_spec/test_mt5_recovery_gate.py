@@ -73,6 +73,67 @@ class MT5RecoveryGateTests(unittest.TestCase):
             self.assertEqual(result["unresolved_local_request_ids"], ["REQ-1"])
             self.assertFalse((root / "r.csv").exists())
 
+    def test_exact_order_and_deal_history_is_journaled_and_exports_rebuilt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = root / "journal.bin"
+            append_event(journal, {
+                "event_id": "PREP-2", "event_type": "REQUEST_PREPARED",
+                "event_time_utc": "2026-12-28T10:00:00Z", "local_request_id": "REQ-2",
+                "client_tag": "RVREQ2", "request_time_utc": "2026-12-28T10:00:00Z",
+                "broker": "Broker-A", "account_type": "ECN", "account_mode": "demo",
+                "symbol": "XAUUSD", "side": "buy", "role": "entry",
+                "bid": "2650.0", "ask": "2650.2", "requested_volume_lots": "0.01",
+                "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
+                "order_id": "", "deal_id": "", "fill_price": "",
+                "fill_volume_lots": "", "deal_time_msc": "",
+            })
+            orders = [{"ticket": "7001", "comment": "RVREQ2", "symbol": "XAUUSD",
+                       "side": "buy", "volume_lots": 0.01}]
+            deals = [{"order_ticket": "7001", "ticket": "8001", "price": 2650.25,
+                      "volume_lots": 0.01, "time_msc": 1798452000000,
+                      "symbol": "XAUUSD", "side": "buy"}]
+            result = run_mt5_recovery_gate(
+                journal, orders, deals, root / "r.csv", root / "f.csv",
+                history_complete=True,
+            )
+            self.assertTrue(result["ready"], result["halt_reason"])
+            self.assertEqual(result["request_rows"], 1)
+            self.assertEqual(result["fill_rows"], 1)
+            replayed = __import__("mt5_execution_journal").replay_journal(journal)
+            event_types = [event["event_type"] for event in replayed]
+            self.assertIn("ORDER_RECOVERED", event_types)
+            self.assertIn("DEAL_RECORDED", event_types)
+            self.assertIn("8001", (root / "f.csv").read_text(encoding="utf-8"))
+
+    def test_repeated_gate_run_is_idempotent_for_recovered_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = root / "journal.bin"
+            append_event(journal, {
+                "event_id": "PREP-3", "event_type": "REQUEST_PREPARED",
+                "event_time_utc": "2026-12-28T10:00:00Z", "local_request_id": "REQ-3",
+                "client_tag": "RVREQ3", "request_time_utc": "2026-12-28T10:00:00Z",
+                "broker": "Broker-A", "account_type": "ECN", "account_mode": "demo",
+                "symbol": "XAUUSD", "side": "sell", "role": "entry",
+                "bid": "2650.0", "ask": "2650.2", "requested_volume_lots": "0.01",
+                "pip_size": "0.01", "session": "London", "volatility_regime": "normal",
+                "order_id": "", "deal_id": "", "fill_price": "",
+                "fill_volume_lots": "", "deal_time_msc": "",
+            })
+            orders = [{"ticket": "7002", "comment": "RVREQ3", "symbol": "XAUUSD",
+                       "side": "sell", "volume_lots": 0.01}]
+            deals = [{"order_ticket": "7002", "ticket": "8002", "price": 2649.9,
+                      "volume_lots": 0.01, "time_msc": 1798452000001,
+                      "symbol": "XAUUSD", "side": "sell"}]
+            args = (journal, orders, deals, root / "r.csv", root / "f.csv")
+            first = run_mt5_recovery_gate(*args, history_complete=True)
+            before = journal.read_bytes()
+            second = run_mt5_recovery_gate(*args, history_complete=True)
+            self.assertTrue(first["ready"], first["halt_reason"])
+            self.assertTrue(second["ready"], second["halt_reason"])
+            self.assertEqual(journal.read_bytes(), before)
+
 
 if __name__ == "__main__":
     unittest.main()
