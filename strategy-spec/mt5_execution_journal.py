@@ -202,15 +202,23 @@ def _validate_v3_event_metadata(event: Mapping[str, Any]) -> None:
     parent_local_id = event["parent_local_request_id"]
 
     if event_type == "DEAL_RECORDED":
-        if not re.fullmatch(r"[1-9][0-9]*", position_id):
-            raise MT5JournalError("entry deal position_id must be a positive canonical integer")
+        if (not re.fullmatch(r"[1-9][0-9]*", position_id) or
+                not re.fullmatch(r"[1-9][0-9]*", _text(event, "order_id")) or
+                not re.fullmatch(r"[1-9][0-9]*", _text(event, "deal_id"))):
+            raise MT5JournalError(
+                "entry deal requires positive canonical order, deal and position identifiers"
+            )
         if reason or reason_code or exit_local_id or parent_local_id:
             raise MT5JournalError("entry deal cannot contain exit-only or parent metadata")
         return
 
     if event_type == "POSITION_EXIT_RECORDED":
-        if not re.fullmatch(r"[1-9][0-9]*", position_id):
-            raise MT5JournalError("exit position_id must be a positive canonical integer")
+        if (not re.fullmatch(r"[1-9][0-9]*", position_id) or
+                not re.fullmatch(r"[1-9][0-9]*", _text(event, "order_id")) or
+                not re.fullmatch(r"[1-9][0-9]*", _text(event, "deal_id"))):
+            raise MT5JournalError(
+                "position exit requires positive canonical order, deal and position identifiers"
+            )
         if reason not in {
             "sl", "tp", "client", "mobile", "web", "expert",
             "stop_out", "rollover", "variation_margin", "split", "other",
@@ -242,6 +250,10 @@ def _validate_v3_event_metadata(event: Mapping[str, Any]) -> None:
         if reason or reason_code or exit_local_id:
             raise MT5JournalError("timed exit request cannot contain exit-deal metadata")
         return
+
+    if event_type in ("ORDER_BOUND", "ORDER_RECOVERED", "REQUEST_STATE"):
+        if not re.fullmatch(r"[1-9][0-9]*", _text(event, "order_id")):
+            raise MT5JournalError(f"{event_type} requires a positive canonical broker order ticket")
 
     if position_id or reason or reason_code or exit_local_id or parent_local_id:
         raise MT5JournalError(
