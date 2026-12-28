@@ -205,5 +205,24 @@ class MT5CsvContractTests(unittest.TestCase):
         self.assertEqual(tuple(actual), tuple(expected))
 
 
+    def test_native_position_exit_header_matches_python_contract(self):
+        source = (ROOT / "mt5" / "Rava_Journal_Csv.mqh").read_text(encoding="utf-8")
+        start = source.index("string RavaCsvExitHeader()")
+        end = source.index("\\n}", start) + 2
+        header_source = source[start:end]
+        actual = [
+            value for _, value in sorted(
+                (int(index), value)
+                for index, value in re.findall(
+                    r'fields\\[(\\d+)\\]\\s*=\\s*"([^"]+)"\\s*;',
+                    header_source,
+                )
+            )
+        ]
+        expected = getattr(collector, "MT5_EXIT_CSV_FIELDS", None)
+        self.assertIsNotNone(expected, "Python position-exit CSV field contract is missing")
+        self.assertEqual(tuple(actual), tuple(expected))
+
+
 if __name__ == "__main__":
     unittest.main()
