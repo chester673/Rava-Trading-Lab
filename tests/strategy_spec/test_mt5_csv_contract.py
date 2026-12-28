@@ -208,7 +208,7 @@ class MT5CsvContractTests(unittest.TestCase):
     def test_native_position_exit_header_matches_python_contract(self):
         source = (ROOT / "mt5" / "Rava_Journal_Csv.mqh").read_text(encoding="utf-8")
         start = source.index("string RavaCsvExitHeader()")
-        end = source.index("\\n}", start) + 2
+        end = source.index("\n}", start) + 2
         header_source = source[start:end]
         actual = [
             value for _, value in sorted(
