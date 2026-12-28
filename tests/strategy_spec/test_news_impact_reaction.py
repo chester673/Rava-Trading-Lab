@@ -272,7 +272,7 @@ class ImpactReactionSchemaTests(unittest.TestCase):
             "surprise_scale": "100000",
             "version": "1.0.0",
         })
-        Draft202012Validator(impact_schema).validate({
+        valid_impact = {
             "news_id": "news-1", "provider_id": "provider-a",
             "provider_item_id": "item-1", "source_revision": "rev-1",
             "instrument_id": "fx-eurusd",
@@ -280,7 +280,13 @@ class ImpactReactionSchemaTests(unittest.TestCase):
             "horizon_minutes": 60, "rule_version": "1.0.0",
             "evidence": ["currency:USD"], "uncertainty": ["rule_based_estimate_not_market_observation"],
             "assessed_at": "2026-12-28T10:01:00Z", "available_at": "2026-12-28T10:01:00Z",
-        })
+        }
+        Draft202012Validator(impact_schema).validate(valid_impact)
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(impact_schema).validate({
+                key: value for key, value in valid_impact.items()
+                if key != "provider_item_id"
+            })
         valid_reaction = {
             "news_id": "news-1", "provider_id": "provider-a",
             "provider_item_id": "item-1", "source_revision": "rev-1",
@@ -294,6 +300,11 @@ class ImpactReactionSchemaTests(unittest.TestCase):
             "available_at": "2026-12-28T10:10:00Z",
         }
         Draft202012Validator(reaction_schema).validate(valid_reaction)
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(reaction_schema).validate({
+                key: value for key, value in valid_reaction.items()
+                if key != "provider_id"
+            })
         invalid_rule = {
             "event_category": "employment",
             "positive_surprise_currency_effect": 0,
