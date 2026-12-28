@@ -16,7 +16,8 @@ Keep these identities distinct:
 - `order_id`: one actual broker order ticket.
 - `deal_id`: one actual broker deal ticket.
 - `position_id`: MT5 `DEAL_POSITION_ID` / hedging position `POSITION_IDENTIFIER`; the stable lineage key for one position.
-- `exit_local_request_id`: optional local prepared request that initiated a commanded exit (for example the existing timed exit).
+- `exit_local_request_id`
+- `parent_local_request_id`: optional local prepared request that initiated a commanded exit (for example the existing timed exit).
 
 No identifier is substituted for another. In particular, an exit order ticket must never be written as the entry order ticket.
 
@@ -24,14 +25,14 @@ No identifier is substituted for another. In particular, an exit order ticket mu
 
 The framed journal envelope version and event schema version advance together to v3 for newly written events. Existing v1 and v2 frames remain readable without mutation. Python and MQL5 must agree on the v3 sorted-key list, field count, string-only values, canonical JSON encoding, checksum framing, and event validation.
 
-V3 adds four string fields to the event shape:
+V3 adds five string fields to the event shape:
 
 - `position_id`
 - `deal_reason`
 - `deal_reason_code`
 - `exit_local_request_id`
 
-For event types that do not use a field, its value is the empty string. V1/v2 retain their exact historical field sets and canonical bytes.
+For event types that do not use a field, its value is the empty string. A `REQUEST_PREPARED` event with role `timed_exit` must carry its target `position_id` and `parent_local_request_id`; an entry request carries neither. V1/v2 retain their exact historical field sets and canonical bytes.
 
 ### Event semantics
 
@@ -49,7 +50,7 @@ The `deal_reason` token is a stable normalized name (for example `sl`, `tp`, `cl
 4. An exit deal's symbol, magic, direction, position identifier, order ticket, deal ticket, entry type, price, volume and time must be successfully read and validated. Unreadable properties fail closed.
 5. Exit order tickets and deal tickets are unique in their respective identity domains. A deal ticket may appear only once across entry and exit event types.
 6. Exit volume is accumulated per position and may never exceed the total journaled entry volume for that position. Partial exits remain separate events. The position may remain open while residual volume is positive.
-7. A local commanded exit is associated with `exit_local_request_id` only through exact order-ticket binding to one prepared request whose role is `timed_exit`, and only if that request is uniquely attributable to the same position. Otherwise recovery halts; no time/price/volume fuzzy matching is allowed.
+7. A local commanded exit is associated with `exit_local_request_id` only through exact order-ticket binding to one prepared request whose role is `timed_exit`; that prepared request must itself carry the same `position_id` and `parent_local_request_id` as the exit event. Otherwise recovery halts; no time/price/volume fuzzy matching is allowed.
 8. A broker exit cannot be claimed by two positions or two requests. Orphan, ambiguous, duplicate, over-volume, wrong-direction, or conflicting lineage fails closed.
 9. The collector does not infer a close merely from an absent open position. Broker history must contain the corresponding exit deals.
 10. Recovery is read-only with respect to trading. It appends missing journal facts only after exact validation and never sends, modifies, or closes an order.
