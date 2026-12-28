@@ -302,5 +302,39 @@ class MT5V3HistoryReconciliationTests(unittest.TestCase):
         self.assertEqual(recovered["position_id"], "9001")
 
 
+    def test_recovers_broker_generated_exit_by_exact_position_lineage(self):
+        broker_entry = {
+            "ticket": "30001", "order_ticket": "10001", "symbol": "XAUUSD",
+            "side": "buy", "price": "2650.25", "volume_lots": "0.01",
+            "time_msc": 1798452001000, "entry_type": "in",
+            "position_id": "9001", "reason_code": "0",
+        }
+        broker_exit = {
+            "ticket": "40001", "order_ticket": "50001", "symbol": "XAUUSD",
+            "side": "sell", "price": "2648.00", "volume_lots": "0.01",
+            "time_msc": 1798452300000, "entry_type": "out",
+            "position_id": "9001", "reason_code": "4",
+        }
+        result = journal.reconcile_execution_history(
+            v3_entry_recovery_events(),
+            [order(ticket="10001", state="filled")],
+            [broker_entry, broker_exit],
+            observed_at_utc="2026-12-28T11:00:00Z",
+        )
+        self.assertEqual(result["status"], "recovered", result["halt_reason"])
+        exits = [
+            event for event in result["new_events"]
+            if event["event_type"] == "POSITION_EXIT_RECORDED"
+        ]
+        self.assertEqual(len(exits), 1)
+        self.assertEqual(exits[0]["local_request_id"], "REQ-1")
+        self.assertEqual(exits[0]["position_id"], "9001")
+        self.assertEqual(exits[0]["order_id"], "50001")
+        self.assertEqual(exits[0]["deal_id"], "40001")
+        self.assertEqual(exits[0]["deal_reason"], "sl")
+        self.assertEqual(exits[0]["deal_reason_code"], "4")
+        self.assertEqual(result["new_exit_rows"][0]["exit_deal_id"], "40001")
+
+
 if __name__ == "__main__":
     unittest.main()
