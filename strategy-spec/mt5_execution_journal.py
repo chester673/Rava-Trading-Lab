@@ -1148,18 +1148,30 @@ def reconcile_execution_history(
             return result("halted", new_events=new_events, reason=f"duplicate exit deal ticket in MT5 history: {deal_ticket}")
         seen_exit_history_deal_ids.add(deal_ticket)
         position_id = str(broker_deal.get("position_id", ""))
+        exit_order_id = str(broker_deal.get("order_ticket", ""))
+        bound_exit_local = order_to_local.get(exit_order_id, "")
         local_id = position_owner.get(position_id)
         if local_id is None:
-            # No position identifier means no ownership inference. Unrelated
-            # account exits are ignored; an owned exit can only be claimed by
-            # an exact position lineage already established above.
+            # An order already bound to one of our prepared requests is not an
+            # unrelated account exit. In particular, a timed exit with missing
+            # or mismatched position lineage must halt instead of disappearing.
+            if bound_exit_local:
+                bound_request = prepared_by_id.get(bound_exit_local)
+                if bound_request is not None and bound_request.get("role") == "timed_exit":
+                    return result(
+                        "halted", new_events=new_events,
+                        reason="timed-exit broker deal has no exact parent position lineage",
+                    )
+                return result(
+                    "halted", new_events=new_events,
+                    reason="broker exit deal conflicts with a prepared entry order binding",
+                )
             continue
         parent = prepared_by_id[local_id]
         if (parent.get("role") != "entry" or
                 broker_deal.get("symbol") != "XAUUSD" or
                 not re.fullmatch(r"[1-9][0-9]*", position_id)):
             return result("halted", new_events=new_events, reason="owned broker exit has invalid symbol or position lineage")
-        exit_order_id = str(broker_deal.get("order_ticket", ""))
         if not re.fullmatch(r"[1-9][0-9]*", exit_order_id):
             return result("halted", new_events=new_events, reason="owned broker exit has no canonical order ticket")
         if exit_order_id == position_entry_order.get(position_id):
@@ -1186,7 +1198,6 @@ def reconcile_execution_history(
         if (not math.isfinite(price) or price <= 0 or
                 not math.isfinite(volume) or volume <= 0 or time_msc < 0):
             return result("halted", new_events=new_events, reason="owned broker exit has invalid execution data")
-        bound_exit_local = order_to_local.get(exit_order_id, "")
         if bound_exit_local:
             exit_request = prepared_by_id.get(bound_exit_local)
             if (exit_request is None or exit_request.get("role") != "timed_exit" or
