@@ -23,6 +23,10 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             "FILE_BIN",
             "FileWriteArray",
             "FileFlush",
+            "FileSize",
+            "FileReadArray",
+            "existing_size - 1",
+            "last_byte[0] != 10",
             "SEEK_END",
             "schema_version",
         ):
