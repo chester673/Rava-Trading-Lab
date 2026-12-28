@@ -151,5 +151,12 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("g_timed_close_submitted = true;", close)
         self.assertIn("!g_timed_close_submitted", manage)
 
+    def test_persistent_cooldown_is_saved_before_count(self):
+        persist = EA[EA.index("bool PersistCount()"):EA.index("string RequestSequenceKey()")]
+        self.assertLess(
+            persist.index("GlobalVariableSet(LastEntryKey()"),
+            persist.index("GlobalVariableSet(CountKey()")
+        )
+
 if __name__ == "__main__":
     unittest.main()
