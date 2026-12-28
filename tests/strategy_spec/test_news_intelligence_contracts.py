@@ -257,5 +257,49 @@ class NewsIntelligenceContractTests(unittest.TestCase):
 
 
 
+    def test_source_terms_url_requires_a_valid_host(self):
+        record = source_record(terms_url="https:///terms")
+        with self.assertRaises(NewsContractError):
+            validate_news_source(record)
+
+    def test_article_canonical_url_requires_a_valid_host(self):
+        record = article_record(canonical_url="https://")
+        with self.assertRaises(NewsContractError):
+            validate_news_article(record)
+
+    def test_article_revision_one_cannot_supersede_another_revision(self):
+        record = article_record(supersedes_revision_id="rev-0")
+        with self.assertRaises(NewsContractError):
+            validate_news_article(record)
+
+    def test_article_later_revision_requires_superseded_revision(self):
+        record = article_record(revision_id="rev-2", revision_sequence=2)
+        with self.assertRaises(NewsContractError):
+            validate_news_article(record)
+
+    def test_article_revision_cannot_supersede_itself(self):
+        record = article_record(
+            revision_id="rev-2",
+            revision_sequence=2,
+            supersedes_revision_id="rev-2",
+        )
+        with self.assertRaises(NewsContractError):
+            validate_news_article(record)
+
+    def test_calendar_later_revision_requires_superseded_revision(self):
+        record = calendar_record(revision_id="rev-2", revision_sequence=2)
+        with self.assertRaises(NewsContractError):
+            validate_economic_calendar_event(record)
+
+    def test_calendar_revision_cannot_supersede_itself(self):
+        record = calendar_record(
+            revision_id="rev-2",
+            revision_sequence=2,
+            supersedes_revision_id="rev-2",
+        )
+        with self.assertRaises(NewsContractError):
+            validate_economic_calendar_event(record)
+
+
 if __name__ == "__main__":
     unittest.main()
