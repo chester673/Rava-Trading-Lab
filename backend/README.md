@@ -41,3 +41,26 @@ Important invariants:
   display and redistribution rights have been explicitly reviewed and approved.
 - This persistence layer is read-only with respect to trading: it has no order
   submission or Trading Gateway interface.
+
+## RNI Persian translation persistence
+
+The versioned translation domain is implemented in
+`news-intelligence/translation.py` and `news-intelligence/glossary.py`.
+PostgreSQL persistence is provided by
+`news-intelligence/translation_repository.py`.
+
+Apply migrations in lexical order:
+- `0001_news_intelligence.sql` — source revisions, provider state and quarantine.
+- `0002_news_translations.sql` — append-only translation artifacts.
+
+The translation table preserves the exact source ID, source revision and source
+text hash alongside target language, engine/version, glossary version,
+integrity/review status and correction lineage. Translation artifacts cannot
+be updated in place; human corrections append a new revision. Deletion remains
+available for a separately authorized retention/takedown process.
+
+The integrity gate protects numeric/date/currency tokens, explicit entity names
+and glossary-controlled economic event labels. Passing that gate is not proof
+of semantic translation quality. Automated translations remain pending review.
+No translation provider is selected or enabled, and no content may be
+translated or stored unless the provider rights gate explicitly permits it.
