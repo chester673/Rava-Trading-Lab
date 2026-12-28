@@ -28,13 +28,15 @@ _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 @dataclass(frozen=True)
 class TranslationRequest:
     source_id: str
+    provider_id: str
+    provider_item_id: str
     source_revision: str
     source_text_hash: str
     source_language: str
     target_language: str = "fa"
 
     def __post_init__(self):
-        for name in ("source_id", "source_revision", "source_language", "target_language"):
+        for name in ("source_id", "provider_id", "provider_item_id", "source_revision", "source_language", "target_language"):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string")
@@ -54,6 +56,8 @@ class TranslationArtifact:
     translation_id: str
     idempotency_key: str
     source_id: str
+    provider_id: str
+    provider_item_id: str
     source_revision: str
     source_text_hash: str
     source_language: str
@@ -103,6 +107,8 @@ def _idempotency_key(
 ) -> str:
     material = {
         "source_id": request.source_id,
+        "provider_id": request.provider_id,
+        "provider_item_id": request.provider_item_id,
         "source_revision": request.source_revision,
         "source_text_hash": request.source_text_hash,
         "source_language": request.source_language,
@@ -194,6 +200,8 @@ async def translate_text(
             translation_id=str(uuid4()),
             idempotency_key=key,
             source_id=request.source_id,
+            provider_id=request.provider_id,
+            provider_item_id=request.provider_item_id,
             source_revision=request.source_revision,
             source_text_hash=request.source_text_hash,
             source_language=request.source_language,
@@ -212,6 +220,8 @@ async def translate_text(
             translation_id=str(uuid4()),
             idempotency_key=key,
             source_id=request.source_id,
+            provider_id=request.provider_id,
+            provider_item_id=request.provider_item_id,
             source_revision=request.source_revision,
             source_text_hash=request.source_text_hash,
             source_language=request.source_language,
@@ -232,6 +242,8 @@ async def translate_text(
         translation_id=str(uuid4()),
         idempotency_key=key,
         source_id=request.source_id,
+        provider_id=request.provider_id,
+        provider_item_id=request.provider_item_id,
         source_revision=request.source_revision,
         source_text_hash=request.source_text_hash,
         source_language=request.source_language,
@@ -280,6 +292,8 @@ async def append_human_correction(
         translation_id=str(uuid4()),
         idempotency_key=key,
         source_id=previous.source_id,
+        provider_id=previous.provider_id,
+        provider_item_id=previous.provider_item_id,
         source_revision=previous.source_revision,
         source_text_hash=previous.source_text_hash,
         source_language=previous.source_language,

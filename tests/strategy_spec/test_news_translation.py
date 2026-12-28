@@ -56,6 +56,8 @@ class FakeTranslationRepository:
 def make_request(text, revision="rev-1"):
     return TranslationRequest(
         source_id="provider:item-1",
+        provider_id="provider",
+        provider_item_id="item-1",
         source_revision=revision,
         source_text_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         source_language="en",
@@ -78,6 +80,8 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         request = make_request(source)
         request = TranslationRequest(
             source_id=request.source_id,
+            provider_id=request.provider_id,
+            provider_item_id=request.provider_item_id,
             source_revision=request.source_revision,
             source_text_hash="0" * 64,
             source_language="en",

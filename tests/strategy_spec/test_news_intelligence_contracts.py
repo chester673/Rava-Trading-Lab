@@ -22,6 +22,7 @@ def rights(storage="permitted"):
     return {
         "collection": "permitted",
         "storage": storage,
+        "internal_research": "unknown",
         "translation": "permitted",
         "display": "permitted",
         "redistribution": "prohibited",
@@ -247,6 +248,13 @@ class NewsIntelligenceContractTests(unittest.TestCase):
         record["rights_classification"].pop("display")
         with self.assertRaises(NewsContractError):
             validate_news_article(record)
+
+    def test_legacy_record_without_internal_research_defaults_to_unknown(self):
+        record = article_record()
+        record["rights_classification"].pop("internal_research")
+        result = validate_news_article(record)
+        self.assertEqual(result["rights_classification"]["storage"], "permitted")
+        self.assertEqual(result["rights_classification"]["internal_research"], "unknown")
 
     def test_news_domain_remains_separate_from_ohlcv_contract(self):
         result = validate_news_article(article_record())

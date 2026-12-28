@@ -115,6 +115,16 @@
             "unverified"
           ]
         },
+        "internal_research": {
+          "type": "string",
+          "enum": [
+            "permitted",
+            "prohibited",
+            "limited",
+            "unknown",
+            "unverified"
+          ]
+        },
         "translation": {
           "type": "string",
           "enum": [
