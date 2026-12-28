@@ -389,7 +389,8 @@ class PostgresNewsResearchRepository:
                 )
                 SELECT
                     r.provider_id, r.provider_item_id, r.revision_id,
-                    r.revision_sequence, r.record,
+                    r.revision_sequence, r.supersedes_revision_id,
+                    r.content_hash, r.record,
                     l.instrument_id, l.relevance_score, l.confidence,
                     l.rationale, l.evidence, l.method_version,
                     l.assessed_at, l.created_at,
