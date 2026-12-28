@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from provider_capabilities import evaluate_provider_capability
-from .base import ProviderBatch, ProviderItem
+from .base import ProviderBatch, ProviderItem, resolve_collection_storage_rights
 
 
 _DEFAULT_CAPABILITY = {
@@ -55,18 +55,23 @@ class FixtureNewsProvider:
         self.capability = dict(capability or {**_DEFAULT_CAPABILITY, "provider_id": provider_id})
         self.content_type = content_type
 
-    def is_enabled(self) -> bool:
-        result = evaluate_provider_capability(self.capability)
-        access = result.get("access_method", {})
-        rights = result.get("content_rights", {}).get(self.content_type)
-        # Collection/storage activation is scoped to the operations ingestion
-        # performs. Unknown translation/display rights do not block raw intake.
-        return bool(
-            access.get("programmatic_access") == "permitted"
-            and rights
-            and rights.get("collection") == "permitted"
-            and rights.get("storage") == "permitted"
+    def get_rights_classification(self) -> dict[str, str]:
+        return resolve_collection_storage_rights(
+            self.capability,
+            provider_id=self.provider_id,
+            content_type=self.content_type,
         )
+
+    def is_enabled(self) -> bool:
+        try:
+            result = evaluate_provider_capability(self.capability)
+            access = result.get("access_method", {})
+            # Collection/storage activation is scoped to ingestion operations.
+            # Rights are sourced only from the reviewed capability record.
+            self.get_rights_classification()
+            return access.get("programmatic_access") == "permitted"
+        except (ValueError, PermissionError):
+            return False
 
     def assert_enabled(self) -> None:
         if not self.is_enabled():
