@@ -306,7 +306,9 @@ bool RavaJournalParseEventPayload(const uchar &payload_bytes[],
 
    if(position >= StringLen(payload) ||
       StringGetCharacter(payload, position++) != 125 ||
-      StringSubstr(payload, position) != ",\"schema_version\":1}")
+      StringSubstr(payload, position) !=
+         ",\"schema_version\":" +
+         IntegerToString(RAVA_JOURNAL_SCHEMA_VERSION) + "}")
    {
       reason = "journal schema version or envelope terminator is invalid";
       return false;
