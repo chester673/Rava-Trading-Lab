@@ -78,6 +78,12 @@ class BacktestCostModel:
 
     def slippage_for_side(self, side: str) -> float:
         """Return the explicit adverse slippage for an executed buy or sell."""
+        if (self.buy_slippage_price_per_side is None) != (
+            self.sell_slippage_price_per_side is None
+        ):
+            raise BacktestCostError(
+                "buy and sell slippage must be supplied together"
+            )
         if side not in ("buy", "sell"):
             raise BacktestCostError("side must be buy or sell")
         if self.buy_slippage_price_per_side is None:
