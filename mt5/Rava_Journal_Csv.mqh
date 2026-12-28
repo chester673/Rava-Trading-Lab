@@ -25,7 +25,7 @@ string RavaCsvEscapeField(const string value)
       if(ch == 34)
       {
          // RFC-style CSV escaping doubles an embedded quote: "".
-         escaped += "\\\"\\\"";
+         escaped += "\"\"";
          quote = true;
       }
       else if(ch >= 0xD800 && ch <= 0xDBFF && i + 1 < StringLen(value))
@@ -47,7 +47,7 @@ string RavaCsvEscapeField(const string value)
       }
    }
    if(quote)
-      return "\\"" + escaped + "\\"";
+      return "\"" + escaped + "\"";
    return escaped;
 }
 
