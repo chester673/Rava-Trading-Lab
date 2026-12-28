@@ -115,6 +115,12 @@ bool RavaJournalRequired(const string value)
    return (StringLen(value) > 0);
 }
 
+bool RavaJournalPositiveIntegerString(const string value)
+{
+   long parsed = StringToInteger(value);
+   return (parsed > 0 && IntegerToString(parsed) == value);
+}
+
 // Parse a canonical signed decimal UTC offset in seconds. Civil offsets
 // outside the broadest legal zone range are rejected.
 bool RavaJournalParseUtcOffset(const string value, long &offset)
@@ -400,7 +406,9 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
       event.event_type == "ORDER_RECOVERED")
    {
       return (RavaJournalRequired(event.client_tag) &&
-              RavaJournalRequired(event.order_id));
+              RavaJournalRequired(event.order_id) &&
+              (schema_version != 3 ||
+               RavaJournalPositiveIntegerString(event.order_id)));
    }
 
    if(event.event_type == "DEAL_RECORDED")
@@ -410,7 +418,10 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
               RavaJournalRequired(event.fill_price) &&
               RavaJournalRequired(event.fill_volume_lots) &&
               RavaJournalRequired(event.deal_time_msc) &&
-              (schema_version != 3 || RavaJournalRequired(event.position_id)));
+              (schema_version != 3 ||
+               (RavaJournalPositiveIntegerString(event.order_id) &&
+                RavaJournalPositiveIntegerString(event.deal_id) &&
+                RavaJournalPositiveIntegerString(event.position_id))));
    }
 
    if(event.event_type == "POSITION_EXIT_RECORDED")
@@ -418,7 +429,9 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
       return (schema_version == 3 &&
               RavaJournalRequired(event.order_id) &&
               RavaJournalRequired(event.deal_id) &&
-              RavaJournalRequired(event.position_id) &&
+              RavaJournalPositiveIntegerString(event.order_id) &&
+              RavaJournalPositiveIntegerString(event.deal_id) &&
+              RavaJournalPositiveIntegerString(event.position_id) &&
               RavaJournalRequired(event.side) &&
               RavaJournalRequired(event.fill_price) &&
               RavaJournalRequired(event.fill_volume_lots) &&
@@ -429,6 +442,8 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
 
    if(event.event_type == "REQUEST_STATE")
       return (RavaJournalRequired(event.order_id) &&
+              (schema_version != 3 ||
+               RavaJournalPositiveIntegerString(event.order_id)) &&
               event.state == "finalized");
 
    return false;
