@@ -55,6 +55,18 @@ MT5_FILL_CSV_TIMESTAMP_FIELDS = (
 MT5_FILL_CSV_FIELDS = MT5_FILL_CSV_FIELDS_V1 + MT5_FILL_CSV_TIMESTAMP_FIELDS
 
 
+# Independent position exits are exported as a separate 20-column projection.
+# Keep this ordered contract aligned with RavaCsvExitHeader in MQL5.
+MT5_EXIT_CSV_FIELDS = (
+    "timestamp", "broker", "account_type", "account_mode", "symbol",
+    "position_id", "entry_local_request_id", "exit_local_request_id",
+    "exit_order_id", "exit_deal_id", "deal_reason", "deal_reason_code",
+    "position_side", "exit_side", "fill_price", "volume_lots",
+    "deal_time_msc", "deal_time_utc", "deal_server_utc_offset_seconds",
+    "deal_time_utc_status",
+)
+
+
 def _csv_text(row: Mapping[str, Any], field: str) -> str:
     value = row.get(field)
     if not isinstance(value, str) or not value.strip():
