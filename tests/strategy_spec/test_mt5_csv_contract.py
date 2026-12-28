@@ -214,7 +214,7 @@ class MT5CsvContractTests(unittest.TestCase):
             value for _, value in sorted(
                 (int(index), value)
                 for index, value in re.findall(
-                    r'fields\\[(\\d+)\\]\\s*=\\s*"([^"]+)"\\s*;',
+                    r'fields\[(\d+)\]\s*=\s*"([^"]+)"\s*;',
                     header_source,
                 )
             )
