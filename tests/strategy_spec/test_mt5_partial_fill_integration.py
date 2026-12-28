@@ -34,6 +34,9 @@ def partial_fill_rows():
         "order_id": "ORDER-42",
         "order_role": "entry",
         "request_time_utc": "2026-12-27T10:00:00Z",
+        "deal_time_utc": "",
+        "deal_server_utc_offset_seconds": "",
+        "deal_time_utc_status": "unknown",
     }
     fills = [
         ("DEAL-1", "0.004", "2650.22", "2026-12-27T10:00:01Z", "1798365601000"),
