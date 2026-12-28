@@ -91,6 +91,12 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
     elif access_state == "limited":
         limited = True
         reasons.append("programmatic_access_limited")
+        access_limits = access.get("limits")
+        if not isinstance(access_limits, Mapping) or not access_limits:
+            pending = True
+            reasons.append("programmatic_access_limit_unverified")
+        else:
+            limits["access_method"] = dict(access_limits)
     if access_state in {"permitted", "limited"}:
         if not _non_empty_text(access.get("method")) or not _non_empty_text(access.get("evidence_ref")):
             pending = True
@@ -128,6 +134,11 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
             elif state == "limited":
                 limited = True
                 reasons.append(f"{field}_rights_limited:{content_type}")
+                declared_limits = entry.get("limits")
+                detail = declared_limits.get(field) if isinstance(declared_limits, Mapping) else None
+                if not _non_empty_text(detail):
+                    pending = True
+                    reasons.append(f"{field}_limit_unverified:{content_type}")
 
         if not _non_empty_text(entry.get("evidence_ref")):
             pending = True
@@ -176,10 +187,16 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
     limits["historical_access"] = history_access
     limits["historical_max_days"] = history_limit if history_access == "limited" else None
     limited_rights = [
-        {"content_type": content_type, "right": field}
+        {
+            "content_type": content_type,
+            "right": field,
+            "detail": entry.get("limits", {}).get(field),
+        }
         for content_type, rights in content_rights.items()
         for field, state in rights.items()
         if state == "limited"
+        for entry in raw_rights
+        if entry.get("content_type") == content_type
     ]
     if limited_rights:
         limits["content_rights"] = limited_rights
