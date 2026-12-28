@@ -1026,6 +1026,13 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
    state.active_orders = ArraySize(snapshot.active_orders);
    state.reason = "";
 
+   if(replay.incomplete_final_record)
+   {
+      state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+      state.reason = "journal has an incomplete final append; recovery must not append behind it";
+      return false;
+   }
+
    string claimed_order_tickets[];
    for(int request_index = 0;
        request_index < ArraySize(replay.events); request_index++)
