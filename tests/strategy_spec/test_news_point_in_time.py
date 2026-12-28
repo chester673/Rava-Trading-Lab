@@ -74,6 +74,28 @@ class NewsPointInTimeTests(unittest.TestCase):
                     self.assertTrue(any("source_collection_or_storage_not_permitted" in x
                                         for x in snapshot.limitations))
 
+    def test_internal_research_does_not_imply_display_or_redistribution(self):
+        item = candidate("rev-1", 1)
+        item["source"]["rights_classification"]["display"] = "prohibited"
+        item["source"]["rights_classification"]["redistribution"] = "prohibited"
+        snapshot = build_research_snapshot(self.query(), [item])
+        self.assertEqual(len(snapshot.items), 1)
+        self.assertEqual(
+            snapshot.items[0]["source"]["rights_classification"]["display"],
+            "prohibited",
+        )
+        self.assertEqual(
+            snapshot.items[0]["source"]["rights_classification"]["redistribution"],
+            "prohibited",
+        )
+
+    def test_legacy_missing_internal_research_right_is_not_inferred(self):
+        item = candidate("rev-1", 1)
+        item["source"]["rights_classification"].pop("internal_research")
+        snapshot = build_research_snapshot(self.query(), [item])
+        self.assertEqual(snapshot.items, ())
+        self.assertIn("source_rights_missing_or_invalid", snapshot.limitations)
+
     def test_translation_is_excluded_without_separate_translation_permission(self):
         item = candidate("rev-1", 1)
         item["source"]["rights_classification"]["translation"] = "prohibited"
