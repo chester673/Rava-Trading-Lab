@@ -552,6 +552,13 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
                reason = "timed exit request has no exact prior parent entry request";
                return false;
             }
+            string expected_timed_exit_side =
+               (result.events[parent_index].side == "buy" ? "sell" : "buy");
+            if(current.side != expected_timed_exit_side)
+            {
+               reason = "timed exit request side conflicts with parent entry direction";
+               return false;
+            }
             bool position_found = false;
             for(int prior = 0; prior < i; prior++)
             {
@@ -707,6 +714,7 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
             if(exit_request.role != "timed_exit" ||
                exit_request.position_id != current.position_id ||
                exit_request.parent_local_request_id != current.local_request_id ||
+               exit_request.side != current.side ||
                !RavaJournalFindOrderBinding(result.events, i,
                                             current.exit_local_request_id,
                                             exact_exit_order) ||
