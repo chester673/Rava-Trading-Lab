@@ -386,6 +386,32 @@ bool AppendJournalEvent(RavaJournalEvent &event)
       Print("Rava journal rejected invalid event contract: ", event.event_type);
       return false;
    }
+
+   if(FileIsExist(RAVA_JOURNAL_FILE))
+   {
+      RavaJournalReplayResult existing;
+      string replay_reason = "";
+      if(!RavaJournalReplay(existing, replay_reason) ||
+         existing.incomplete_final_record)
+      {
+         Print("Rava journal append refused: existing journal is unreadable or has an incomplete tail: ",
+               replay_reason);
+         return false;
+      }
+      for(int i = 0; i < ArraySize(existing.events); i++)
+      {
+         if(existing.events[i].event_id != event.event_id)
+            continue;
+         if(!RavaJournalEventsEqual(existing.events[i], event))
+         {
+            Print("Rava journal rejected conflicting retry for event_id: ",
+                  event.event_id);
+            return false;
+         }
+         return true; // Exact retry is idempotent; do not append duplicate bytes.
+      }
+   }
+
    if(!RavaJournalAppendCanonicalEvent(event_json))
    {
       Print("Rava journal append failed: ", event.event_type,
