@@ -133,6 +133,17 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("OrderSend(request, result)", close)
         self.assertNotIn("g_trade.PositionClose(", close)
 
+    def test_timed_close_returns_false_when_utc_timestamp_is_invalid(self):
+        close = EA[EA.index("bool SubmitTimedClose("):EA.index("bool RefreshTimedCloseState(")]
+        invalid_timestamp = close[
+            close.index("if(!ParseIsoUtc(request_time, request_time_utc))"):
+            close.index("string local_request_id, client_tag")
+        ]
+        self.assertIn("g_halted = true;", invalid_timestamp)
+        self.assertIn("return false;", invalid_timestamp)
+        self.assertNotRegex(invalid_timestamp, r"(?m)^\\s*return\\s*;\\s*$")
+
+
     def test_timed_exit_requires_supported_fok_before_preparing_intent(self):
         close = EA[EA.index("bool SubmitTimedClose("):EA.index("void ManageOurPosition()")]
         self.assertIn("IsFokCloseSupported()", close)
