@@ -164,6 +164,21 @@ class NewsImpactAssessmentTests(unittest.TestCase):
         self.assertEqual(result.impact_score, 0)
         self.assertEqual(result.confidence, "low")
 
+    def test_impact_assessment_requires_canonical_provider_source_identity(self):
+        event = {
+            "category": "employment", "currency": "USD",
+            "actual": "250000", "forecast": "150000", "unit": "jobs",
+        }
+        for field in ("provider_id", "provider_item_id"):
+            link = make_link("fx-eurusd", ["quote_currency:USD"])
+            link.pop(field)
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, "provider_id"):
+                    assess_news_impact(
+                        event, link, make_rule(),
+                        assessed_at="2026-12-28T10:01:00Z",
+                    )
+
     def test_assessment_retains_rule_version_evidence_and_uncertainty(self):
         event = {
             "category": "employment", "currency": "USD",
