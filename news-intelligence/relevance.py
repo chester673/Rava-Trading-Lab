@@ -64,13 +64,13 @@ def map_news_to_instruments(
     if not isinstance(revision_id, str) or not revision_id.strip():
         raise ValueError("revision_id is required")
     _timestamp_date(assessed_at)
-    effective_value = record.get("published_at") or record.get("event_at") or assessed_at
-    effective_date = _timestamp_date(effective_value)
+    effective_value = record.get("published_at") or record.get("event_at")
+    effective_date = _timestamp_date(effective_value) if effective_value else None
     candidates: dict[str, dict[str, Any]] = {}
     unresolved: list[tuple[str, str]] = []
 
     def add(identity: InstrumentIdentity, score: float, confidence: str, rationale: str, evidence: str):
-        if not identity.is_active(effective_date):
+        if effective_date is None or not identity.is_active(effective_date):
             return
         current = candidates.get(identity.instrument_id)
         if current is None:
