@@ -37,30 +37,53 @@ struct RavaJournalEvent
 // The final conversion to UTF-8 is performed by StringToCharArray.
 string RavaJsonQuote(const string value)
 {
-   string output = "\"";
-   for(int i = 0; i < StringLen(value); i++)
+   string output = "\\\"";
+   int length = StringLen(value);
+   for(int i = 0; i < length; i++)
    {
       ushort ch = (ushort)StringGetCharacter(value, i);
       if(ch == 34)
-         output += "\\\"";
+         output += "\\\\\\\"";
       else if(ch == 92)
-         output += "\\\\";
+         output += "\\\\\\\\";
       else if(ch == 8)
-         output += "\\b";
+         output += "\\\\b";
       else if(ch == 9)
-         output += "\\t";
+         output += "\\\\t";
       else if(ch == 10)
-         output += "\\n";
+         output += "\\\\n";
       else if(ch == 12)
-         output += "\\f";
+         output += "\\\\f";
       else if(ch == 13)
-         output += "\\r";
+         output += "\\\\r";
       else if(ch < 32)
-         output += StringFormat("\\u%04x", (int)ch);
+         output += StringFormat("\\\\u%04x", (int)ch);
+      else if(ch >= 0xD800 && ch <= 0xDBFF)
+      {
+         // MQL5 strings are UTF-16. Preserve a valid surrogate pair as two
+         // JSON Unicode escapes so UTF-8 conversion never splits the pair.
+         ushort low_surrogate = 0;
+         if(i + 1 < length)
+            low_surrogate = (ushort)StringGetCharacter(value, i + 1);
+         if(low_surrogate >= 0xDC00 && low_surrogate <= 0xDFFF)
+         {
+            output += StringFormat("\\\\u%04x\\\\u%04x",
+                                   (int)ch, (int)low_surrogate);
+            i++;
+         }
+         else
+            output += StringFormat("\\\\u%04x", (int)ch);
+      }
+      else if(ch >= 0xDC00 && ch <= 0xDFFF)
+      {
+         // Keep an isolated low surrogate escaped rather than passing an
+         // invalid UTF-16 code unit to the UTF-8 encoder.
+         output += StringFormat("\\\\u%04x", (int)ch);
+      }
       else
          output += StringSubstr(value, i, 1);
    }
-   output += "\"";
+   output += "\\\"";
    return output;
 }
 
