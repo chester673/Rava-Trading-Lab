@@ -142,7 +142,7 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
                 request, source,
                 FakeTranslationProvider("تورم دلار 3.2 درصد افزایش یافت."),
                 self.glossary, FakeTranslationRepository(),
-                translation_permitted=True, **self.attestation_kwargs(source), now=self.now,
+                translation_permitted=True, rights_attestation=self.rights_attestation(request), trusted_public_keys=self.trusted_keys, now=self.now,
             )
 
     async def test_currency_codes_numbers_dates_and_percentages_are_protected(self):
@@ -167,7 +167,9 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         repository = FakeTranslationRepository()
         artifact = await translate_text(
             make_request(source), source, provider, self.glossary, repository,
-            translation_permitted=True, protected_entities=("Acme Corp",),
+            translation_permitted=True,
+            rights_attestation=self.rights_attestation(make_request(source)),
+            trusted_public_keys=self.trusted_keys, protected_entities=("Acme Corp",),
             now=self.now,
         )
         self.assertEqual(artifact.quality_status, "integrity_failed")
@@ -181,7 +183,9 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
             make_request(source), source,
             FakeTranslationProvider(error=RuntimeError("provider unavailable")),
             self.glossary, FakeTranslationRepository(),
-            translation_permitted=True, now=self.now,
+            translation_permitted=True,
+            rights_attestation=self.rights_attestation(make_request(source)),
+            trusted_public_keys=self.trusted_keys, now=self.now,
         )
         self.assertEqual(artifact.quality_status, "unavailable")
         self.assertIsNone(artifact.translated_text)
@@ -194,11 +198,15 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         repository = FakeTranslationRepository()
         first = await translate_text(
             make_request(source), source, provider, self.glossary, repository,
-            translation_permitted=True, now=self.now,
+            translation_permitted=True,
+            rights_attestation=self.rights_attestation(make_request(source)),
+            trusted_public_keys=self.trusted_keys, now=self.now,
         )
         second = await translate_text(
             make_request(source), source, provider, self.glossary, repository,
-            translation_permitted=True, now=self.now,
+            translation_permitted=True,
+            rights_attestation=self.rights_attestation(make_request(source)),
+            trusted_public_keys=self.trusted_keys, now=self.now,
         )
         self.assertEqual(first, second)
         self.assertEqual(provider.calls, 1)
@@ -210,12 +218,12 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         first = await translate_text(
             make_request(source, "rev-1"), source,
             FakeTranslationProvider("USD دو درصد رشد کرد."),
-            self.glossary, repository, translation_permitted=True, now=self.now,
+            self.glossary, repository, translation_permitted=True, rights_attestation=self.rights_attestation(make_request(source, "rev-1")), trusted_public_keys=self.trusted_keys, now=self.now,
         )
         second = await translate_text(
             make_request(source, "rev-2"), source,
             FakeTranslationProvider("USD دو درصد افزایش یافت."),
-            self.glossary, repository, translation_permitted=True, now=self.now,
+            self.glossary, repository, translation_permitted=True, rights_attestation=self.rights_attestation(make_request(source, "rev-2")), trusted_public_keys=self.trusted_keys, now=self.now,
         )
         self.assertNotEqual(first.idempotency_key, second.idempotency_key)
         self.assertEqual(first.source_revision, "rev-1")
@@ -251,7 +259,9 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         initial = await translate_text(
             make_request(source), source,
             FakeTranslationProvider("شاخص CPI آمریکا 2.0% افزایش یافت."),
-            self.glossary, repository, translation_permitted=True, now=self.now,
+            self.glossary, repository, translation_permitted=True,
+            rights_attestation=self.rights_attestation(make_request(source)),
+            trusted_public_keys=self.trusted_keys, now=self.now,
         )
         with self.assertRaises(PermissionError):
             await append_human_correction(
