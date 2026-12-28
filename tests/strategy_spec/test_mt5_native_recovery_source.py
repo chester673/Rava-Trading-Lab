@@ -176,7 +176,12 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
 
 class NativeJournalCsvSourceTests(unittest.TestCase):
     CSV = ROOT / "mt5" / "Rava_Journal_Csv.mqh"
+    RECOVERY = ROOT / "mt5" / "Rava_Journal_Recovery.mqh"
     GOLDEN = ROOT / "mt5" / "tests" / "Rava_Journal_Recovery_Golden.mq5"
+
+    def recovery_source(self):
+        self.assertTrue(self.RECOVERY.is_file(), "native recovery reader is missing")
+        return self.RECOVERY.read_text(encoding="utf-8")
 
     def csv_source(self):
         self.assertTrue(
