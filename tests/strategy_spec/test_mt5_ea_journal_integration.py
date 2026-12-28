@@ -55,6 +55,18 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertGreater(entry.index("AppendOrderBound("), entry.index("g_trade.Buy("))
         self.assertGreater(entry.index("AppendOrderBound("), entry.index("g_trade.Sell("))
 
+    def test_csv_appenders_report_write_and_size_failures(self):
+        for function_name, next_function in (
+            ("bool AppendRequest(", "bool AppendFill("),
+            ("bool AppendFill(", "bool HasAnyPositionOnSymbol("),
+        ):
+            writer = EA[EA.index(function_name):EA.index(next_function)]
+            self.assertIn("FileWrite(", writer)
+            self.assertIn("GetLastError()", writer)
+            self.assertIn("FileSize(handle)", writer)
+            self.assertIn("return false;", writer)
+
+
     def test_each_fill_is_journaled_before_csv_export(self):
         handler = EA[EA.index("void OnTradeTransaction("):]
         self.assertIn("AppendDealRecorded(", handler)
