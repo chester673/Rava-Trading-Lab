@@ -31,18 +31,19 @@ def normalize_provider_item(
     first_seen_at: str,
     rights_classification: Mapping[str, str],
 ) -> dict[str, Any]:
-    """Normalize one provider article; canonical validation remains authoritative."""
+    """Normalize one article while retaining connector provenance separately."""
+    from news_contracts import NewsContractError
+
     if not isinstance(item, ProviderItem) or item.kind != "article":
-        from news_contracts import NewsContractError
         raise NewsContractError("unsupported provider item kind")
     raw = item.payload
-    headline = raw.get("title")
-    body = raw.get("text")
+    headline = raw.get("headline", raw.get("title"))
+    body = raw.get("body", raw.get("text"))
     digest = raw.get("content_hash") or sha256(
-        ((headline or "") + "\\n" + (body or "")).encode("utf-8")
+        ((headline or "") + "\n" + (body or "")).encode("utf-8")
     ).hexdigest()
-    published = raw.get("published")
-    updated = raw.get("updated") or published
+    published = raw.get("published_at", raw.get("published"))
+    updated = raw.get("provider_updated_at", raw.get("updated")) or published
     record = {
         "schema_version": SCHEMA_VERSION,
         "article_id": f"{provider_id}:{raw.get('provider_item_id')}:{raw.get('revision_id')}",
@@ -50,10 +51,11 @@ def normalize_provider_item(
         "provider_item_id": raw.get("provider_item_id"),
         "revision_id": raw.get("revision_id"),
         "revision_sequence": raw.get("revision_sequence"),
-        "source_language": raw.get("language"),
+        "supersedes_revision_id": raw.get("supersedes_revision_id"),
+        "source_language": raw.get("source_language", raw.get("language")),
         "headline": headline,
         "body": body,
-        "canonical_url": raw.get("url"),
+        "canonical_url": raw.get("canonical_url", raw.get("url")),
         "content_hash": digest,
         "published_at": published,
         "provider_updated_at": updated,
@@ -62,8 +64,9 @@ def normalize_provider_item(
         "ingested_at": first_seen_at,
         "timestamp_provenance": {},
         "rights_classification": dict(rights_classification),
-        "connector_version": connector_version,
     }
-    # connector_version is adapter metadata, not part of the canonical contract.
-    record.pop("connector_version")
-    return validate_news_article(record)
+    if record["supersedes_revision_id"] is None:
+        record.pop("supersedes_revision_id")
+    normalized = validate_news_article(record)
+    normalized["connector_version"] = connector_version
+    return normalized
