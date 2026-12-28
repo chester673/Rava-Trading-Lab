@@ -130,8 +130,8 @@ class RevisionAwareIngestionTests(unittest.IsolatedAsyncioTestCase):
             await ingest_batch(provider, repo, None, now=now)
         repo.clear_failures()
         retry = await ingest_batch(provider, repo, None, now=now)
-        self.assertEqual(retry.inserted, 1)
-        self.assertEqual(retry.duplicates, 1)
+        self.assertEqual(retry.inserted, 2)
+        self.assertEqual(retry.duplicates, 0)
         self.assertEqual(len(await repo.list_revisions()), 2)
 
     async def test_failed_batch_rolls_back_revisions_and_checkpoint_atomically(self):
@@ -183,7 +183,8 @@ class RevisionAwareIngestionTests(unittest.IsolatedAsyncioTestCase):
                 now=datetime(2026, 12, 28, tzinfo=timezone.utc),
             )
         revisions = await repo.list_revisions()
-        self.assertEqual([row["revision_id"] for row in revisions], ["rev-1", "rev-2"])
+        self.assertEqual(revisions, [])
+        self.assertIsNone(await repo.get_cursor("fixture"))
 
 
     async def test_quarantine_does_not_persist_exception_message_or_raw_content(self):
