@@ -6,6 +6,7 @@ permission for the exact source revision.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 
@@ -135,6 +136,11 @@ class PostgresNewsReadRepository:
         if row is None:
             return None
         record = row["record"]
+        if isinstance(record, str):
+            try:
+                record = json.loads(record)
+            except json.JSONDecodeError as exc:
+                raise NewsReadAccessError("stored source record is invalid") from exc
         if not isinstance(record, dict):
             raise NewsReadAccessError("stored source record is invalid")
         return dict(record)
