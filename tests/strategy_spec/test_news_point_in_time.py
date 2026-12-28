@@ -98,6 +98,23 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertEqual(a.dataset_version, b.dataset_version)
         self.assertEqual(len(a.dataset_version), 64)
 
+    def test_snapshot_items_are_deeply_immutable(self):
+        snapshot = build_research_snapshot(self.query(), [candidate("rev-1", 1)])
+        with self.assertRaises(TypeError):
+            snapshot.items[0]["source"]["headline"] = "mutated"
+
+    def test_source_coverage_order_does_not_change_dataset_version(self):
+        first = candidate("rev-1", 1)
+        a = build_research_snapshot(
+            self.query(), [first],
+            source_coverage=[{"provider_id": "b"}, {"provider_id": "a"}],
+        )
+        b = build_research_snapshot(
+            self.query(), [first],
+            source_coverage=[{"provider_id": "a"}, {"provider_id": "b"}],
+        )
+        self.assertEqual(a.dataset_version, b.dataset_version)
+
     def test_decision_time_must_be_timezone_aware(self):
         with self.assertRaises(ValueError):
             NewsResearchQuery("fx-eurusd", datetime(2026, 12, 28, 10, 0))
