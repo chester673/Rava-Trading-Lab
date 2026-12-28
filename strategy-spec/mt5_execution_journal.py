@@ -292,6 +292,7 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
     fill_rows: list[dict[str, Any]] = []
     exit_rows: list[dict[str, Any]] = []
     position_to_local: dict[str, str] = {}
+    local_to_position: dict[str, str] = {}
     entry_volume_by_position: dict[str, float] = {}
     exit_volume_by_position: dict[str, float] = {}
     exit_order_to_position: dict[str, str] = {}
@@ -459,7 +460,13 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                     raise MT5JournalError(
                         f"position_id {position_id} maps to multiple entry requests"
                     )
+                existing_position = local_to_position.get(local_id)
+                if existing_position is not None and existing_position != position_id:
+                    raise MT5JournalError(
+                        f"entry request {local_id} maps to multiple position identifiers"
+                    )
                 position_to_local[position_id] = local_id
+                local_to_position[local_id] = position_id
                 entry_volume_by_position[position_id] = (
                     entry_volume_by_position.get(position_id, 0.0) + fill_volume
                 )
