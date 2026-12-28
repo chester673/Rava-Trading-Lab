@@ -151,7 +151,7 @@ class PostgresNewsRepository:
 
                     existing = await connection.fetchrow(
                         """
-                        SELECT content_hash
+                        SELECT content_hash, revision_sequence, supersedes_revision_id
                         FROM rni_news_revisions
                         WHERE provider_id = $1
                           AND provider_item_id = $2
@@ -160,9 +160,13 @@ class PostgresNewsRepository:
                         provider_id, item_id, revision_id,
                     )
                     if existing is not None:
-                        if existing["content_hash"] != content_hash:
+                        if (
+                            existing["content_hash"] != content_hash
+                            or existing["revision_sequence"] != sequence
+                            or existing["supersedes_revision_id"] != record.get("supersedes_revision_id")
+                        ):
                             raise ValueError(
-                                "revision identity reused with conflicting content hash"
+                                "revision identity reused with conflicting immutable metadata"
                             )
                         inserted.append(False)
                         continue
