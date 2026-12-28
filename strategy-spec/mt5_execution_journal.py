@@ -111,6 +111,10 @@ def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
     if event_type == "DEAL_RECORDED":
         if request_offset:
             raise MT5JournalError("DEAL_RECORDED cannot contain request offset metadata")
+        raw_msc = _text(event, "deal_time_msc")
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)", raw_msc):
+            raise MT5JournalError("deal_time_msc must be a canonical non-negative integer")
+        milliseconds = int(raw_msc, 10)
         if status == "unknown":
             if deal_utc or deal_offset:
                 raise MT5JournalError(
@@ -123,10 +127,6 @@ def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
             deal_offset, "deal_server_utc_offset_seconds"
         )
         observed_utc = _canonical_utc(deal_utc, "deal_time_utc")
-        raw_msc = _text(event, "deal_time_msc")
-        if not re.fullmatch(r"(?:0|[1-9][0-9]*)", raw_msc):
-            raise MT5JournalError("deal_time_msc must be a canonical non-negative integer")
-        milliseconds = int(raw_msc, 10)
         try:
             seconds, remainder = divmod(milliseconds, 1000)
             expected = (
@@ -412,7 +412,6 @@ def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None
     """
     if not isinstance(event, Mapping):
         raise MT5JournalError("journal event must be an object")
-    _validate_v2_timestamp_metadata(event)
     event_id = _text(event, "event_id")
     existing = replay_journal(path)
     for record in existing:
@@ -420,6 +419,10 @@ def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None
             if dict(record) == dict(event):
                 return
             raise MT5JournalError(f"conflicting duplicate event_id: {event_id}")
+
+    # New durable appends are schema v2 only. Exact retries of already persisted
+    # v1 records are handled above so upgrades do not break idempotency.
+    _validate_v2_timestamp_metadata(event)
 
     if _journal_has_incomplete_tail(path):
         raise MT5JournalError(
