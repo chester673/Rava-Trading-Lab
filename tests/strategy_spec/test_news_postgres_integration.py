@@ -39,6 +39,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         async with self.pool.acquire() as connection:
             await connection.execute(
+                "DELETE FROM rni_news_translations WHERE provider_id = $1",
+                self.provider_id,
+            )
+            await connection.execute(
                 "DELETE FROM rni_news_impact_assessments WHERE provider_id = $1",
                 self.provider_id,
             )
@@ -154,11 +158,17 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_translation_repository_is_idempotent_and_appends_human_revision(self):
+        await self.repository.commit_batch(
+            self.provider_id, [self.record("story-1")], [],
+            next_cursor=None, health=self.health(), expected_cursor=None,
+        )
         repository = PostgresTranslationRepository(self.pool)
         first = TranslationArtifact(
             translation_id=str(uuid4()),
             idempotency_key="c" * 64,
             source_id=f"{self.provider_id}:story-1",
+            provider_id=self.provider_id,
+            provider_item_id="story-1",
             source_revision="rev-1",
             source_text_hash="d" * 64,
             source_language="en",
@@ -181,6 +191,8 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translation_id=str(uuid4()),
             idempotency_key="e" * 64,
             source_id=first.source_id,
+            provider_id=first.provider_id,
+            provider_item_id=first.provider_item_id,
             source_revision=first.source_revision,
             source_text_hash=first.source_text_hash,
             source_language=first.source_language,
@@ -207,11 +219,17 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(count, 2)
 
     async def test_translation_artifacts_reject_in_place_updates(self):
+        await self.repository.commit_batch(
+            self.provider_id, [self.record("story-2")], [],
+            next_cursor=None, health=self.health(), expected_cursor=None,
+        )
         repository = PostgresTranslationRepository(self.pool)
         artifact = TranslationArtifact(
             translation_id=str(uuid4()),
             idempotency_key="f" * 64,
             source_id=f"{self.provider_id}:story-2",
+            provider_id=self.provider_id,
+            provider_item_id="story-2",
             source_revision="rev-1",
             source_text_hash="a" * 64,
             source_language="en",
