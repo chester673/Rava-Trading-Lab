@@ -181,6 +181,15 @@ def evaluate_provider_capability(record: Mapping[str, Any]) -> dict[str, Any]:
         elif history_storage in {"unknown", "unverified"}:
             pending = True
             reasons.append("historical_storage_unverified")
+        elif history_storage == "limited":
+            limited = True
+            reasons.append("historical_storage_limited")
+            storage_limit = history.get("storage_limit")
+            if not _non_empty_text(storage_limit):
+                pending = True
+                reasons.append("historical_storage_limit_unverified")
+            else:
+                limits["historical_storage"] = storage_limit
     if history_access in {"full", "limited"} and not _non_empty_text(history.get("evidence_ref")):
         pending = True
         reasons.append("historical_evidence_missing")
