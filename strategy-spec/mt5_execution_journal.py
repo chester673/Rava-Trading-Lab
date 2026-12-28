@@ -129,6 +129,10 @@ def _validate_v2_timestamp_metadata(event: Mapping[str, Any]) -> None:
         observed_utc = _canonical_utc(deal_utc, "deal_time_utc")
         try:
             seconds, remainder = divmod(milliseconds, 1000)
+            if "." in deal_utc and remainder == 0:
+                raise MT5JournalError(
+                    "deal_time_utc must omit a zero millisecond fraction"
+                )
             expected = (
                 datetime.fromtimestamp(seconds, tz=timezone.utc)
                 + timedelta(milliseconds=remainder)
