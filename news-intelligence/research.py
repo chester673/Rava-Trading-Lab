@@ -317,6 +317,11 @@ class PostgresNewsResearchRepository:
         async with self._pool.acquire() as connection:
             rows = await connection.fetch(
                 """
+                WITH relevant_items AS (
+                    SELECT DISTINCT provider_id, provider_item_id
+                    FROM rni_news_instrument_links
+                    WHERE instrument_id = $1
+                )
                 SELECT
                     r.provider_id, r.provider_item_id, r.revision_id,
                     r.revision_sequence, r.record,
@@ -346,12 +351,15 @@ class PostgresNewsResearchRepository:
                           AND m.revision_id = r.revision_id
                           AND m.instrument_id = l.instrument_id
                     ), '[]'::jsonb) AS reactions
-                FROM rni_news_instrument_links l
-                JOIN rni_news_revisions r
-                  ON r.provider_id = l.provider_id
-                 AND r.provider_item_id = l.provider_item_id
-                 AND r.revision_id = l.revision_id
-                WHERE l.instrument_id = $1
+                FROM rni_news_revisions r
+                JOIN relevant_items ri
+                  ON ri.provider_id = r.provider_id
+                 AND ri.provider_item_id = r.provider_item_id
+                LEFT JOIN rni_news_instrument_links l
+                  ON l.provider_id = r.provider_id
+                 AND l.provider_item_id = r.provider_item_id
+                 AND l.revision_id = r.revision_id
+                 AND l.instrument_id = $1
                 ORDER BY r.provider_id, r.provider_item_id,
                          r.revision_sequence DESC, l.assessed_at DESC
                 """,
@@ -363,17 +371,19 @@ class PostgresNewsResearchRepository:
             source = _decode_jsonb(row["record"], "record")
             if not isinstance(source, dict):
                 raise ValueError("source revision record must be a JSON object")
-            relevance = {
-                "instrument_id": row["instrument_id"],
-                "source_revision": row["revision_id"],
-                "relevance_score": row["relevance_score"],
-                "confidence": row["confidence"],
-                "rationale": row["rationale"],
-                "evidence": _decode_jsonb(row["evidence"], "relevance.evidence"),
-                "method_version": row["method_version"],
-                "assessed_at": row["assessed_at"],
-                "created_at": row["created_at"],
-            }
+            relevance = None
+            if row["instrument_id"] is not None:
+                relevance = {
+                    "instrument_id": row["instrument_id"],
+                    "source_revision": row["revision_id"],
+                    "relevance_score": row["relevance_score"],
+                    "confidence": row["confidence"],
+                    "rationale": row["rationale"],
+                    "evidence": _decode_jsonb(row["evidence"], "relevance.evidence"),
+                    "method_version": row["method_version"],
+                    "assessed_at": row["assessed_at"],
+                    "created_at": row["created_at"],
+                }
             translations = _decode_jsonb(row["translations"], "translations")
             impacts = _decode_jsonb(row["impacts"], "impacts")
             reactions = _decode_jsonb(row["reactions"], "reactions")
