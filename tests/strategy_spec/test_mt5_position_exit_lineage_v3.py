@@ -285,5 +285,13 @@ class MT5PositionExitLineageV3Tests(unittest.TestCase):
 
 
 
+    def test_rejects_reason_token_that_conflicts_with_broker_reason_code(self):
+        with self.assertRaisesRegex(MT5JournalError, "reason"):
+            recover_mt5_demo_journal(entry_journal() + [
+                exit_event(reason="sl", reason_code="5")
+            ])
+
+
+
 if __name__ == "__main__":
     unittest.main()
