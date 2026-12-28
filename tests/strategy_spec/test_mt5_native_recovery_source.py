@@ -378,11 +378,11 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         header_start = native.index("string RavaCsvExitHeader()")
         header_end = native.index("bool RavaCsvWriteUtf8(", header_start)
         native_header = native[header_start:header_end]
-        native_fields = re.findall(r'fields\\[\\d+\\] = "([^"]+)";', native_header)
+        native_fields = re.findall(r'fields\[\d+\] = "([^"]+)";', native_header)
 
         python_source = (ROOT / "strategy-spec" / "mt5_execution_journal.py").read_text(encoding="utf-8")
         fields_start = python_source.index("_EXIT_FIELDS = (")
-        fields_end = python_source.index("\\n)", fields_start)
+        fields_end = python_source.index("\n)", fields_start)
         python_fields = re.findall(r'"([^"]+)"', python_source[fields_start:fields_end])
         expected = (
             "timestamp", "broker", "account_type", "account_mode", "symbol",
