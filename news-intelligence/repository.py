@@ -59,7 +59,6 @@ class InMemoryNewsRepository:
             if existing.get("content_hash") != record.get("content_hash"):
                 raise ValueError("revision identity reused with conflicting content hash")
             return False
-        # Enforce a single, monotonic revision chain within each provider item.
         sequence = record.get("revision_sequence")
         if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
             raise ValueError("revision_sequence must be a positive integer")
@@ -92,7 +91,6 @@ class InMemoryNewsRepository:
             )
             if predecessor_sequence != latest_sequence:
                 raise ValueError("revision must supersede the latest stored revision")
-        # A revision sequence is unique within one provider item.
         for other_key, other in self._records.items():
             if other_key[:2] == key[:2] and other.get("revision_sequence") == sequence:
                 raise ValueError("revision sequence reused for a different revision")
@@ -101,7 +99,6 @@ class InMemoryNewsRepository:
 
     async def quarantine(self, record, reason):
         payload = record.payload if hasattr(record, "payload") else record
-        # Never retain raw headline/body in quarantine.
         safe = {
             "provider_item_id": payload.get("provider_item_id") if isinstance(payload, dict) else None,
             "kind": record.kind if hasattr(record, "kind") else payload.get("kind") if isinstance(payload, dict) else None,
@@ -121,3 +118,26 @@ class InMemoryNewsRepository:
         })
         current.update(kwargs)
         self._health[provider_id] = current
+
+    async def commit_batch(self, provider_id, records, quarantined_items, cursor, health):
+        """Atomically persist a complete batch, its checkpoint, and success health."""
+        before = (
+            deepcopy(self._records),
+            deepcopy(self._quarantine),
+            deepcopy(self._cursors),
+            deepcopy(self._health),
+        )
+        try:
+            inserted = []
+            for record in records:
+                if record["provider_id"] != provider_id:
+                    raise ValueError("batch record provider identity mismatch")
+                inserted.append(await self.persist_revision(record))
+            for record, reason in quarantined_items:
+                await self.quarantine(record, reason)
+            await self.commit_cursor(provider_id, cursor)
+            await self.record_provider_health(provider_id, **health)
+            return tuple(inserted)
+        except Exception:
+            self._records, self._quarantine, self._cursors, self._health = before
+            raise
