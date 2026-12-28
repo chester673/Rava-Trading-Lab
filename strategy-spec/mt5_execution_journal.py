@@ -673,7 +673,7 @@ def write_recovered_csvs(
     def render(rows: list[Any], fields: tuple[str, ...], label: str) -> bytes:
         output = io.StringIO(newline="")
         writer = csv.DictWriter(
-            output, fieldnames=fields, extrasaction="raise", lineterminator="\\n"
+            output, fieldnames=fields, extrasaction="raise", lineterminator="\n"
         )
         writer.writeheader()
         for index, row in enumerate(rows):
