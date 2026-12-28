@@ -95,7 +95,8 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
             "predicate": {
                 "decision_id": "decision-fixture-001",
                 "authorization_document_ref": "urn:fixture:license:001",
-                "scope": "translation of exact source revision",
+                "scope": {"action": "translate", "target_language": request.target_language},
+                "target_language": request.target_language,
                 "approver_id": "rights-reviewer-1",
                 "issued_at": issued.isoformat().replace("+00:00", "Z"),
                 "expires_at": expires.isoformat().replace("+00:00", "Z"),
