@@ -136,7 +136,9 @@ class PostgresNewsReadRepository:
             if revision_id is None:
                 row = await connection.fetchrow(
                     """
-                    SELECT record
+                    SELECT provider_id, provider_item_id, revision_id,
+                           revision_sequence, supersedes_revision_id,
+                           content_hash, record
                     FROM rni_news_revisions
                     WHERE provider_id = $1 AND provider_item_id = $2
                     ORDER BY revision_sequence DESC
@@ -147,7 +149,9 @@ class PostgresNewsReadRepository:
             else:
                 row = await connection.fetchrow(
                     """
-                    SELECT record
+                    SELECT provider_id, provider_item_id, revision_id,
+                           revision_sequence, supersedes_revision_id,
+                           content_hash, record
                     FROM rni_news_revisions
                     WHERE provider_id = $1 AND provider_item_id = $2
                       AND revision_id = $3
@@ -164,6 +168,21 @@ class PostgresNewsReadRepository:
                 raise NewsReadAccessError("stored source record is invalid") from exc
         if not isinstance(record, dict):
             raise NewsReadAccessError("stored source record is invalid")
+
+        # Relational columns are authoritative for filtering and foreign-key
+        # identity. Reject JSONB whose duplicated immutable identity/lineage
+        # fields disagree, including when the caller asks for the latest row.
+        for field in (
+            "provider_id", "provider_item_id", "revision_id",
+            "revision_sequence", "supersedes_revision_id", "content_hash",
+        ):
+            relational_value = row[field]
+            record_value = record.get(field)
+            if (
+                type(record_value) is not type(relational_value)
+                or record_value != relational_value
+            ):
+                raise NewsReadAccessError("stored source record identity is invalid")
         return dict(record)
 
     async def list_translations(

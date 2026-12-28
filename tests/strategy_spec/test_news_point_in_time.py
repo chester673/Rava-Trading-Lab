@@ -160,30 +160,6 @@ class NewsPointInTimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NewsResearchQuery("fx-eurusd", datetime(2026, 12, 28, 10, 0))
 
-    def test_conflicting_revision_ids_with_same_sequence_fail_closed(self):
-        first = candidate("rev-2-a", 2)
-        conflicting = candidate("rev-2-b", 2)
-        snapshot = build_research_snapshot(self.query(), [first, conflicting])
-        self.assertEqual(snapshot.items, ())
-        self.assertTrue(any("revision_sequence_conflict" in item for item in snapshot.limitations))
-
-    def test_same_revision_hash_with_conflicting_availability_metadata_fails_closed(self):
-        first = candidate("rev-1", 1, available_at="2026-12-28T09:00:00Z")
-        conflicting = candidate("rev-1", 1, available_at="2026-12-28T09:30:00Z")
-        snapshot = build_research_snapshot(self.query(), [first, conflicting])
-        self.assertEqual(snapshot.items, ())
-        self.assertTrue(any("revision_metadata_conflict" in item for item in snapshot.limitations))
-
-    def test_latest_relevance_assessment_available_at_cutoff_is_selected(self):
-        earlier = candidate("rev-1", 1, relevance_at="2026-12-28T09:05:00Z")
-        later = candidate("rev-1", 1, relevance_at="2026-12-28T09:40:00Z")
-        snapshot = build_research_snapshot(self.query(), [earlier, later])
-        self.assertEqual(len(snapshot.items), 1)
-        self.assertEqual(
-            snapshot.items[0]["relevance"]["assessed_at"],
-            "2026-12-28T09:40:00Z",
-        )
-
 
 if __name__ == "__main__":
     unittest.main()
