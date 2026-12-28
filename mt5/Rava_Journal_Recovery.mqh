@@ -668,12 +668,6 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
                   return false;
                }
                prior_exit_volume += volume;
-               if(prior_event.order_id == current.order_id &&
-                  prior_event.position_id != current.position_id)
-               {
-                  reason = "exit order ticket is ambiguously assigned";
-                  return false;
-               }
             }
          }
          if(!matching_entry_found)
