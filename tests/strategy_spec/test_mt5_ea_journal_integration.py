@@ -78,7 +78,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         handler = EA[EA.index("void OnTradeTransaction("):]
         self.assertIn("ServerUtcOffsetSeconds()", handler)
         self.assertIn("IsoUtcFromServerMilliseconds(", handler)
-        self.assertIn("string event_time = IsoUtc(TimeTradeServer())", handler)
+        self.assertIn("string event_time = CurrentUtcIso()", handler)
         self.assertIn("deal_time_utc", handler)
         self.assertIn("deal_server_utc_offset_seconds", handler)
         self.assertNotIn("IsoUtc((datetime)(deal_time_msc / 1000))", handler)
