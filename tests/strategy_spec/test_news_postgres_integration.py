@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "news-intelligence"))
 from postgres_repository import PostgresNewsRepository, StaleCheckpointError
 from translation import TranslationArtifact
 from translation_repository import PostgresTranslationRepository
+from read_api import PostgresNewsReadRepository
 
 
 DATABASE_URL = os.environ.get("RNI_TEST_DATABASE_URL")
@@ -156,6 +157,41 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(count, 1)
 
+
+    async def test_read_repository_returns_exact_jsonb_source_and_translation(self):
+        await self.repository.commit_batch(
+            self.provider_id, [self.record("story-read")], [],
+            next_cursor=None, health=self.health(), expected_cursor=None,
+        )
+        reader = PostgresNewsReadRepository(self.pool)
+        source = await reader.get_revision(self.provider_id, "story-read", "rev-1")
+        self.assertIsInstance(source, dict)
+        self.assertEqual(source["provider_item_id"], "story-read")
+        self.assertIsNone(await reader.get_revision(self.provider_id, "story-read", "missing"))
+
+        translation = TranslationArtifact(
+            translation_id=str(uuid4()),
+            idempotency_key="f" * 64,
+            source_id=f"{self.provider_id}:story-read",
+            provider_id=self.provider_id,
+            provider_item_id="story-read",
+            source_revision="rev-1",
+            source_text_hash="e" * 64,
+            source_language="en",
+            target_language="fa",
+            translated_text="ترجمهٔ آزمایشی",
+            engine_id="fixture-translator",
+            engine_version="1.0",
+            glossary_version="fa-finance-1.0.0",
+            translated_at="2026-12-28T12:00:00Z",
+            quality_status="integrity_passed",
+            review_status="pending",
+        )
+        await PostgresTranslationRepository(self.pool).append_translation(translation)
+        rows = await reader.list_translations(self.provider_id, "story-read", "rev-1")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["translated_text"], "ترجمهٔ آزمایشی")
+        self.assertEqual(rows[0]["provider_item_id"], "story-read")
 
     async def test_translation_repository_is_idempotent_and_appends_human_revision(self):
         await self.repository.commit_batch(
