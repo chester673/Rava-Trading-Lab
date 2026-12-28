@@ -197,7 +197,7 @@ This Python helper is an offline orchestration oracle, not the EA's production s
 
 ### Native MQL5 CSV projection implementation (offline source only)
 
-The branch now contains `mt5/Rava_Journal_Csv.mqh`. It projects the validated journal into the same 14-column request and 21-column fill schemas used by the Python collector contracts:
+The branch now contains `mt5/Rava_Journal_Csv.mqh`. It projects the validated journal into the same 14-column request and 24-column fill schemas used by the current Python collector contracts:
 
 - Request rows are reconstructed from `REQUEST_PREPARED` plus the exact `ORDER_BOUND` / `ORDER_RECOVERED` event for that local request.
 - Each `DEAL_RECORDED` event produces its own fill row. Partial deals are not aggregated or collapsed.
