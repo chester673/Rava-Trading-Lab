@@ -203,7 +203,7 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
             source.index("bool RavaNativeValidateOwnedDealClaims("):
             source.index("bool RavaReconcileBrokerSnapshot(")
         ]
-        for token in ("snapshot.historical_deals", "expected_magic", "RAVA_SYMBOL",
+        for token in ("snapshot.historical_deals", "expected_magic", "\"XAUUSD\"",
                       "claimed_order_tickets", "return false"):
             self.assertIn(token, helper)
         reconcile = source[
