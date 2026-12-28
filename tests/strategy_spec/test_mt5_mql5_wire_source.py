@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MT5_DIR = ROOT / "mt5"
 sys.path.insert(0, str(ROOT / "strategy-spec"))
 
-from mt5_execution_journal import replay_journal
+from mt5_execution_journal import MT5_JOURNAL_FIELDS, replay_journal
 
 
 class MQL5JournalWireSourceTests(unittest.TestCase):
@@ -80,21 +80,32 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             with self.subTest(required=required):
                 self.assertIn(required, source)
 
-        keys = [
-            "account_mode", "account_type", "ask", "bid", "broker",
-            "client_tag", "deal_id", "deal_time_msc", "event_id",
-            "event_time_utc", "event_type", "fill_price",
-            "fill_volume_lots", "local_request_id", "order_id",
-            "pip_size", "request_time_utc", "requested_volume_lots",
-            "role", "session", "side", "state", "symbol",
-            "volatility_regime",
-        ]
-        self.assertEqual(keys, sorted(keys))
+        keys = sorted((*MT5_JOURNAL_FIELDS, "state"))
         emitted = re.findall(
-            r'RavaJsonAppendStringField\(event_json, "([^"]+)"',
+            r'RavaJsonAppendStringField\\(event_json, "([^"]+)"',
             source,
         )
         self.assertEqual(emitted, keys)
+
+    def test_event_serializer_validates_each_python_event_type_contract(self):
+        source = (MT5_DIR / "Rava_Journal_Event.mqh").read_text(encoding="utf-8")
+        required_contract_markers = (
+            "RavaJournalEventContractValid",
+            'event.event_type == "REQUEST_PREPARED"',
+            'event.event_type == "ORDER_BOUND"',
+            'event.event_type == "ORDER_RECOVERED"',
+            'event.event_type == "DEAL_RECORDED"',
+            'event.event_type == "REQUEST_STATE"',
+            'event.account_mode == "demo"',
+            'event.symbol == "XAUUSD"',
+            'event.state == "finalized"',
+            "RavaJournalRequired(event.local_request_id)",
+        )
+        for marker in required_contract_markers:
+            with self.subTest(marker=marker):
+                self.assertIn(marker, source)
+        self.assertIn("if(!RavaJournalEventContractValid(event))", source)
+
 
 if __name__ == "__main__":
     unittest.main()
