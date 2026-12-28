@@ -220,6 +220,7 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
             source_text=source,
             corrected_text="شاخص قیمت USD به میزان 2.0% افزایش یافت.",
             reviewer_id="reviewer-1", now=self.now, glossary=self.glossary,
+            translation_permitted=True,
         )
         self.assertEqual(corrected.revision, 2)
         self.assertEqual(corrected.supersedes_translation_id, initial.translation_id)

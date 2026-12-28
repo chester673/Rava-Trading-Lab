@@ -269,8 +269,15 @@ async def append_human_correction(
     now: datetime,
     protected_entities=(),
     glossary: Glossary | None = None,
+    translation_permitted: bool | None = None,
 ) -> TranslationArtifact:
-    """Append a human-reviewed translation revision; never mutate source or prior revision."""
+    """Append a human-reviewed translation revision; never mutate source or prior revision.
+
+    A new derived translation revision requires explicit current permission;
+    an earlier translation's authorization is not carried forward implicitly.
+    """
+    if translation_permitted is not True:
+        raise PermissionError("human translation correction requires explicit permitted rights")
     if not isinstance(reviewer_id, str) or not reviewer_id.strip():
         raise ValueError("reviewer_id must be a non-empty string")
     if not isinstance(corrected_text, str) or not corrected_text.strip():
