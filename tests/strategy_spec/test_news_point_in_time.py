@@ -115,6 +115,24 @@ class NewsPointInTimeTests(unittest.TestCase):
         )
         self.assertEqual(a.dataset_version, b.dataset_version)
 
+    def test_research_service_loads_candidates_and_source_coverage(self):
+        class Repository:
+            async def list_research_candidates(self, instrument_id):
+                self.instrument_id = instrument_id
+                return [candidate("rev-1", 1)]
+
+            async def get_source_coverage(self, instrument_id):
+                return [{"provider_id": "licensed-fixture", "fresh": True}]
+
+        from research import NewsResearchService
+        repository = Repository()
+        snapshot = __import__("asyncio").run(
+            NewsResearchService(repository).get_available_news(self.query())
+        )
+        self.assertEqual(repository.instrument_id, "fx-eurusd")
+        self.assertEqual(len(snapshot.items), 1)
+        self.assertEqual(snapshot.source_coverage[0]["provider_id"], "licensed-fixture")
+
     def test_decision_time_must_be_timezone_aware(self):
         with self.assertRaises(ValueError):
             NewsResearchQuery("fx-eurusd", datetime(2026, 12, 28, 10, 0))
