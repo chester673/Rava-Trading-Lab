@@ -6,7 +6,9 @@
 #ifndef RAVA_JOURNAL_WIRE_MQH
 #define RAVA_JOURNAL_WIRE_MQH
 
-#define RAVA_JOURNAL_SCHEMA_VERSION 1
+#ifndef RAVA_JOURNAL_SCHEMA_VERSION
+#define RAVA_JOURNAL_SCHEMA_VERSION 2
+#endif
 #define RAVA_JOURNAL_FILE "Rava_XAUUSD_journal.bin"
 
 bool RavaBytesToLowerHex(const uchar &bytes[], string &hex)
