@@ -8,7 +8,7 @@
 #include "Rava_Journal_Recovery.mqh"
 
 #define RAVA_REQUEST_CSV_FIELD_COUNT 14
-#define RAVA_FILL_CSV_FIELD_COUNT 21
+#define RAVA_FILL_CSV_FIELD_COUNT 24
 
 #define RAVA_REQUEST_CSV_FILE "Rava_XAUUSD_requests.csv"
 #define RAVA_FILL_CSV_FILE "Rava_XAUUSD_fills.csv"
@@ -107,6 +107,9 @@ string RavaCsvFillHeader()
    fields[18] = "order_role";
    fields[19] = "request_time_utc";
    fields[20] = "deal_time_msc";
+   fields[21] = "deal_time_utc";
+   fields[22] = "deal_server_utc_offset_seconds";
+   fields[23] = "deal_time_utc_status";
    return RavaCsvBuildRow(fields, RAVA_FILL_CSV_FIELD_COUNT);
 }
 
@@ -299,6 +302,18 @@ bool RavaCsvFillRow(const RavaJournalReplayResult &journal,
    fields[18] = prepared.role;
    fields[19] = prepared.request_time_utc;
    fields[20] = deal_event.deal_time_msc;
+   if(deal_event.schema_version == 1)
+   {
+      fields[21] = "";
+      fields[22] = "";
+      fields[23] = "unknown";
+   }
+   else
+   {
+      fields[21] = deal_event.deal_time_utc;
+      fields[22] = deal_event.deal_server_utc_offset_seconds;
+      fields[23] = deal_event.deal_time_utc_status;
+   }
    row = RavaCsvBuildRow(fields, RAVA_FILL_CSV_FIELD_COUNT);
    return true;
 }
@@ -377,7 +392,7 @@ bool RavaCsvStageFill(const RavaJournalReplayResult &journal,
                       string &reason)
 {
    string content =
-      "timestamp,broker,account_type,account_mode,symbol,session,side,execution_type,bid,ask,reference_price,fill_price,spread_price,volume_lots,pip_size,volatility_regime,deal_id,order_id,order_role,request_time_utc,deal_time_msc\n";
+      "timestamp,broker,account_type,account_mode,symbol,session,side,execution_type,bid,ask,reference_price,fill_price,spread_price,volume_lots,pip_size,volatility_regime,deal_id,order_id,order_role,request_time_utc,deal_time_msc,deal_time_utc,deal_server_utc_offset_seconds,deal_time_utc_status\n";
    for(int i = 0; i < ArraySize(journal.events); i++)
    {
       if(journal.events[i].event_type != "DEAL_RECORDED")
