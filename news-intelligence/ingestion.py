@@ -37,6 +37,8 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
 
     # Rights are checked before any provider fetch or content collection.
     provider.assert_enabled()
+    rights_classification = provider.get_rights_classification()
+    connector_version = provider.connector_version
     stored_cursor = await repository.get_cursor(provider_id)
     if stored_cursor is not None and stored_cursor != cursor:
         raise IngestionError("requested cursor does not match the persisted provider checkpoint")
@@ -70,16 +72,9 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
             record = normalize_provider_item(
                 provider_item,
                 provider_id=provider_id,
-                connector_version="fixture/1.0.0",
+                connector_version=connector_version,
                 first_seen_at=observed_at,
-                rights_classification=provider_item.payload.get(
-                    "rights_classification",
-                    {
-                        "collection": "permitted", "storage": "permitted",
-                        "translation": "unknown", "display": "unknown",
-                        "redistribution": "prohibited",
-                    },
-                ),
+                rights_classification=rights_classification,
             )
         except (NewsContractError, TypeError, ValueError, KeyError) as exc:
             await repository.quarantine(provider_item, exc)
