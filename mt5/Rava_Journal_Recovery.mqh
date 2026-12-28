@@ -778,6 +778,14 @@ bool RavaJournalValidateReplay(const RavaJournalReplayResult &result,
                reason = "position identifier maps to multiple parent entry requests";
                return false;
             }
+            if(current.schema_version == 3 &&
+               result.events[prior].event_type == "DEAL_RECORDED" &&
+               result.events[prior].local_request_id == current.local_request_id &&
+               result.events[prior].position_id != current.position_id)
+            {
+               reason = "one entry request maps to multiple position identifiers";
+               return false;
+            }
          }
          if(current.schema_version == 3 &&
             result.events[prepared_index].role != "entry")
