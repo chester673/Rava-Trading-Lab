@@ -26,7 +26,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
     def test_timed_exit_is_prepared_before_position_close(self):
         close = EA[EA.index("bool SubmitTimedClose("):EA.index("void ManageOurPosition()")]
         self.assertIn("AppendPreparedRequest(", close)
-        self.assertLess(close.index("AppendPreparedRequest("), close.index("g_trade.PositionClose("))
+        self.assertLess(close.index("AppendPreparedRequest("), close.index("OrderSend(request, result)"))
 
     def test_order_binding_is_journaled_after_acceptance(self):
         entry = EA[EA.index("void TrySubmitExperiment()"):EA.index("int OnInit()")]
@@ -85,6 +85,11 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         close = EA[EA.index("bool SubmitTimedClose("):EA.index("void ManageOurPosition()")]
         self.assertIn("IsFokCloseSupported()", close)
         self.assertLess(close.index("IsFokCloseSupported()"), close.index("AppendPreparedRequest("))
+        helper = EA[EA.index("bool IsFokCloseSupported()"):EA.index("bool ValidateConfiguration()")]
+        self.assertIn("SYMBOL_TRADE_EXECUTION_REQUEST", helper)
+        self.assertIn("SYMBOL_TRADE_EXECUTION_INSTANT", helper)
+        self.assertIn("SYMBOL_FILLING_MODE", helper)
+        self.assertIn("SYMBOL_FILLING_FOK", helper)
 
 if __name__ == "__main__":
     unittest.main()
