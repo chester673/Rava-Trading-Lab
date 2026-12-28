@@ -57,6 +57,7 @@ class FakeReadRepository:
 class NewsReadServiceTests(unittest.TestCase):
     def test_article_requires_explicit_storage_and_display_rights(self):
         for rights in (
+            {"collection": "unknown"},
             {"storage": "unknown"},
             {"storage": "limited"},
             {"display": "unknown"},
