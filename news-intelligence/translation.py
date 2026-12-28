@@ -241,6 +241,7 @@ async def translate_text(
             translated_at=translated_at,
             quality_status="unavailable",
             review_status="pending",
+            rights_attestation_json=attestation_json,
         )
 
     integrity = validate_translation_integrity(
