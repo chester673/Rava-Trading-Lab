@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 from hashlib import sha256
 import json
 from types import MappingProxyType
@@ -29,7 +30,7 @@ class NewsResearchQuery:
             or self.decision_time.utcoffset() is None
         ):
             raise ValueError("decision_time must be timezone-aware")
-        if self.mode not in {"strict_point_in_time", "historical_estimate"}:
+        if not isinstance(self.mode, str) or self.mode not in {"strict_point_in_time", "historical_estimate"}:
             raise ValueError("unsupported point-in-time query mode")
 
 
@@ -80,6 +81,10 @@ def _jsonable(value: Any):
         return [_jsonable(item) for item in value]
     if isinstance(value, datetime):
         return _iso(value)
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if hasattr(value, "hex") and value.__class__.__name__ == "UUID":
+        return str(value)
     return value
 
 
@@ -115,7 +120,7 @@ def build_research_snapshot(
     cutoff = query.decision_time.astimezone(timezone.utc)
     cutoff_iso = _iso(cutoff)
     limitations: set[str] = set()
-    eligible: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {}
+    eligible: dict[tuple[str, str], tuple[int, dict[str, Any], str]] = {}
 
     for candidate in candidates:
         if not isinstance(candidate, dict):
@@ -162,7 +167,7 @@ def build_research_snapshot(
 
         key = (provider_id, item_id)
         current = eligible.get(key)
-        candidate_key = json.dumps(_jsonable(candidate), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        candidate_key = json.dumps(_jsonable(candidate), sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
         if current is None or sequence > current[0]:
             eligible[key] = (sequence, candidate, candidate_key)
         elif sequence == current[0]:
@@ -225,7 +230,7 @@ def build_research_snapshot(
                 key=lambda row: (
                     row.get("horizon_minutes", 0),
                     row.get("market_data_source", ""),
-                    json.dumps(_jsonable(row), sort_keys=True, ensure_ascii=False, separators=(",", ":")),
+                    json.dumps(_jsonable(row), sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str),
                 ),
             )),
         })
@@ -237,7 +242,7 @@ def build_research_snapshot(
         coverage_items.append(_jsonable(dict(item)))
     normalized_coverage = tuple(sorted(
         coverage_items,
-        key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False, separators=(",", ":")),
+        key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str),
     ))
     normalized_items = tuple(_jsonable(item) for item in items)
     normalized_limitations = tuple(sorted(limitations))
@@ -249,7 +254,7 @@ def build_research_snapshot(
         "source_coverage": normalized_coverage,
         "limitations": normalized_limitations,
     }
-    encoded = json.dumps(manifest, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    encoded = json.dumps(manifest, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     version = sha256(encoded.encode("utf-8")).hexdigest()
 
     return NewsResearchSnapshot(
