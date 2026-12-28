@@ -78,6 +78,50 @@ class NativeJournalReaderSourceTests(unittest.TestCase):
             "native journal recovery golden script is missing",
         )
 
+    def test_broker_snapshot_exposes_active_orders_history_and_deals(self):
+        source = self.recovery_source()
+        for token in (
+            "class RavaBrokerOrder",
+            "class RavaBrokerDeal",
+            "class RavaBrokerSnapshot",
+            "active_orders",
+            "historical_orders",
+            "historical_deals",
+            "bool RavaCollectBrokerHistory(",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+
+    def test_broker_snapshot_checks_history_selection_and_all_property_reads(self):
+        source = self.recovery_source()
+        for token in (
+            "HistorySelect(0, TimeCurrent())",
+            "OrdersTotal()",
+            "OrderGetTicket(",
+            "HistoryOrdersTotal()",
+            "HistoryOrderGetTicket(",
+            "HistoryDealsTotal()",
+            "HistoryDealGetTicket(",
+            "OrderGetString(",
+            "OrderGetInteger(",
+            "OrderGetDouble(",
+            "HistoryOrderGetString(",
+            "HistoryOrderGetInteger(",
+            "HistoryOrderGetDouble(",
+            "HistoryDealGetString(",
+            "HistoryDealGetInteger(",
+            "HistoryDealGetDouble(",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, source)
+
+    def test_broker_history_enumeration_does_not_reset_selected_lists(self):
+        source = self.recovery_source()
+        self.assertNotIn("HistoryOrderSelect(", source)
+        self.assertNotIn("HistoryDealSelect(", source)
+        self.assertRegex(source, r"(?i)(zero|0).{0,80}(ticket|history)")
+        self.assertRegex(source, r"(?i)(property|read).{0,100}(fail|failed|unavailable)")
+
     def test_event_serializer_preserves_utf16_surrogate_pairs(self):
         source = EVENT.read_text(encoding="utf-8")
         self.assertRegex(source, r"(?i)(surrogate|high_surrogate|low_surrogate)")
