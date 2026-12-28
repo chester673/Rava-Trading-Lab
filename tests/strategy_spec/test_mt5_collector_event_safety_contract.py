@@ -43,9 +43,17 @@ class MT5CollectorEventSafetyContractTests(unittest.TestCase):
             "Broker exits must resolve through exact position lineage.",
         )
         self.assertIn(
-            "owned broker exit has no unique parent position lineage",
+            "RecoverUnmatchedLiveExit(trans.deal, order_id, position_id, magic)",
             self.handler,
+            "An out-of-order exit must trigger exact broker-history reconciliation.",
         )
+        recovery = self.source[
+            self.source.index("bool RecoverUnmatchedLiveExit("):
+            self.source.index("void OnTradeTransaction(")
+        ]
+        self.assertIn("deal_magic == MagicNumber", recovery)
+        self.assertIn("recovered owned exit has no unique parent position lineage", recovery)
+        self.assertIn("RavaRunNativeStartupRecovery(", recovery)
 
 
 if __name__ == "__main__":
