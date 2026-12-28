@@ -52,6 +52,8 @@ def resolve_translation_rights(
     rights = evaluated.get("content_rights", {}).get(content_type)
     if not isinstance(rights, Mapping):
         raise PermissionError("provider has no reviewed rights for this translation content type")
+    if rights.get("collection") != "permitted":
+        raise PermissionError("provider lacks explicit collection permission for translation source")
     if rights.get("translation") != "permitted":
         raise PermissionError("provider lacks explicit translation permission")
     if rights.get("storage") != "permitted":
