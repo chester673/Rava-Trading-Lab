@@ -154,12 +154,14 @@ class ProviderAdapterTests(unittest.TestCase):
                         capability, provider_id="fixture", content_type="news_article"
                     )
 
-        capability = approved_capability()
-        capability["content_rights"][0]["storage"] = "limited"
-        with self.assertRaises(PermissionError):
-            resolve_translation_rights(
-                capability, provider_id="fixture", content_type="news_article"
-            )
+        for field in ("collection", "storage"):
+            capability = approved_capability()
+            capability["content_rights"][0][field] = "unknown"
+            with self.subTest(field=field):
+                with self.assertRaises(PermissionError):
+                    resolve_translation_rights(
+                        capability, provider_id="fixture", content_type="news_article"
+                    )
 
     def test_translation_rights_require_exact_provider_and_content_identity(self):
         capability = approved_capability()
