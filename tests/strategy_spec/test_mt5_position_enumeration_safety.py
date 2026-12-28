@@ -26,10 +26,10 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
             "int CountOurPositions(",
         )
         self.assertIn("bool &has_position", body)
-        self.assertRegex(body, r"PositionGetTicket\\(i\\)\\s*;")
-        self.assertRegex(body, r"ticket\\s*==\\s*0")
+        self.assertRegex(body, r"PositionGetTicket\(i\)\s*;")
+        self.assertRegex(body, r"ticket\s*==\s*0")
         self.assertIn("PositionGetString(POSITION_SYMBOL,", body)
-        self.assertRegex(body, r"g_halted\\s*=\\s*true")
+        self.assertRegex(body, r"g_halted\s*=\s*true")
         self.assertRegex(body, r"return false")
         self.assertIn("has_position = true", body)
 
@@ -39,7 +39,7 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
             "void OnTimer()",
         )
         self.assertIn("HasAnyPositionOnSymbol(has_position)", body)
-        self.assertRegex(body, r"if\\s*\\(!HasAnyPositionOnSymbol\\(has_position\\)\\)\\s*return;")
+        self.assertRegex(body, r"if\s*\(!HasAnyPositionOnSymbol\(has_position\)\)\s*return;")
         self.assertIn("if(has_position)", body)
 
     def test_timed_exit_management_halts_on_unreadable_position_properties(self):
@@ -47,11 +47,11 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
             "void ManageOurPosition()",
             "void TrySubmitExperiment()",
         )
-        self.assertRegex(body, r"ticket\\s*==\\s*0")
+        self.assertRegex(body, r"ticket\s*==\s*0")
         self.assertIn("PositionGetString(POSITION_SYMBOL,", body)
         self.assertIn("PositionGetInteger(POSITION_MAGIC,", body)
         self.assertIn("PositionGetInteger(POSITION_TIME,", body)
-        self.assertRegex(body, r"g_halted\\s*=\\s*true")
+        self.assertRegex(body, r"g_halted\s*=\s*true")
         self.assertRegex(body, r"return")
 
 
