@@ -174,6 +174,16 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertEqual(snapshot.items, ())
         self.assertTrue(any("revision_metadata_conflict" in item for item in snapshot.limitations))
 
+    def test_latest_relevance_assessment_available_at_cutoff_is_selected(self):
+        earlier = candidate("rev-1", 1, relevance_at="2026-12-28T09:05:00Z")
+        later = candidate("rev-1", 1, relevance_at="2026-12-28T09:40:00Z")
+        snapshot = build_research_snapshot(self.query(), [earlier, later])
+        self.assertEqual(len(snapshot.items), 1)
+        self.assertEqual(
+            snapshot.items[0]["relevance"]["assessed_at"],
+            "2026-12-28T09:40:00Z",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
