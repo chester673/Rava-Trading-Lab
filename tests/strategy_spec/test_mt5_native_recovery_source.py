@@ -264,5 +264,17 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         self.assertIn("RavaRebuildRecoveredCsvs(", source)
 
 
+    def test_native_fill_projection_has_exactly_21_columns(self):
+        source = self.csv_source()
+        self.assertIn("#define RAVA_FILL_CSV_FIELD_COUNT 21", source)
+        self.assertIn("RavaCsvBuildRow(fields, RAVA_FILL_CSV_FIELD_COUNT)", source)
+
+    def test_native_recovered_fill_timestamp_comes_from_deal_time(self):
+        source = self.csv_source()
+        self.assertIn("RavaCsvDealTimestampUtc", source)
+        self.assertIn("deal_event.deal_time_msc", source)
+        self.assertIn("fields[0] = deal_timestamp", source)
+
+
 if __name__ == "__main__":
     unittest.main()
