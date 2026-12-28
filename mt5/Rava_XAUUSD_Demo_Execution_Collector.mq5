@@ -826,7 +826,19 @@ bool CountOurPositions(int &count)
          return false;
       }
       if(symbol == RAVA_SYMBOL && (ulong)magic == MagicNumber)
+      {
+         long position_identifier = 0;
+         int entry_snapshot_index = -1;
+         if(!PositionGetInteger(POSITION_IDENTIFIER, position_identifier) ||
+            position_identifier <= 0 ||
+            !FindEntrySnapshotByPositionId(position_identifier, entry_snapshot_index))
+         {
+            g_halted = true;
+            Print("Rava collector halted: owned open position has no exact journaled POSITION_IDENTIFIER lineage.");
+            return false;
+         }
          count++;
+      }
    }
    return true;
 }
@@ -1036,6 +1048,7 @@ void ManageOurPosition()
       string symbol = "";
       long magic = 0;
       long opened_value = 0;
+      long position_identifier = 0;
       if(!PositionGetString(POSITION_SYMBOL, symbol) || symbol == "" ||
          !PositionGetInteger(POSITION_MAGIC, magic) ||
          !PositionGetInteger(POSITION_TIME, opened_value))
@@ -1046,6 +1059,16 @@ void ManageOurPosition()
       }
       if(symbol != RAVA_SYMBOL || (ulong)magic != MagicNumber)
          continue;
+
+      int entry_snapshot_index = -1;
+      if(!PositionGetInteger(POSITION_IDENTIFIER, position_identifier) ||
+         position_identifier <= 0 ||
+         !FindEntrySnapshotByPositionId(position_identifier, entry_snapshot_index))
+      {
+         g_halted = true;
+         Print("Rava collector halted: live owned position has no exact journaled POSITION_IDENTIFIER lineage.");
+         return;
+      }
 
       datetime opened = (datetime)opened_value;
       if((TimeCurrent() - opened) >= HoldSeconds && !g_timed_close_submitted)
@@ -1220,6 +1243,14 @@ int OnInit()
          return INIT_FAILED;
       }
    }
+   int verified_owned_positions = 0;
+   if(!CountOurPositions(verified_owned_positions))
+   {
+      Print("Rava collector halted: open position identifiers could not be reconciled to journal lineage.");
+      RavaExecutionLockRelease();
+      return INIT_FAILED;
+   }
+
    g_timed_close_submitted = recovery.timed_close_submitted;
    g_timed_close_order_id = recovery.timed_close_order_id;
    g_recovered_entry_request_count = recovery.entry_request_count;
