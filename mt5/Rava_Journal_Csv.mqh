@@ -8,7 +8,7 @@
 #include "Rava_Journal_Recovery.mqh"
 
 #define RAVA_REQUEST_CSV_FIELD_COUNT 14
-#define RAVA_FILL_CSV_FIELD_COUNT 22
+#define RAVA_FILL_CSV_FIELD_COUNT 21
 
 #define RAVA_REQUEST_CSV_FILE "Rava_XAUUSD_requests.csv"
 #define RAVA_FILL_CSV_FILE "Rava_XAUUSD_fills.csv"
@@ -53,7 +53,10 @@ string RavaCsvBuildRow(const string &fields[], const int count)
 
 bool RavaCsvRequired(const string value)
 {
-   return (StringLen(value) > 0 && StringLen(value) == StringLen(StringTrimLeft(StringTrimRight(value))));
+   string normalized = value;
+   StringTrimLeft(normalized);
+   StringTrimRight(normalized);
+   return (StringLen(normalized) > 0);
 }
 
 bool RavaCsvPositiveNumber(const string value, double &parsed)
@@ -222,11 +225,7 @@ bool RavaCsvFillRow(const RavaJournalReplayResult &journal,
    fields[18] = prepared.role;
    fields[19] = prepared.request_time_utc;
    fields[20] = deal_event.deal_time_msc;
-   fields[21] = "";
-   // The Python CSV contract has 21 fields; the extra slot is deliberately
-   // removed below so the emitted header and every row remain exactly aligned.
-   ArrayResize(fields, 21);
-   row = RavaCsvBuildRow(fields, 21);
+   row = RavaCsvBuildRow(fields, RAVA_FILL_CSV_FIELD_COUNT);
    return true;
 }
 
@@ -335,7 +334,16 @@ bool RavaRebuildRequestCsv(const RavaJournalReplayResult &journal,
       reason = "could not remove stale request CSV staging file";
       return false;
    }
-   return RavaCsvStageRequest(journal, reason);
+   if(!RavaCsvStageRequest(journal, reason))
+      return false;
+   if(!FileMove(RAVA_REQUEST_CSV_STAGE, 0, RAVA_REQUEST_CSV_FILE, FILE_REWRITE))
+   {
+      reason = "could not replace request CSV destination; error=" +
+               (string)GetLastError();
+      FileDelete(RAVA_REQUEST_CSV_STAGE);
+      return false;
+   }
+   return true;
 }
 
 bool RavaRebuildFillCsv(const RavaJournalReplayResult &journal,
@@ -354,7 +362,16 @@ bool RavaRebuildFillCsv(const RavaJournalReplayResult &journal,
       reason = "could not remove stale fill CSV staging file";
       return false;
    }
-   return RavaCsvStageFill(journal, reason);
+   if(!RavaCsvStageFill(journal, reason))
+      return false;
+   if(!FileMove(RAVA_FILL_CSV_STAGE, 0, RAVA_FILL_CSV_FILE, FILE_REWRITE))
+   {
+      reason = "could not replace fill CSV destination; error=" +
+               (string)GetLastError();
+      FileDelete(RAVA_FILL_CSV_STAGE);
+      return false;
+   }
+   return true;
 }
 
 // Both complete projections are staged and flushed before either destination
