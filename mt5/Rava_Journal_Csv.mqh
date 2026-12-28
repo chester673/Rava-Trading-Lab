@@ -24,8 +24,20 @@ string RavaCsvEscapeField(const string value)
       ushort ch = (ushort)StringGetCharacter(value, i);
       if(ch == 34)
       {
-         escaped += "\"\"";
+         // RFC-style CSV escaping doubles an embedded quote: "".
+         escaped += "\\\"\\\"";
          quote = true;
+      }
+      else if(ch >= 0xD800 && ch <= 0xDBFF && i + 1 < StringLen(value))
+      {
+         ushort low = (ushort)StringGetCharacter(value, i + 1);
+         if(low >= 0xDC00 && low <= 0xDFFF)
+         {
+            escaped += StringSubstr(value, i, 2);
+            i++;
+         }
+         else
+            escaped += StringSubstr(value, i, 1);
       }
       else
       {
@@ -35,7 +47,7 @@ string RavaCsvEscapeField(const string value)
       }
    }
    if(quote)
-      return "\"" + escaped + "\"";
+      return "\\"" + escaped + "\\"";
    return escaped;
 }
 
@@ -81,6 +93,19 @@ bool RavaCsvPositiveNumber(const string value, double &parsed)
    return (MathIsValidNumber(parsed) && parsed > 0.0);
 }
 
+bool RavaCsvNonNegativeInteger(const string value)
+{
+   if(!RavaCsvRequired(value))
+      return false;
+   for(int i = 0; i < StringLen(value); i++)
+   {
+      ushort ch = (ushort)StringGetCharacter(value, i);
+      if(ch < 48 || ch > 57)
+         return false;
+   }
+   return true;
+}
+
 string RavaCsvDealTimestampUtc(const string deal_time_msc)
 {
    if(!RavaCsvNonNegativeInteger(deal_time_msc))
@@ -93,19 +118,6 @@ string RavaCsvDealTimestampUtc(const string deal_time_msc)
    StringReplace(timestamp, ".", "-");
    StringReplace(timestamp, " ", "T");
    return timestamp + "Z";
-}
-
-bool RavaCsvNonNegativeInteger(const string value)
-{
-   if(!RavaCsvRequired(value))
-      return false;
-   for(int i = 0; i < StringLen(value); i++)
-   {
-      ushort ch = (ushort)StringGetCharacter(value, i);
-      if(ch < 48 || ch > 57)
-         return false;
-   }
-   return true;
 }
 
 bool RavaCsvFindPrepared(const RavaJournalReplayResult &journal,
