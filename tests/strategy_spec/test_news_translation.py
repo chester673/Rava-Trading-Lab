@@ -172,6 +172,17 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first.engine_version, "1.2.3")
         self.assertEqual(first.glossary_version, "fa-finance-1.0.0")
 
+    async def test_boolean_translation_flag_without_revision_bound_rights_evidence_is_rejected(self):
+        source = "USD rose 2.0%."
+        provider = FakeTranslationProvider("USD دو درصد رشد کرد.")
+        with self.assertRaises(PermissionError):
+            await translate_text(
+                make_request(source), source, provider, self.glossary,
+                FakeTranslationRepository(), translation_permitted=True,
+                now=self.now,
+            )
+        self.assertEqual(provider.calls, 0)
+
     async def test_translation_is_blocked_without_explicit_translation_right(self):
         source = "USD rose 2.0%."
         provider = FakeTranslationProvider("USD دو درصد رشد کرد.")
