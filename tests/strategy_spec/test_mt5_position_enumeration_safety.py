@@ -39,7 +39,7 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
             "void ManageOurPosition()",
         )
         self.assertIn("CountOurPositions(remaining_positions)", body)
-        self.assertRegex(body, r"if\\s*\\(!CountOurPositions\\(remaining_positions\\)\\)\\s*return false;")
+        self.assertRegex(body, r"if\s*\(!CountOurPositions\(remaining_positions\)\)\s*return false;")
         self.assertIn("if(remaining_positions > 0)", body)
 
     def test_entry_submission_aborts_when_position_enumeration_is_unreliable(self):
@@ -57,13 +57,13 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
             "bool SubmitTimedClose(",
         )
         self.assertIn("int &count", body)
-        self.assertRegex(body, r"PositionGetTicket\\(i\\)")
-        self.assertRegex(body, r"ticket\\s*==\\s*0")
+        self.assertRegex(body, r"PositionGetTicket\(i\)")
+        self.assertRegex(body, r"ticket\s*==\s*0")
         self.assertIn("PositionGetString(POSITION_SYMBOL,", body)
         self.assertIn("PositionGetInteger(POSITION_MAGIC,", body)
-        self.assertRegex(body, r"g_halted\\s*=\\s*true")
+        self.assertRegex(body, r"g_halted\s*=\s*true")
         self.assertRegex(body, r"return false")
-        self.assertRegex(body, r"count\\+\\+")
+        self.assertRegex(body, r"count\+\+")
 
     def test_timed_exit_management_halts_on_unreadable_position_properties(self):
         body = self.function_body(
