@@ -81,5 +81,18 @@ class MT5ExecutionLockSourceTests(unittest.TestCase):
         self.assertLess(early_return, on_init.index("EventSetTimer("))
 
 
+    def test_timer_fails_closed_if_lock_handle_is_invalid(self):
+        source = self.ea_source()
+        timer = source[source.index("void OnTimer()"):source.index("// Reconcile an exit callback")]
+        self.assertIn("g_rava_execution_lock_handle == INVALID_HANDLE", timer)
+        self.assertIn("g_halted = true", timer)
+
+    def test_trade_transaction_callback_fails_closed_if_lock_handle_is_invalid(self):
+        source = self.ea_source()
+        callback = source[source.index("void OnTradeTransaction("):]
+        self.assertIn("g_rava_execution_lock_handle == INVALID_HANDLE", callback)
+        self.assertIn("g_halted = true", callback)
+
+
 if __name__ == "__main__":
     unittest.main()
