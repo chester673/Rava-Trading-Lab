@@ -629,4 +629,306 @@ bool RavaJournalReplay(RavaJournalReplayResult &result,
    return true;
 }
 
+
+
+// Normalized broker evidence. Active orders are kept separate from historical
+// orders; a deal remains an individual execution, including partial fills.
+class RavaBrokerOrder
+{
+public:
+   ulong ticket;
+   string comment;
+   string symbol;
+   long order_type;
+   double initial_volume;
+   double current_volume;
+   long order_state;
+   long magic_number;
+   bool is_active;
+};
+
+class RavaBrokerDeal
+{
+public:
+   ulong ticket;
+   ulong order_ticket;
+   string symbol;
+   long deal_type;
+   double volume;
+   double price;
+   long time_msc;
+   long magic_number;
+};
+
+class RavaBrokerSnapshot
+{
+public:
+   RavaBrokerOrder active_orders[];
+   RavaBrokerOrder historical_orders[];
+   RavaBrokerDeal historical_deals[];
+};
+
+void RavaBrokerSnapshotReset(RavaBrokerSnapshot &snapshot)
+{
+   ArrayResize(snapshot.active_orders, 0);
+   ArrayResize(snapshot.historical_orders, 0);
+   ArrayResize(snapshot.historical_deals, 0);
+}
+
+bool RavaBrokerAppendOrder(RavaBrokerOrder &target[],
+                           const RavaBrokerOrder &item)
+{
+   int count = ArraySize(target);
+   if(ArrayResize(target, count + 1) != count + 1)
+      return false;
+   target[count] = item;
+   return true;
+}
+
+bool RavaBrokerAppendDeal(RavaBrokerDeal &target[],
+                          const RavaBrokerDeal &item)
+{
+   int count = ArraySize(target);
+   if(ArrayResize(target, count + 1) != count + 1)
+      return false;
+   target[count] = item;
+   return true;
+}
+
+bool RavaReadActiveBrokerOrder(const ulong ticket,
+                               RavaBrokerOrder &item,
+                               string &reason)
+{
+   if(ticket == 0)
+   {
+      reason = "zero ticket returned while enumerating active orders";
+      return false;
+   }
+
+   string comment = "";
+   string symbol = "";
+   long order_type = -1;
+   long order_state = -1;
+   long magic_number = -1;
+   double initial_volume = 0.0;
+   double current_volume = 0.0;
+
+   if(!OrderGetString(ORDER_COMMENT, comment) ||
+      !OrderGetString(ORDER_SYMBOL, symbol) ||
+      !OrderGetInteger(ORDER_TYPE, order_type) ||
+      !OrderGetInteger(ORDER_STATE, order_state) ||
+      !OrderGetInteger(ORDER_MAGIC, magic_number) ||
+      !OrderGetDouble(ORDER_VOLUME_INITIAL, initial_volume) ||
+      !OrderGetDouble(ORDER_VOLUME_CURRENT, current_volume))
+   {
+      reason = "active order property read failed";
+      return false;
+   }
+
+   if(symbol == "" || !MathIsValidNumber(initial_volume) ||
+      !MathIsValidNumber(current_volume) || initial_volume <= 0.0 ||
+      current_volume < 0.0)
+   {
+      reason = "active order contains invalid normalized properties";
+      return false;
+   }
+
+   item.ticket = ticket;
+   item.comment = comment;
+   item.symbol = symbol;
+   item.order_type = order_type;
+   item.initial_volume = initial_volume;
+   item.current_volume = current_volume;
+   item.order_state = order_state;
+   item.magic_number = magic_number;
+   item.is_active = true;
+   return true;
+}
+
+bool RavaReadHistoricalBrokerOrder(const ulong ticket,
+                                   RavaBrokerOrder &item,
+                                   string &reason)
+{
+   if(ticket == 0)
+   {
+      reason = "zero ticket returned while enumerating historical orders";
+      return false;
+   }
+
+   string comment = "";
+   string symbol = "";
+   long order_type = -1;
+   long order_state = -1;
+   long magic_number = -1;
+   double initial_volume = 0.0;
+   double current_volume = 0.0;
+
+   if(!HistoryOrderGetString(ticket, ORDER_COMMENT, comment) ||
+      !HistoryOrderGetString(ticket, ORDER_SYMBOL, symbol) ||
+      !HistoryOrderGetInteger(ticket, ORDER_TYPE, order_type) ||
+      !HistoryOrderGetInteger(ticket, ORDER_STATE, order_state) ||
+      !HistoryOrderGetInteger(ticket, ORDER_MAGIC, magic_number) ||
+      !HistoryOrderGetDouble(ticket, ORDER_VOLUME_INITIAL, initial_volume) ||
+      !HistoryOrderGetDouble(ticket, ORDER_VOLUME_CURRENT, current_volume))
+   {
+      reason = "historical order property read failed";
+      return false;
+   }
+
+   if(symbol == "" || !MathIsValidNumber(initial_volume) ||
+      !MathIsValidNumber(current_volume) || initial_volume <= 0.0 ||
+      current_volume < 0.0)
+   {
+      reason = "historical order contains invalid normalized properties";
+      return false;
+   }
+
+   item.ticket = ticket;
+   item.comment = comment;
+   item.symbol = symbol;
+   item.order_type = order_type;
+   item.initial_volume = initial_volume;
+   item.current_volume = current_volume;
+   item.order_state = order_state;
+   item.magic_number = magic_number;
+   item.is_active = false;
+   return true;
+}
+
+bool RavaReadHistoricalBrokerDeal(const ulong ticket,
+                                  RavaBrokerDeal &item,
+                                  bool &is_trade_execution,
+                                  string &reason)
+{
+   is_trade_execution = false;
+   if(ticket == 0)
+   {
+      reason = "zero ticket returned while enumerating historical deals";
+      return false;
+   }
+
+   long deal_type = -1;
+   if(!HistoryDealGetInteger(ticket, DEAL_TYPE, deal_type))
+   {
+      reason = "historical deal type property read failed";
+      return false;
+   }
+
+   // Balance, commission, credit and other non-trade ledger entries do not
+   // represent executable fills and have no request/order correlation.
+   if(deal_type != DEAL_TYPE_BUY && deal_type != DEAL_TYPE_SELL)
+      return true;
+
+   ulong order_ticket = 0;
+   long magic_number = -1;
+   long time_msc = -1;
+   string symbol = "";
+   double volume = 0.0;
+   double price = 0.0;
+
+   if(!HistoryDealGetInteger(ticket, DEAL_ORDER, order_ticket) ||
+      !HistoryDealGetInteger(ticket, DEAL_MAGIC, magic_number) ||
+      !HistoryDealGetInteger(ticket, DEAL_TIME_MSC, time_msc) ||
+      !HistoryDealGetString(ticket, DEAL_SYMBOL, symbol) ||
+      !HistoryDealGetDouble(ticket, DEAL_VOLUME, volume) ||
+      !HistoryDealGetDouble(ticket, DEAL_PRICE, price))
+   {
+      reason = "historical deal property read failed";
+      return false;
+   }
+
+   if(order_ticket == 0 || symbol == "" || time_msc < 0 ||
+      !MathIsValidNumber(volume) || !MathIsValidNumber(price) ||
+      volume <= 0.0 || price <= 0.0)
+   {
+      reason = "historical deal contains invalid normalized properties";
+      return false;
+   }
+
+   item.ticket = ticket;
+   item.order_ticket = order_ticket;
+   item.symbol = symbol;
+   item.deal_type = deal_type;
+   item.volume = volume;
+   item.price = price;
+   item.time_msc = time_msc;
+   item.magic_number = magic_number;
+   is_trade_execution = true;
+   return true;
+}
+
+// Capture the broker's currently available evidence without changing it.
+// HistorySelect success is not proof of lifetime-complete broker retention;
+// exact reconciliation must still halt if a prepared request has no match.
+bool RavaCollectBrokerHistory(RavaBrokerSnapshot &snapshot,
+                              string &reason)
+{
+   RavaBrokerSnapshotReset(snapshot);
+   reason = "";
+
+   ResetLastError();
+   if(!HistorySelect(0, TimeCurrent()))
+   {
+      reason = "HistorySelect(0, TimeCurrent()) failed; broker history unavailable";
+      return false;
+   }
+
+   int active_total = OrdersTotal();
+   for(int i = 0; i < active_total; i++)
+   {
+      // OrderGetTicket selects this active order for the property getters.
+      ulong ticket = OrderGetTicket(i);
+      RavaBrokerOrder item;
+      if(!RavaReadActiveBrokerOrder(ticket, item, reason) ||
+         !RavaBrokerAppendOrder(snapshot.active_orders, item))
+      {
+         if(reason == "")
+            reason = "could not append normalized active order";
+         RavaBrokerSnapshotReset(snapshot);
+         return false;
+      }
+   }
+
+   int historical_order_total = HistoryOrdersTotal();
+   for(int i = 0; i < historical_order_total; i++)
+   {
+      // Use ticket-based getters; do not call HistoryOrderSelect here because
+      // it would replace the selected global history list being enumerated.
+      ulong ticket = HistoryOrderGetTicket(i);
+      RavaBrokerOrder item;
+      if(!RavaReadHistoricalBrokerOrder(ticket, item, reason) ||
+         !RavaBrokerAppendOrder(snapshot.historical_orders, item))
+      {
+         if(reason == "")
+            reason = "could not append normalized historical order";
+         RavaBrokerSnapshotReset(snapshot);
+         return false;
+      }
+   }
+
+   int historical_deal_total = HistoryDealsTotal();
+   for(int i = 0; i < historical_deal_total; i++)
+   {
+      // Likewise, avoid HistoryDealSelect while iterating the selected list.
+      ulong ticket = HistoryDealGetTicket(i);
+      RavaBrokerDeal item;
+      bool is_trade_execution = false;
+      if(!RavaReadHistoricalBrokerDeal(ticket, item,
+                                       is_trade_execution, reason))
+      {
+         RavaBrokerSnapshotReset(snapshot);
+         return false;
+      }
+      if(is_trade_execution &&
+         !RavaBrokerAppendDeal(snapshot.historical_deals, item))
+      {
+         reason = "could not append normalized historical deal";
+         RavaBrokerSnapshotReset(snapshot);
+         return false;
+      }
+   }
+
+   return true;
+}
+
 #endif // RAVA_JOURNAL_RECOVERY_MQH
