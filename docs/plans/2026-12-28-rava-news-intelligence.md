@@ -13,7 +13,7 @@
 - Broker-independent instrument identity; provider and broker symbol aliases remain separate.
 - Cover all supported FX pairs, precious/industrial metals, energy, equity indices, individual equities, crypto assets and other broker-listed instruments where source coverage permits. Do not claim universal coverage where data is unavailable.
 - Forex Factory is an initial source candidate, especially for economic calendar data; it is not assumed to be the only source or to provide a public API, full history, or unrestricted redistribution rights.
-- Before enabling a provider, verify permitted access method, programmatic access, storage/retention, translation/derivative and display/redistribution rights, attribution, rate limits, latency and cost. No unapproved scraping.
+- Before enabling a provider, verify permitted access method, programmatic access, collection, storage/retention, internal research/analysis, translation/derivative and display/redistribution rights independently, plus attribution, rate limits, latency and cost. No unapproved scraping.
 - Preserve source-language data and provenance. Persian translation is a separate, versioned artifact. Original text must remain inspectable.
 - Keep source facts, translated text, model-generated interpretations and measured market outcomes distinct.
 - Preserve publication/release time, provider update time, first-seen time, available-to-system time and assessment time. Keep original timezone/offset provenance and normalize to UTC without inferring historical offsets from current offsets.
