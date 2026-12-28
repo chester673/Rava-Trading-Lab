@@ -10,6 +10,7 @@ void OnStart()
 {
    const string filename = "Rava_Journal_Event_Golden.bin";
    RavaJournalEvent event;
+   event.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
    event.account_mode = "demo";
    event.account_type = "demo-standard";
    event.ask = "2650.20";
@@ -17,7 +18,10 @@ void OnStart()
    event.broker = "Test Broker";
    event.client_tag = "RAVA-TEST-1";
    event.deal_id = "";
+   event.deal_server_utc_offset_seconds = "";
    event.deal_time_msc = "";
+   event.deal_time_utc = "";
+   event.deal_time_utc_status = "";
    event.event_id = "WIRE-REQUEST-1";
    event.event_time_utc = "2026-12-28T00:00:00Z";
    event.event_type = "REQUEST_PREPARED";
@@ -29,6 +33,7 @@ void OnStart()
    event.request_time_utc = "2026-12-28T00:00:00Z";
    event.requested_volume_lots = "0.01";
    event.role = "entry";
+   event.server_utc_offset_seconds = "0";
    event.session = "london";
    event.side = "buy";
    event.state = "";
@@ -64,7 +69,22 @@ void OnStart()
       return;
    }
 
-   const string expected = "0000023e:1ab42dc048419732e6c03125c0b97964c25c94dad31354e9a677cad337251fc8:{\"event\":{\"account_mode\":\"demo\",\"account_type\":\"demo-standard\",\"ask\":\"2650.20\",\"bid\":\"2650.10\",\"broker\":\"Test Broker\",\"client_tag\":\"RAVA-TEST-1\",\"deal_id\":\"\",\"deal_time_msc\":\"\",\"event_id\":\"WIRE-REQUEST-1\",\"event_time_utc\":\"2026-12-28T00:00:00Z\",\"event_type\":\"REQUEST_PREPARED\",\"fill_price\":\"\",\"fill_volume_lots\":\"\",\"local_request_id\":\"LOCAL-1\",\"order_id\":\"\",\"pip_size\":\"0.01\",\"request_time_utc\":\"2026-12-28T00:00:00Z\",\"requested_volume_lots\":\"0.01\",\"role\":\"entry\",\"session\":\"london\",\"side\":\"buy\",\"state\":\"\",\"symbol\":\"XAUUSD\",\"volatility_regime\":\"normal\"},\"schema_version\":1}\n";
+   const string expected =
+      "000002af:5e9947c0f0649f0d0b9ae9c89d40b9aec3a34f01c610f6430bf483cfb4302445:"
+      "{\"event\":{\"account_mode\":\"demo\",\"account_type\":\"demo-standard\","
+      "\"ask\":\"2650.20\",\"bid\":\"2650.10\",\"broker\":\"Test Broker\","
+      "\"client_tag\":\"RAVA-TEST-1\",\"deal_id\":\"\","
+      "\"deal_server_utc_offset_seconds\":\"\",\"deal_time_msc\":\"\","
+      "\"deal_time_utc\":\"\",\"deal_time_utc_status\":\"\","
+      "\"event_id\":\"WIRE-REQUEST-1\",\"event_time_utc\":\"2026-12-28T00:00:00Z\","
+      "\"event_type\":\"REQUEST_PREPARED\",\"fill_price\":\"\","
+      "\"fill_volume_lots\":\"\",\"local_request_id\":\"LOCAL-1\","
+      "\"order_id\":\"\",\"pip_size\":\"0.01\","
+      "\"request_time_utc\":\"2026-12-28T00:00:00Z\","
+      "\"requested_volume_lots\":\"0.01\",\"role\":\"entry\","
+      "\"server_utc_offset_seconds\":\"0\",\"session\":\"london\","
+      "\"side\":\"buy\",\"state\":\"\",\"symbol\":\"XAUUSD\","
+      "\"volatility_regime\":\"normal\"},\"schema_version\":2}\\n";
    uchar expected_bytes[];
    int expected_count = StringToCharArray(expected, expected_bytes, 0,
                                           StringLen(expected), CP_UTF8);
