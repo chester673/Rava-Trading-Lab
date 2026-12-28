@@ -355,10 +355,12 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
         )
         stored = await repository.append_translation(first)
+        self.assertEqual(stored.rights_attestation_json, FIXTURE_RIGHTS_ATTESTATION_JSON)
         retry = await repository.append_translation(
             TranslationArtifact(**{**first.__dict__, "translation_id": str(uuid4())})
         )
         self.assertEqual(retry.translation_id, stored.translation_id)
+        self.assertEqual(retry.rights_attestation_json, FIXTURE_RIGHTS_ATTESTATION_JSON)
 
         correction = TranslationArtifact(
             translation_id=str(uuid4()),
