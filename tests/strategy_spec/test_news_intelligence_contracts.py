@@ -216,5 +216,32 @@ class NewsIntelligenceContractTests(unittest.TestCase):
         self.assertNotIn("close", result)
 
 
+    def test_article_does_not_store_content_when_storage_rights_are_unknown(self):
+        record = article_record(rights_classification=rights(storage="unknown"))
+        with self.assertRaises(NewsContractError):
+            validate_news_article(record)
+
+    def test_article_does_not_store_content_when_storage_rights_are_limited_without_scope(self):
+        record = article_record(rights_classification=rights(storage="limited"))
+        with self.assertRaises(NewsContractError):
+            validate_news_article(record)
+
+    def test_article_rejects_collection_when_collection_rights_are_prohibited(self):
+        classified = rights()
+        classified["collection"] = "prohibited"
+        record = article_record(rights_classification=classified)
+        with self.assertRaises(NewsContractError):
+            validate_news_article(record)
+
+    def test_validated_source_is_deeply_independent_from_input(self):
+        original = source_record()
+        result = validate_news_source(original)
+        result["asset_classes"].append("crypto")
+        result["rights_classification"]["storage"] = "prohibited"
+        self.assertEqual(original["asset_classes"], ["fx", "metals"])
+        self.assertEqual(original["rights_classification"]["storage"], "permitted")
+
+
+
 if __name__ == "__main__":
     unittest.main()
