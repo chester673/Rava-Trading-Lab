@@ -84,7 +84,7 @@ Commit message: feat: add exclusive MT5 collector lock
 - Modify: tests/strategy_spec/test_mt5_native_recovery_source.py
 
 **Interfaces:**
-- Schema v1 has its exact current 24 event fields.
+- Schema v1 preserves each existing boundary exactly: Python semantic replay requires its current 23 fields and treats `state` as optional; the native MQL5 canonical event wire carries 24 fields including `state`. Schema v2 adds four timestamp-provenance fields to the native wire and extends Python semantic validation without retroactively requiring `state` in legacy Python rows.
 - Schema v2 adds server_utc_offset_seconds, deal_time_utc, deal_server_utc_offset_seconds, and deal_time_utc_status.
 - New appends emit schema v2; replay accepts v1 and v2.
 - DEAL_RECORDED status is observed only when deal UTC and the deal-capture offset are both present and validated; recovered records without historical UTC use unknown and empty UTC/offset fields.
