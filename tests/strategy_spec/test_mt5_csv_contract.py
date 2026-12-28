@@ -35,6 +35,9 @@ def sample_csv_row(**overrides):
         "order_role": "entry",
         "request_time_utc": "2026-12-27T10:00:00Z",
         "deal_time_msc": "1798365601000",
+        "deal_time_utc": "",
+        "deal_server_utc_offset_seconds": "",
+        "deal_time_utc_status": "unknown",
     }
     row.update(overrides)
     return row
@@ -79,6 +82,50 @@ class MT5CsvContractTests(unittest.TestCase):
         self.assertEqual(result["source_order_id"], "123456")
         self.assertEqual(result["account_mode"], "demo")
         self.assertEqual(result["timestamp"], "2026-12-27T10:00:01Z")
+
+    def test_legacy_v1_csv_without_provenance_remains_unknown(self):
+        row = sample_csv_row()
+        del row["deal_time_utc"]
+        del row["deal_server_utc_offset_seconds"]
+        del row["deal_time_utc_status"]
+        result = self.parser()(row)
+        self.assertEqual(result["timestamp"], "2026-12-27T10:00:01Z")
+        self.assertEqual(result["deal_time_utc"], "")
+        self.assertEqual(result["deal_server_utc_offset_seconds"], "")
+        self.assertEqual(result["deal_time_utc_status"], "unknown")
+
+    def test_observed_deal_utc_is_preserved_separately_from_observation_time(self):
+        result = self.parser()(sample_csv_row(
+            deal_time_utc="2026-12-27T09:00:01Z",
+            deal_server_utc_offset_seconds="3600",
+            deal_time_utc_status="observed",
+        ))
+        self.assertEqual(result["timestamp"], "2026-12-27T10:00:01Z")
+        self.assertEqual(result["deal_time_utc"], "2026-12-27T09:00:01Z")
+        self.assertEqual(result["deal_server_utc_offset_seconds"], "3600")
+        self.assertEqual(result["deal_time_utc_status"], "observed")
+
+    def test_observed_deal_utc_must_match_raw_server_milliseconds_and_offset(self):
+        with self.assertRaisesRegex(ExecutionResearchError, "deal_time_utc"):
+            self.parser()(sample_csv_row(
+                deal_time_utc="2026-12-27T09:00:02Z",
+                deal_server_utc_offset_seconds="3600",
+                deal_time_utc_status="observed",
+            ))
+
+    def test_unknown_deal_status_rejects_fabricated_utc(self):
+        with self.assertRaisesRegex(ExecutionResearchError, "unknown"):
+            self.parser()(sample_csv_row(
+                deal_time_utc="2026-12-27T09:00:01Z",
+                deal_server_utc_offset_seconds="3600",
+                deal_time_utc_status="unknown",
+            ))
+
+    def test_partial_timestamp_provenance_columns_are_rejected(self):
+        row = sample_csv_row()
+        del row["deal_time_utc_status"]
+        with self.assertRaisesRegex(ExecutionResearchError, "provenance"):
+            self.parser()(row)
 
     def test_sell_fill_csv_uses_bid_as_executable_reference(self):
         result = self.parser()(sample_csv_row(
