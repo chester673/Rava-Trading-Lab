@@ -82,11 +82,14 @@ def _validate_revision_lineage(record: Mapping, sequence: int, name: str) -> str
 
 def _rights(value: Any) -> dict[str, str]:
     rights = _mapping(value, "rights_classification")
-    if set(rights) != set(_RIGHT_FIELDS):
-        raise NewsContractError("rights_classification must classify all five rights")
+    required = set(_RIGHT_FIELDS) - {"internal_research"}
+    if not required.issubset(rights) or set(rights) - set(_RIGHT_FIELDS):
+        raise NewsContractError("rights_classification is incomplete or contains unknown rights")
     normalized = {}
     for field in _RIGHT_FIELDS:
-        state = rights[field]
+        # Legacy v1.0.0 records predate the independent research right. Missing
+        # research permission is normalized to unknown, never to permitted.
+        state = rights.get(field, "unknown")
         if not isinstance(state, str) or state.strip().lower() not in _RIGHT_STATES:
             raise NewsContractError(f"rights_classification.{field} has an invalid state")
         normalized[field] = state.strip().lower()
