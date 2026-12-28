@@ -149,7 +149,9 @@ class PostgresNewsReadRepository:
             else:
                 row = await connection.fetchrow(
                     """
-                    SELECT record
+                    SELECT provider_id, provider_item_id, revision_id,
+                           revision_sequence, supersedes_revision_id,
+                           content_hash, record
                     FROM rni_news_revisions
                     WHERE provider_id = $1 AND provider_item_id = $2
                       AND revision_id = $3
@@ -180,9 +182,7 @@ class PostgresNewsReadRepository:
                 type(record_value) is not type(relational_value)
                 or record_value != relational_value
             ):
-                raise ValueError(
-                    f"stored source record {field} does not match relational identity"
-                )
+                raise NewsReadAccessError("stored source record identity is invalid")
         return dict(record)
 
     async def list_translations(
