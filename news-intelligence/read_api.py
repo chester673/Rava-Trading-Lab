@@ -38,8 +38,8 @@ def _require_source(record: dict[str, Any], provider_id: str, item_id: str) -> d
     if record.get("provider_id") != provider_id or record.get("provider_item_id") != item_id:
         raise NewsReadAccessError("news item not found")
     rights = _record_rights(record)
-    if rights["storage"] != "permitted" or rights["display"] != "permitted":
-        raise NewsReadAccessError("source is not licensed for display")
+    if any(rights[field] != "permitted" for field in ("storage", "display", "redistribution")):
+        raise NewsReadAccessError("source is not licensed for API distribution")
     return rights
 
 
