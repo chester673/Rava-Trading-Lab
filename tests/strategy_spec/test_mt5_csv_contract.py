@@ -176,6 +176,10 @@ class MT5CsvContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ExecutionResearchError, "missing required CSV field"):
             self.parser()(row)
 
+    def test_fill_csv_rejects_noncanonical_raw_deal_timestamp(self):
+        with self.assertRaisesRegex(ExecutionResearchError, "canonical"):
+            self.parser()(sample_csv_row(deal_time_msc=" 1798365601000"))
+
     def test_fill_csv_rejects_malformed_numeric_value(self):
         with self.assertRaisesRegex(ExecutionResearchError, "bid"):
             self.parser()(sample_csv_row(bid="not-a-price"))
