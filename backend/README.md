@@ -125,3 +125,25 @@ This is an embeddable API boundary, not a deployed service: production
 authentication, tenant ACL callbacks, rate limits, audit logging, secret
 management, TLS termination, retention controls and Android integration still
 require host-level implementation and verification.
+
+## RNI point-in-time research snapshots
+
+`news-intelligence/research.py` provides a pure snapshot builder, a
+`NewsResearchService.get_available_news()` application service, and an
+asyncpg-backed read-only candidate loader. Strict mode requires publication,
+source availability, relevance assessment and persistence times to be at or
+before the decision cutoff. It selects the latest available source revision
+and never falls back to stale relevance when a newer revision has no eligible
+mapping. Translation, impact and reaction records are independently filtered
+by their own availability times and exact source revision.
+
+Snapshots are deeply immutable and carry source coverage, explicit limitations
+and a deterministic SHA-256 dataset version. The weaker
+`historical_estimate` mode only substitutes publication time when the source
+availability timestamp is missing, and records that limitation. A known
+future availability timestamp is always excluded.
+
+The existing OHLCV strategy validator is unchanged; research snapshots are
+optional read-only inputs and no network calls occur during backtests. See
+`docs/research/news-intelligence-operations.md` for operating boundaries and
+production release gates.
