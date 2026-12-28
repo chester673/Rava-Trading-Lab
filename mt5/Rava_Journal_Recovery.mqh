@@ -1044,14 +1044,9 @@ string RavaNativeOrderSide(const long order_type)
    return "";
 }
 
-string RavaRecoveryDealTimestampUtc(const long deal_time_msc)
+string RavaRecoveryObservationUtc()
 {
-   if(deal_time_msc < 0)
-      return "";
-   datetime deal_server_time = (datetime)(deal_time_msc / 1000);
-   long server_gmt_offset = (long)(TimeTradeServer() - TimeGMT());
-   datetime utc_time = (datetime)((long)deal_server_time - server_gmt_offset);
-   string timestamp = TimeToString(utc_time, TIME_DATE | TIME_SECONDS);
+   string timestamp = TimeToString(TimeGMT(), TIME_DATE | TIME_SECONDS);
    StringReplace(timestamp, ".", "-");
    StringReplace(timestamp, " ", "T");
    return timestamp + "Z";
@@ -1306,6 +1301,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
       if(known_order_id == "")
       {
          RavaJournalEvent recovered;
+         recovered.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
          recovered.account_mode = "";
          recovered.account_type = "";
          recovered.ask = "";
@@ -1313,9 +1309,12 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          recovered.broker = "";
          recovered.client_tag = prepared.client_tag;
          recovered.deal_id = "";
+         recovered.deal_server_utc_offset_seconds = "";
          recovered.deal_time_msc = "";
+         recovered.deal_time_utc = "";
+         recovered.deal_time_utc_status = "";
          recovered.event_id = "RECOVERED-ORDER-" + ticket;
-         recovered.event_time_utc = prepared.event_time_utc;
+         recovered.event_time_utc = RavaRecoveryObservationUtc();
          recovered.event_type = "ORDER_RECOVERED";
          recovered.fill_price = "";
          recovered.fill_volume_lots = "";
@@ -1325,6 +1324,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          recovered.request_time_utc = "";
          recovered.requested_volume_lots = "";
          recovered.role = "";
+         recovered.server_utc_offset_seconds = "";
          recovered.session = "";
          recovered.side = "";
          recovered.state = "";
@@ -1397,6 +1397,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          }
 
          RavaJournalEvent captured;
+         captured.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
          captured.account_mode = "";
          captured.account_type = "";
          captured.ask = "";
@@ -1404,9 +1405,12 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          captured.broker = "";
          captured.client_tag = prepared.client_tag;
          captured.deal_id = deal_id;
+         captured.deal_server_utc_offset_seconds = "";
          captured.deal_time_msc = (string)deal.time_msc;
+         captured.deal_time_utc = "";
+         captured.deal_time_utc_status = "unknown";
          captured.event_id = prepared.local_request_id + "-DEAL-" + deal_id;
-         captured.event_time_utc = RavaRecoveryDealTimestampUtc(deal.time_msc);
+         captured.event_time_utc = RavaRecoveryObservationUtc();
          captured.event_type = "DEAL_RECORDED";
          captured.fill_price = DoubleToString(deal.price, 8);
          captured.fill_volume_lots = DoubleToString(deal.volume, 8);
@@ -1416,6 +1420,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          captured.request_time_utc = "";
          captured.requested_volume_lots = "";
          captured.role = "";
+         captured.server_utc_offset_seconds = "";
          captured.session = "";
          captured.side = "";
          captured.state = "";
@@ -1484,6 +1489,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          if(!already_finalized)
          {
             RavaJournalEvent finalized;
+            finalized.schema_version = RAVA_JOURNAL_SCHEMA_VERSION;
             finalized.account_mode = "";
             finalized.account_type = "";
             finalized.ask = "";
@@ -1491,9 +1497,12 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
             finalized.broker = "";
             finalized.client_tag = "";
             finalized.deal_id = "";
+            finalized.deal_server_utc_offset_seconds = "";
             finalized.deal_time_msc = "";
+            finalized.deal_time_utc = "";
+            finalized.deal_time_utc_status = "";
             finalized.event_id = prepared.local_request_id + "-FINAL-" + ticket;
-            finalized.event_time_utc = prepared.event_time_utc;
+            finalized.event_time_utc = RavaRecoveryObservationUtc();
             finalized.event_type = "REQUEST_STATE";
             finalized.fill_price = "";
             finalized.fill_volume_lots = "";
@@ -1503,6 +1512,7 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
             finalized.request_time_utc = "";
             finalized.requested_volume_lots = "";
             finalized.role = "";
+            finalized.server_utc_offset_seconds = "";
             finalized.session = "";
             finalized.side = "";
             finalized.state = "finalized";
