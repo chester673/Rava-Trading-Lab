@@ -75,6 +75,17 @@ class MT5PositionEnumerationSafetyTests(unittest.TestCase):
         self.assertRegex(body, r"return false")
         self.assertRegex(body, r"count\+\+")
 
+    def test_timed_close_requires_selected_position_and_checked_type_volume(self):
+        body = self.function_body(
+            "bool SubmitTimedClose(",
+            "bool RefreshTimedCloseState(",
+        )
+        self.assertRegex(body, r"if\\s*\\(!PositionSelectByTicket\\(ticket\\)\\)")
+        self.assertIn("PositionGetInteger(POSITION_TYPE, position_type_value)", body)
+        self.assertIn("PositionGetDouble(POSITION_VOLUME, position_volume)", body)
+        self.assertRegex(body, r"g_halted\\s*=\\s*true")
+        self.assertRegex(body, r"return false")
+
     def test_timed_exit_management_halts_on_unreadable_position_properties(self):
         body = self.function_body(
             "void ManageOurPosition()",
