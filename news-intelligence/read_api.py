@@ -75,7 +75,8 @@ def _record_rights(record: dict[str, Any]) -> dict[str, str]:
     allowed = required | {"internal_research"}
     if not required.issubset(rights) or set(rights) - allowed:
         raise NewsReadAccessError("source rights are incomplete")
-    if any(not isinstance(value, str) for value in rights.values()):
+    states = {"permitted", "prohibited", "limited", "unknown", "unverified"}
+    if any(not isinstance(value, str) or value not in states for value in rights.values()):
         raise NewsReadAccessError("source rights are invalid")
     return {field: rights.get(field, "unknown") for field in allowed}
 
@@ -108,7 +109,7 @@ class NewsReadService:
         if revision_id is not None:
             revision_id = _identity(revision_id, "revision_id")
         record = await self._repository.get_revision(provider_id, provider_item_id, revision_id)
-        _require_source(record, provider_id, provider_item_id)
+        rights = _require_source(record, provider_id, provider_item_id)
         if revision_id is not None and record.get("revision_id") != revision_id:
             raise NewsReadAccessError("news item not found")
         # Explicit projection prevents internal JSONB fields from crossing the
@@ -123,6 +124,7 @@ class NewsReadService:
             response["timestamp_provenance"] = _project_timestamp_provenance(
                 response["timestamp_provenance"]
             )
+        response["rights_classification"] = rights
         return response
 
     async def get_translations(

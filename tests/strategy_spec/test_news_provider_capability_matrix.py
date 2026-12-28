@@ -246,6 +246,13 @@ class ProviderCapabilityGateTests(unittest.TestCase):
             result["content_rights"]["news_headline"]["internal_research_status"],
             "approved",
         )
+        record["content_rights"][1]["internal_research"] = "prohibited"
+        result = evaluate_provider_capability(record)
+        self.assertEqual(result["status"], "approved")
+        self.assertEqual(
+            result["content_rights"]["news_headline"]["internal_research_status"],
+            "rejected",
+        )
 
     def test_complete_documented_rights_can_be_approved(self):
         result = evaluate_provider_capability(provider_record())

@@ -49,7 +49,7 @@ All `news-intelligence/`, `backend/` and Android paths below are **proposed** un
 - Modify: `README.md` only if a concise approved RNI status entry is useful; otherwise leave it unchanged.
 
 **Interfaces:**
-- Provider evaluation record: provider ID, content types, asset classes, geographies/languages, historical depth, update latency, publication/update timestamp support, first-seen availability evidence, access method, license/terms reference, storage/retention rights, translation/derivative rights, display/redistribution rights, attribution, rate limits, uptime evidence and cost.
+- Provider evaluation record: provider ID, content types, asset classes, geographies/languages, historical depth, update latency, publication/update timestamp support, first-seen availability evidence, access method, license/terms reference, storage/retention rights, internal research/analysis rights, translation/derivative rights, display/redistribution rights, attribution, rate limits, uptime evidence and cost.
 - Output: a versioned capability matrix with decisions `approved`, `approved_with_limits`, `rejected` or `pending_verification`; each decision must include evidence and a review date.
 
 - [ ] **Step 1: Add focused failing tests**
