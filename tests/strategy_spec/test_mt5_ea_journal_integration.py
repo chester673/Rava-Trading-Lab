@@ -179,5 +179,37 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertIn("CountOurPositions()", refresh)
         self.assertIn("g_halted = true;", refresh)
 
+
+    def test_persistent_entry_count_must_exactly_match_recovered_journal(self):
+        load = EA[EA.index("bool LoadPersistentCount()"):EA.index("bool PersistCount()")]
+        self.assertRegex(
+            load,
+            r"g_experiments_sent\\s*!=\\s*g_recovered_entry_request_count"
+        )
+
+    def test_native_recovery_exposes_latest_entry_request_utc(self):
+        recovery = (ROOT / "mt5" / "Rava_Journal_Recovery.mqh").read_text(encoding="utf-8")
+        result = recovery[
+            recovery.index("struct RavaRecoveryResult"):
+            recovery.index("string RavaNativeOrderSide(")
+        ]
+        builder = recovery[
+            recovery.index("bool RavaNativeBuildRuntimeState("):
+            recovery.index("bool RavaNativeHasDeal(")
+        ]
+        self.assertIn("last_entry_request_time_utc", result)
+        self.assertIn('prepared.role == "entry"', builder)
+        self.assertIn("prepared.request_time_utc", builder)
+        self.assertIn("result.last_entry_request_time_utc", builder)
+
+    def test_persistent_cooldown_uses_exact_journal_utc_timestamp(self):
+        load = EA[EA.index("bool LoadPersistentCount()"):EA.index("bool PersistCount()")]
+        entry = EA[EA.index("void TrySubmitExperiment()"):EA.index("int OnInit()")]
+        self.assertIn("last_entry_request_time_utc", load)
+        self.assertIn("TimeGMT()", entry)
+        self.assertNotIn("(TimeCurrent() - g_last_entry_time)", entry)
+        self.assertIn("request_time", entry)
+        self.assertRegex(entry, r"g_last_entry_time\\s*=\\s*.*request_time")
+
 if __name__ == "__main__":
     unittest.main()
