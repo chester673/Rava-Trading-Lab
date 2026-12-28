@@ -39,7 +39,7 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
     provider.assert_enabled()
     try:
         batch = provider.fetch_updates(cursor)
-    except ConnectionError as exc:
+    except ConnectionError:
         await repository.record_provider_health(
             provider_id, fresh=False, last_attempt_at=observed_at,
             last_error="provider_unavailable",
@@ -55,6 +55,7 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
         return IngestionReport(provider_id, "rate_limited", 0, 0, 0, cursor)
 
     inserted = duplicates = quarantined = 0
+    duplicate_keys = set()
     for provider_item in batch.items:
         try:
             if not isinstance(provider_item, ProviderItem):
@@ -78,11 +79,10 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
             quarantined += 1
             continue
 
+        key = (record["provider_id"], record["provider_item_id"], record["revision_id"])
         try:
             was_inserted = await repository.persist_revision(record)
         except Exception as exc:
-            # Do not commit the batch cursor after partial persistence. Retries
-            # are safe because already persisted revision identities are idempotent.
             await repository.record_provider_health(
                 provider_id, fresh=False, last_attempt_at=observed_at,
                 last_error="persistence_failed",
@@ -90,8 +90,9 @@ async def ingest_batch(provider, repository, cursor, *, now=None):
             raise IngestionError("revision persistence failed; cursor was not advanced") from exc
         if was_inserted:
             inserted += 1
-        else:
+        elif key not in duplicate_keys:
             duplicates += 1
+            duplicate_keys.add(key)
 
     next_cursor = batch.next_cursor if batch.next_cursor is not None else cursor
     try:
