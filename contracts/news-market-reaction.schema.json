@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ravatronix.dev/contracts/news-market-reaction.schema.json",
+  "title": "Rava Observed News Market Reaction",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "news_id", "source_revision", "instrument_id", "event_time",
+    "horizon_minutes", "measurement_status", "direction",
+    "baseline_close", "observed_close", "return_bps", "range_bps",
+    "spread_before_bps", "spread_after_bps", "market_data_source",
+    "market_data_version", "bar_count", "measured_at", "available_at"
+  ],
+  "properties": {
+    "news_id": {"type": "string", "minLength": 1},
+    "source_revision": {"type": "string", "minLength": 1},
+    "instrument_id": {"type": "string", "minLength": 1},
+    "event_time": {"type": "string", "format": "date-time"},
+    "horizon_minutes": {"type": "integer", "minimum": 1},
+    "measurement_status": {"type": "string", "enum": ["measured", "insufficient_data"]},
+    "direction": {"type": "string", "enum": ["bullish", "bearish", "neutral", "unknown"]},
+    "baseline_close": {"type": ["string", "null"], "pattern": "^-?[0-9]+(\\.[0-9]+)?$"},
+    "observed_close": {"type": ["string", "null"], "pattern": "^-?[0-9]+(\\.[0-9]+)?$"},
+    "return_bps": {"type": ["string", "null"], "pattern": "^-?[0-9]+(\\.[0-9]+)?$"},
+    "range_bps": {"type": ["string", "null"], "pattern": "^[0-9]+(\\.[0-9]+)?$"},
+    "spread_before_bps": {"type": ["string", "null"], "pattern": "^[0-9]+(\\.[0-9]+)?$"},
+    "spread_after_bps": {"type": ["string", "null"], "pattern": "^[0-9]+(\\.[0-9]+)?$"},
+    "market_data_source": {"type": "string", "minLength": 1},
+    "market_data_version": {"type": "string", "minLength": 1},
+    "bar_count": {"type": "integer", "minimum": 0},
+    "measured_at": {"type": "string", "format": "date-time"},
+    "available_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"measurement_status": {"const": "measured"}}},
+      "then": {
+        "properties": {
+          "baseline_close": {"type": "string"},
+          "observed_close": {"type": "string"},
+          "return_bps": {"type": "string"},
+          "range_bps": {"type": "string"},
+          "bar_count": {"minimum": 1}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"measurement_status": {"const": "insufficient_data"}}},
+      "then": {"properties": {"return_bps": {"type": "null"}}}
+    }
+  ]
+}
