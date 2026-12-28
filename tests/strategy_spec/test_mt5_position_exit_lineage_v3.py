@@ -1,0 +1,182 @@
+"""Behavioral tests for MT5 v3 position-linked broker exit reconciliation."""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "strategy-spec"))
+
+from mt5_execution_journal import MT5JournalError, recover_mt5_demo_journal
+
+
+def v3_event(event_id, event_type, local_id="REQ-1", **overrides):
+    row = {
+        "event_id": event_id,
+        "event_type": event_type,
+        "event_time_utc": "2026-12-28T10:00:00Z",
+        "local_request_id": local_id,
+        "client_tag": "",
+        "order_id": "",
+        "deal_id": "",
+        "request_time_utc": "",
+        "broker": "",
+        "account_type": "",
+        "account_mode": "",
+        "symbol": "",
+        "side": "",
+        "role": "",
+        "bid": "",
+        "ask": "",
+        "requested_volume_lots": "",
+        "pip_size": "",
+        "session": "",
+        "volatility_regime": "",
+        "fill_price": "",
+        "fill_volume_lots": "",
+        "deal_time_msc": "",
+        "server_utc_offset_seconds": "",
+        "deal_time_utc": "",
+        "deal_server_utc_offset_seconds": "",
+        "deal_time_utc_status": "",
+        "position_id": "",
+        "deal_reason": "",
+        "deal_reason_code": "",
+        "exit_local_request_id": "",
+    }
+    row.update(overrides)
+    return row
+
+
+def entry_journal(volume="0.10", position_id="9001"):
+    prepared = v3_event(
+        "EV-PREP", "REQUEST_PREPARED",
+        client_tag="RAVA-ENTRY-1",
+        request_time_utc="2026-12-28T10:00:00Z",
+        broker="Broker-A", account_type="ECN", account_mode="demo",
+        symbol="XAUUSD", side="buy", role="entry",
+        bid="2650.00", ask="2650.20", requested_volume_lots=volume,
+        pip_size="0.01", session="London", volatility_regime="normal",
+        server_utc_offset_seconds="0",
+    )
+    bound = v3_event(
+        "EV-BOUND", "ORDER_BOUND", client_tag="RAVA-ENTRY-1",
+        order_id="ENTRY-ORDER-1",
+    )
+    entry = v3_event(
+        "EV-ENTRY-DEAL", "DEAL_RECORDED",
+        event_time_utc="2026-12-28T10:00:01Z",
+        order_id="ENTRY-ORDER-1", deal_id="ENTRY-DEAL-1",
+        fill_price="2650.21", fill_volume_lots=volume,
+        deal_time_msc="1798452001000",
+        deal_time_utc="2026-12-28T10:00:01Z",
+        deal_server_utc_offset_seconds="0",
+        deal_time_utc_status="observed",
+        position_id=position_id,
+    )
+    return [prepared, bound, entry]
+
+
+def exit_event(*, event_id="EV-EXIT", deal_id="EXIT-DEAL-1",
+               order_id="BROKER-SL-ORDER", position_id="9001",
+               volume="0.10", reason="sl", reason_code="4",
+               local_id="REQ-1", side="sell", exit_local_request_id=""):
+    return v3_event(
+        event_id, "POSITION_EXIT_RECORDED", local_id=local_id,
+        event_time_utc="2026-12-28T10:05:00Z",
+        order_id=order_id, deal_id=deal_id, side=side,
+        fill_price="2648.00", fill_volume_lots=volume,
+        deal_time_msc="1798452300000",
+        deal_time_utc="2026-12-28T10:05:00Z",
+        deal_server_utc_offset_seconds="0",
+        deal_time_utc_status="observed",
+        position_id=position_id,
+        deal_reason=reason,
+        deal_reason_code=reason_code,
+        exit_local_request_id=exit_local_request_id,
+    )
+
+
+class MT5PositionExitLineageV3Tests(unittest.TestCase):
+    def test_broker_stop_loss_is_an_independent_exit_linked_by_position_id(self):
+        result = recover_mt5_demo_journal(entry_journal() + [exit_event()])
+
+        self.assertEqual(len(result["fill_rows"]), 1)
+        self.assertEqual(result["fill_rows"][0]["deal_id"], "ENTRY-DEAL-1")
+        self.assertEqual(result["fill_rows"][0]["position_id"], "9001")
+        self.assertEqual(len(result["exit_rows"]), 1)
+        exit_row = result["exit_rows"][0]
+        self.assertEqual(exit_row["position_id"], "9001")
+        self.assertEqual(exit_row["entry_local_request_id"], "REQ-1")
+        self.assertEqual(exit_row["exit_order_id"], "BROKER-SL-ORDER")
+        self.assertEqual(exit_row["exit_deal_id"], "EXIT-DEAL-1")
+        self.assertEqual(exit_row["deal_reason"], "sl")
+        self.assertEqual(exit_row["deal_reason_code"], "4")
+        self.assertEqual(exit_row["volume_lots"], "0.1")
+
+    def test_take_profit_partial_exits_remain_independent_and_accumulate(self):
+        events = entry_journal() + [
+            exit_event(event_id="EV-TP-1", deal_id="EXIT-1",
+                       order_id="BROKER-TP-ORDER", volume="0.04",
+                       reason="tp", reason_code="5"),
+            exit_event(event_id="EV-TP-2", deal_id="EXIT-2",
+                       order_id="BROKER-TP-ORDER", volume="0.06",
+                       reason="tp", reason_code="5"),
+        ]
+        result = recover_mt5_demo_journal(events)
+
+        self.assertEqual([row["exit_deal_id"] for row in result["exit_rows"]],
+                         ["EXIT-1", "EXIT-2"])
+        self.assertAlmostEqual(
+            sum(float(row["volume_lots"]) for row in result["exit_rows"]), 0.10
+        )
+
+    def test_rejects_exit_with_orphan_position_identifier(self):
+        with self.assertRaisesRegex(MT5JournalError, "position"):
+            recover_mt5_demo_journal(entry_journal() + [
+                exit_event(position_id="9999")
+            ])
+
+    def test_rejects_exit_volume_greater_than_position_entry_volume(self):
+        with self.assertRaisesRegex(MT5JournalError, "volume"):
+            recover_mt5_demo_journal(entry_journal(volume="0.05") + [
+                exit_event(volume="0.06")
+            ])
+
+    def test_rejects_duplicate_deal_ticket_across_entry_and_exit(self):
+        with self.assertRaisesRegex(MT5JournalError, "deal"):
+            recover_mt5_demo_journal(entry_journal() + [
+                exit_event(deal_id="ENTRY-DEAL-1")
+            ])
+
+    def test_rejects_one_position_identifier_claimed_by_two_entry_requests(self):
+        first = entry_journal()
+        second = entry_journal(position_id="9001")
+        second[0].update({
+            "event_id": "EV-PREP-2",
+            "local_request_id": "REQ-2",
+            "client_tag": "RAVA-ENTRY-2",
+        })
+        second[1].update({
+            "event_id": "EV-BOUND-2",
+            "local_request_id": "REQ-2",
+            "client_tag": "RAVA-ENTRY-2",
+            "order_id": "ENTRY-ORDER-2",
+        })
+        second[2].update({
+            "event_id": "EV-ENTRY-DEAL-2",
+            "local_request_id": "REQ-2",
+            "order_id": "ENTRY-ORDER-2",
+            "deal_id": "ENTRY-DEAL-2",
+        })
+        with self.assertRaisesRegex(MT5JournalError, "position"):
+            recover_mt5_demo_journal(first + second)
+
+    def test_rejects_exit_with_non_opposite_deal_side(self):
+        with self.assertRaisesRegex(MT5JournalError, "side|direction"):
+            recover_mt5_demo_journal(entry_journal() + [
+                exit_event(side="buy")
+            ])
+
+
+if __name__ == "__main__":
+    unittest.main()
