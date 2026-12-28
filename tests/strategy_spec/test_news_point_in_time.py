@@ -96,6 +96,20 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertEqual(snapshot.items, ())
         self.assertIn("source_rights_missing_or_invalid", snapshot.limitations)
 
+    def test_translation_rights_are_evaluated_per_source_item(self):
+        permitted = candidate("rev-a", 1)
+        permitted["source"]["provider_item_id"] = "story-a"
+        prohibited = candidate("rev-b", 1)
+        prohibited["source"]["provider_item_id"] = "story-b"
+        prohibited["source"]["rights_classification"]["translation"] = "prohibited"
+        snapshot = build_research_snapshot(self.query(), [permitted, prohibited])
+        by_item = {
+            item["source"]["provider_item_id"]: item
+            for item in snapshot.items
+        }
+        self.assertIsNotNone(by_item["story-a"]["translation"])
+        self.assertIsNone(by_item["story-b"]["translation"])
+
     def test_translation_is_excluded_without_separate_translation_permission(self):
         item = candidate("rev-1", 1)
         item["source"]["rights_classification"]["translation"] = "prohibited"
