@@ -1385,6 +1385,34 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
          return;
       }
       g_snapshots[snapshot_index].position_id = position_id;
+      RavaJournalReplayResult entry_journal;
+      string entry_replay_reason = "";
+      if(!RavaJournalReplay(entry_journal, entry_replay_reason) ||
+         entry_journal.incomplete_final_record)
+      {
+         g_halted = true;
+         Print("Rava collector halted: journal could not be replayed before entry-deal deduplication: ",
+               entry_replay_reason);
+         return;
+      }
+      for(int prior = 0; prior < ArraySize(entry_journal.events); prior++)
+      {
+         const RavaJournalEvent prior_event = entry_journal.events[prior];
+         if(prior_event.deal_id != (string)trans.deal)
+            continue;
+         if(prior_event.event_type != "DEAL_RECORDED" ||
+            prior_event.order_id != (string)order_id ||
+            prior_event.position_id != (string)position_id ||
+            MathAbs(StringToDouble(prior_event.fill_price) - fill_price) > 0.00000001 ||
+            MathAbs(StringToDouble(prior_event.fill_volume_lots) - volume) > 0.00000001 ||
+            (long)StringToInteger(prior_event.deal_time_msc) != deal_time_msc)
+         {
+            g_halted = true;
+            Print("Rava collector halted: repeated entry deal ticket conflicts with journaled execution.");
+            return;
+         }
+         return; // Exact broker deal retry was already journaled and exported.
+      }
       if(deal_side != g_snapshots[snapshot_index].side)
       {
          g_halted = true;
@@ -1452,6 +1480,44 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
          return;
       }
       exit_local_request_id = exit_snapshot.local_request_id;
+   }
+
+   RavaJournalReplayResult exit_journal;
+   string exit_replay_reason = "";
+   if(!RavaJournalReplay(exit_journal, exit_replay_reason) ||
+      exit_journal.incomplete_final_record)
+   {
+      g_halted = true;
+      Print("Rava collector halted: journal could not be replayed before exit-deal deduplication: ",
+            exit_replay_reason);
+      return;
+   }
+   for(int prior = 0; prior < ArraySize(exit_journal.events); prior++)
+   {
+      const RavaJournalEvent prior_event = exit_journal.events[prior];
+      if(prior_event.deal_id != (string)trans.deal)
+         continue;
+      if(prior_event.event_type != "POSITION_EXIT_RECORDED" ||
+         prior_event.local_request_id != parent_entry.local_request_id ||
+         prior_event.order_id != (string)order_id ||
+         prior_event.position_id != (string)position_id ||
+         prior_event.exit_local_request_id != exit_local_request_id ||
+         prior_event.deal_reason_code != (string)reason_code ||
+         prior_event.side != deal_side ||
+         MathAbs(StringToDouble(prior_event.fill_price) - fill_price) > 0.00000001 ||
+         MathAbs(StringToDouble(prior_event.fill_volume_lots) - volume) > 0.00000001 ||
+         (long)StringToInteger(prior_event.deal_time_msc) != deal_time_msc)
+      {
+         g_halted = true;
+         Print("Rava collector halted: repeated exit deal ticket conflicts with journaled position lineage.");
+         return;
+      }
+      if(!RavaCsvRebuildPositionExitCsv(exit_journal, exit_replay_reason))
+      {
+         g_halted = true;
+         Print("Rava collector halted: idempotent exit CSV repair failed: ", exit_replay_reason);
+      }
+      return;
    }
 
    RavaJournalEvent exit_event;
