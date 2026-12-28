@@ -39,6 +39,7 @@ _V3_POSITION_FIELDS = (
     "deal_reason",
     "deal_reason_code",
     "exit_local_request_id",
+    "parent_local_request_id",
 )
 
 _REQUEST_FIELDS = (
@@ -198,11 +199,13 @@ def _validate_v3_event_metadata(event: Mapping[str, Any]) -> None:
     reason_code = event["deal_reason_code"]
     exit_local_id = event["exit_local_request_id"]
 
+    parent_local_id = event["parent_local_request_id"]
+
     if event_type == "DEAL_RECORDED":
         if not re.fullmatch(r"[1-9][0-9]*", position_id):
             raise MT5JournalError("entry deal position_id must be a positive canonical integer")
-        if reason or reason_code or exit_local_id:
-            raise MT5JournalError("entry deal cannot contain exit-only metadata")
+        if reason or reason_code or exit_local_id or parent_local_id:
+            raise MT5JournalError("entry deal cannot contain exit-only or parent metadata")
         return
 
     if event_type == "POSITION_EXIT_RECORDED":
@@ -215,9 +218,22 @@ def _validate_v3_event_metadata(event: Mapping[str, Any]) -> None:
             raise MT5JournalError("exit deal_reason is not a supported canonical reason")
         if not re.fullmatch(r"(?:0|[1-9][0-9]*)", reason_code):
             raise MT5JournalError("exit deal_reason_code must be a canonical non-negative integer")
+        if parent_local_id:
+            raise MT5JournalError("position exit event cannot contain parent_local_request_id")
         return
 
-    if position_id or reason or reason_code or exit_local_id:
+    if event_type == "REQUEST_PREPARED" and _text(event, "role") == "timed_exit":
+        if not re.fullmatch(r"[1-9][0-9]*", position_id) or not re.fullmatch(
+            r"[A-Za-z0-9._:-]+", parent_local_id
+        ):
+            raise MT5JournalError(
+                "timed exit request requires positive position_id and parent_local_request_id"
+            )
+        if reason or reason_code or exit_local_id:
+            raise MT5JournalError("timed exit request cannot contain exit-deal metadata")
+        return
+
+    if position_id or reason or reason_code or exit_local_id or parent_local_id:
         raise MT5JournalError(
             f"{event_type} cannot contain position or exit metadata"
         )
@@ -319,6 +335,17 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 raise MT5JournalError("request ask must be >= bid")
             volume = _number(row, "requested_volume_lots", positive=True)
             pip_size = _number(row, "pip_size", positive=True)
+            if is_v3 and _text(row, "role") == "timed_exit":
+                target_position = row["position_id"]
+                parent_local = row["parent_local_request_id"]
+                if position_to_local.get(target_position) != parent_local:
+                    raise MT5JournalError(
+                        "timed exit request position/parent lineage does not match an established entry"
+                    )
+                parent_request = prepared.get(parent_local)
+                if parent_request is None or parent_request["role"] != "entry":
+                    raise MT5JournalError("timed exit parent must be an established entry request")
+
             prepared[local_id] = {
                 "client_tag": _text(row, "client_tag"),
                 "request_time_utc": _text(row, "request_time_utc"),
@@ -337,6 +364,8 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 "server_utc_offset_seconds": (
                     row["server_utc_offset_seconds"] if is_v2 else ""
                 ),
+                "position_id": row.get("position_id", ""),
+                "parent_local_request_id": row.get("parent_local_request_id", ""),
                 "order_id": "",
             }
             continue
@@ -479,6 +508,11 @@ def recover_mt5_demo_journal(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
                 bound_exit_order = exit_request["order_id"]
                 if not bound_exit_order or bound_exit_order != exit_order_id:
                     raise MT5JournalError("timed exit must match its exact bound broker order ticket")
+                if (exit_request["position_id"] != position_id or
+                        exit_request["parent_local_request_id"] != local_id):
+                    raise MT5JournalError(
+                        "timed exit request is not bound to this exact parent position"
+                    )
                 if exit_request["symbol"] != request["symbol"]:
                     raise MT5JournalError("timed exit request symbol conflicts with parent position")
             prior_position = exit_order_to_position.get(exit_order_id)
