@@ -23,7 +23,7 @@ class Repository:
             "rights_classification": {
                 "collection": "permitted", "storage": "permitted",
                 "translation": "permitted", "display": "permitted",
-                "redistribution": "unknown",
+                "redistribution": "permitted",
             },
         }
 
