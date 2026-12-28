@@ -21,6 +21,8 @@ def _artifact_from_row(row) -> TranslationArtifact:
         translation_id=str(row["translation_id"]),
         idempotency_key=row["idempotency_key"].strip(),
         source_id=row["source_id"],
+        provider_id=row["provider_id"],
+        provider_item_id=row["provider_item_id"],
         source_revision=row["source_revision"],
         source_text_hash=row["source_text_hash"].strip(),
         source_language=row["source_language"],
@@ -51,7 +53,7 @@ class PostgresTranslationRepository:
         async with self._pool.acquire() as connection:
             row = await connection.fetchrow(
                 """
-                SELECT translation_id, idempotency_key, source_id, source_revision,
+                SELECT translation_id, idempotency_key, source_id, provider_id, provider_item_id, source_revision,
                        source_text_hash, source_language, target_language,
                        translated_text, engine_id, engine_version, glossary_version,
                        translated_at, quality_status, review_status, revision,
@@ -79,19 +81,22 @@ class PostgresTranslationRepository:
                 await connection.execute(
                     """
                     INSERT INTO rni_news_translations (
-                        translation_id, idempotency_key, source_id, source_revision,
-                        source_text_hash, source_language, target_language,
+                        translation_id, idempotency_key, source_id, provider_id,
+                        provider_item_id, source_revision, source_text_hash,
+                        source_language, target_language,
                         translated_text, engine_id, engine_version, glossary_version,
                         translated_at, quality_status, review_status, revision,
                         supersedes_translation_id, reviewer_id
                     )
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                            $12, $13, $14, $15, $16, $17)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+                            $14, $15, $16, $17, $18, $19)
                     ON CONFLICT (idempotency_key) DO NOTHING
                     """,
                     translation_id,
                     artifact.idempotency_key,
                     artifact.source_id,
+                    artifact.provider_id,
+                    artifact.provider_item_id,
                     artifact.source_revision,
                     artifact.source_text_hash,
                     artifact.source_language,
@@ -109,7 +114,7 @@ class PostgresTranslationRepository:
                 )
                 row = await connection.fetchrow(
                     """
-                    SELECT translation_id, idempotency_key, source_id, source_revision,
+                    SELECT translation_id, idempotency_key, source_id, provider_id, provider_item_id, source_revision,
                            source_text_hash, source_language, target_language,
                            translated_text, engine_id, engine_version, glossary_version,
                            translated_at, quality_status, review_status, revision,
@@ -123,7 +128,8 @@ class PostgresTranslationRepository:
                     raise RuntimeError("translation insert did not produce a readable row")
                 stored = _artifact_from_row(row)
                 comparable = (
-                    "source_id", "source_revision", "source_text_hash",
+                    "source_id", "provider_id", "provider_item_id",
+                    "source_revision", "source_text_hash",
                     "source_language", "target_language", "translated_text",
                     "engine_id", "engine_version", "glossary_version",
                     "quality_status", "review_status", "revision",
