@@ -237,7 +237,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
     def test_filled_timed_close_requires_position_to_be_gone(self):
         refresh = EA[EA.index("bool RefreshTimedCloseState()"):EA.index("void ManageOurPosition()")]
         self.assertIn("close_state == ORDER_STATE_FILLED", refresh)
-        self.assertIn("CountOurPositions()", refresh)
+        self.assertIn("CountOurPositions(remaining_positions)", refresh)
         self.assertIn("g_halted = true;", refresh)
 
 
