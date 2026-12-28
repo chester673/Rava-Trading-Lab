@@ -14,18 +14,18 @@ void OnStart()
    // compatibility before appending a new schema-v2 record to the same file.
    const string legacy_v1_record =
       "0000023e:1ab42dc048419732e6c03125c0b97964c25c94dad31354e9a677cad337251fc8:"
-      "{\\"event\\":{\\"account_mode\\":\\"demo\\",\\"account_type\\":\\"demo-standard\\","
-      "\\"ask\\":\\"2650.20\\",\\"bid\\":\\"2650.10\\",\\"broker\\":\\"Test Broker\\","
-      "\\"client_tag\\":\\"RAVA-TEST-1\\",\\"deal_id\\":\\"\\",\\"deal_time_msc\\":\\"\\","
-      "\\"event_id\\":\\"WIRE-REQUEST-1\\",\\"event_time_utc\\":\\"2026-12-28T00:00:00Z\\","
-      "\\"event_type\\":\\"REQUEST_PREPARED\\",\\"fill_price\\":\\"\\","
-      "\\"fill_volume_lots\\":\\"\\",\\"local_request_id\\":\\"LOCAL-1\\","
-      "\\"order_id\\":\\"\\",\\"pip_size\\":\\"0.01\\","
-      "\\"request_time_utc\\":\\"2026-12-28T00:00:00Z\\","
-      "\\"requested_volume_lots\\":\\"0.01\\",\\"role\\":\\"entry\\","
-      "\\"session\\":\\"london\\",\\"side\\":\\"buy\\","
-      "\\"state\\":\\"\\",\\"symbol\\":\\"XAUUSD\\","
-      "\\"volatility_regime\\":\\"normal\\"},\\"schema_version\\":1}\\n";
+      "{\"event\":{\"account_mode\":\"demo\",\"account_type\":\"demo-standard\","
+      "\"ask\":\"2650.20\",\"bid\":\"2650.10\",\"broker\":\"Test Broker\","
+      "\"client_tag\":\"RAVA-TEST-1\",\"deal_id\":\"\",\"deal_time_msc\":\"\","
+      "\"event_id\":\"WIRE-REQUEST-1\",\"event_time_utc\":\"2026-12-28T00:00:00Z\","
+      "\"event_type\":\"REQUEST_PREPARED\",\"fill_price\":\"\","
+      "\"fill_volume_lots\":\"\",\"local_request_id\":\"LOCAL-1\","
+      "\"order_id\":\"\",\"pip_size\":\"0.01\","
+      "\"request_time_utc\":\"2026-12-28T00:00:00Z\","
+      "\"requested_volume_lots\":\"0.01\",\"role\":\"entry\","
+      "\"session\":\"london\",\"side\":\"buy\","
+      "\"state\":\"\",\"symbol\":\"XAUUSD\","
+      "\"volatility_regime\":\"normal\"},\"schema_version\":1}\n";
    uchar legacy_bytes[];
    int legacy_count = StringToCharArray(
       legacy_v1_record, legacy_bytes, 0, StringLen(legacy_v1_record), CP_UTF8
