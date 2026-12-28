@@ -1,0 +1,134 @@
+"""Asyncpg-backed append-only persistence for translation artifacts."""
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from translation import TranslationArtifact
+
+
+def _timestamp(value: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError("translated_at must be an ISO timestamp")
+    parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("translated_at must include a timezone")
+    return parsed
+
+
+def _artifact_from_row(row) -> TranslationArtifact:
+    return TranslationArtifact(
+        translation_id=str(row["translation_id"]),
+        idempotency_key=row["idempotency_key"].strip(),
+        source_id=row["source_id"],
+        source_revision=row["source_revision"],
+        source_text_hash=row["source_text_hash"].strip(),
+        source_language=row["source_language"],
+        target_language=row["target_language"],
+        translated_text=row["translated_text"],
+        engine_id=row["engine_id"],
+        engine_version=row["engine_version"],
+        glossary_version=row["glossary_version"],
+        translated_at=row["translated_at"].isoformat().replace("+00:00", "Z"),
+        quality_status=row["quality_status"],
+        review_status=row["review_status"],
+        revision=row["revision"],
+        supersedes_translation_id=(
+            str(row["supersedes_translation_id"])
+            if row["supersedes_translation_id"] is not None else None
+        ),
+        reviewer_id=row["reviewer_id"],
+    )
+
+
+class PostgresTranslationRepository:
+    """Persists immutable translation artifacts with idempotent append semantics."""
+
+    def __init__(self, pool):
+        self._pool = pool
+
+    async def get_translation(self, idempotency_key: str) -> TranslationArtifact | None:
+        async with self._pool.acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                SELECT translation_id, idempotency_key, source_id, source_revision,
+                       source_text_hash, source_language, target_language,
+                       translated_text, engine_id, engine_version, glossary_version,
+                       translated_at, quality_status, review_status, revision,
+                       supersedes_translation_id, reviewer_id
+                FROM rni_news_translations
+                WHERE idempotency_key = $1
+                """,
+                idempotency_key,
+            )
+        return _artifact_from_row(row) if row is not None else None
+
+    async def append_translation(self, artifact: TranslationArtifact) -> TranslationArtifact:
+        try:
+            translation_id = UUID(artifact.translation_id)
+            supersedes_id = (
+                UUID(artifact.supersedes_translation_id)
+                if artifact.supersedes_translation_id is not None else None
+            )
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("translation IDs must be valid UUIDs") from exc
+        translated_at = _timestamp(artifact.translated_at)
+
+        async with self._pool.acquire() as connection:
+            async with connection.transaction():
+                await connection.execute(
+                    """
+                    INSERT INTO rni_news_translations (
+                        translation_id, idempotency_key, source_id, source_revision,
+                        source_text_hash, source_language, target_language,
+                        translated_text, engine_id, engine_version, glossary_version,
+                        translated_at, quality_status, review_status, revision,
+                        supersedes_translation_id, reviewer_id
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                            $12, $13, $14, $15, $16, $17)
+                    ON CONFLICT (idempotency_key) DO NOTHING
+                    """,
+                    translation_id,
+                    artifact.idempotency_key,
+                    artifact.source_id,
+                    artifact.source_revision,
+                    artifact.source_text_hash,
+                    artifact.source_language,
+                    artifact.target_language,
+                    artifact.translated_text,
+                    artifact.engine_id,
+                    artifact.engine_version,
+                    artifact.glossary_version,
+                    translated_at,
+                    artifact.quality_status,
+                    artifact.review_status,
+                    artifact.revision,
+                    supersedes_id,
+                    artifact.reviewer_id,
+                )
+                row = await connection.fetchrow(
+                    """
+                    SELECT translation_id, idempotency_key, source_id, source_revision,
+                           source_text_hash, source_language, target_language,
+                           translated_text, engine_id, engine_version, glossary_version,
+                           translated_at, quality_status, review_status, revision,
+                           supersedes_translation_id, reviewer_id
+                    FROM rni_news_translations
+                    WHERE idempotency_key = $1
+                    """,
+                    artifact.idempotency_key,
+                )
+                if row is None:
+                    raise RuntimeError("translation insert did not produce a readable row")
+                stored = _artifact_from_row(row)
+                comparable = (
+                    "source_id", "source_revision", "source_text_hash",
+                    "source_language", "target_language", "translated_text",
+                    "engine_id", "engine_version", "glossary_version",
+                    "quality_status", "review_status", "revision",
+                    "supersedes_translation_id", "reviewer_id",
+                )
+                if any(getattr(stored, field) != getattr(artifact, field) for field in comparable):
+                    raise ValueError("translation idempotency key reused with conflicting artifact")
+                return stored

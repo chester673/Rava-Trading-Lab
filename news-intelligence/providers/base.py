@@ -31,6 +31,41 @@ def resolve_collection_storage_rights(
     )}
 
 
+
+def resolve_translation_rights(
+    capability: Mapping[str, Any],
+    *,
+    provider_id: str,
+    content_type: str,
+) -> dict[str, str]:
+    """Resolve reviewed permission to create and store a translation derivative.
+
+    Translation is allowed only when the exact provider/content type has
+    explicit translation and storage permission. Unknown, unverified, limited
+    or prohibited states fail closed.
+    """
+    from provider_capabilities import evaluate_provider_capability
+
+    evaluated = evaluate_provider_capability(capability)
+    if evaluated.get("provider_id") != provider_id:
+        raise PermissionError("provider capability identity does not match translation source")
+    rights = evaluated.get("content_rights", {}).get(content_type)
+    if not isinstance(rights, Mapping):
+        raise PermissionError("provider has no reviewed rights for this translation content type")
+    if rights.get("collection") != "permitted":
+        raise PermissionError("provider lacks explicit collection permission for translation source")
+    if rights.get("translation") != "permitted":
+        raise PermissionError("provider lacks explicit translation permission")
+    if rights.get("storage") != "permitted":
+        raise PermissionError("provider lacks explicit storage permission for translation")
+    return {
+        "translation": "permitted",
+        "storage": "permitted",
+        "display": rights.get("display", "unknown"),
+        "redistribution": rights.get("redistribution", "unknown"),
+    }
+
+
 @dataclass(frozen=True)
 class ProviderItem:
     kind: str

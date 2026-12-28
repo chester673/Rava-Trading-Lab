@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from postgres_repository import PostgresNewsRepository, StaleCheckpointError
+from translation import TranslationArtifact
+from translation_repository import PostgresTranslationRepository
 
 
 DATABASE_URL = os.environ.get("RNI_TEST_DATABASE_URL")
@@ -26,9 +28,9 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         self.pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=4)
         self.repository = PostgresNewsRepository(self.pool)
-        migration = (ROOT / "backend/migrations/0001_news_intelligence.sql").read_text()
         async with self.pool.acquire() as connection:
-            await connection.execute(migration)
+            for migration_path in sorted((ROOT / "backend/migrations").glob("*.sql")):
+                await connection.execute(migration_path.read_text())
         self.provider_id = f"integration-{uuid4().hex}"
 
     async def asyncTearDown(self):
@@ -126,6 +128,87 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.provider_id,
             )
         self.assertEqual(count, 1)
+
+
+    async def test_translation_repository_is_idempotent_and_appends_human_revision(self):
+        repository = PostgresTranslationRepository(self.pool)
+        first = TranslationArtifact(
+            translation_id=str(uuid4()),
+            idempotency_key="c" * 64,
+            source_id=f"{self.provider_id}:story-1",
+            source_revision="rev-1",
+            source_text_hash="d" * 64,
+            source_language="en",
+            target_language="fa",
+            translated_text="متن ترجمه‌شده",
+            engine_id="fixture-translator",
+            engine_version="1.0",
+            glossary_version="fa-finance-1.0.0",
+            translated_at="2026-12-28T12:00:00Z",
+            quality_status="integrity_passed",
+            review_status="pending",
+        )
+        stored = await repository.append_translation(first)
+        retry = await repository.append_translation(
+            TranslationArtifact(**{**first.__dict__, "translation_id": str(uuid4())})
+        )
+        self.assertEqual(retry.translation_id, stored.translation_id)
+
+        correction = TranslationArtifact(
+            translation_id=str(uuid4()),
+            idempotency_key="e" * 64,
+            source_id=first.source_id,
+            source_revision=first.source_revision,
+            source_text_hash=first.source_text_hash,
+            source_language=first.source_language,
+            target_language=first.target_language,
+            translated_text="ترجمهٔ اصلاح‌شده",
+            engine_id="human-review",
+            engine_version="1",
+            glossary_version=first.glossary_version,
+            translated_at="2026-12-28T12:05:00Z",
+            quality_status="integrity_passed",
+            review_status="human_reviewed",
+            revision=2,
+            supersedes_translation_id=stored.translation_id,
+            reviewer_id="reviewer-1",
+        )
+        appended = await repository.append_translation(correction)
+        self.assertEqual(appended.revision, 2)
+        self.assertEqual(appended.supersedes_translation_id, stored.translation_id)
+        async with self.pool.acquire() as connection:
+            count = await connection.fetchval(
+                "SELECT COUNT(*) FROM rni_news_translations WHERE source_id = $1",
+                first.source_id,
+            )
+        self.assertEqual(count, 2)
+
+    async def test_translation_artifacts_reject_in_place_updates(self):
+        repository = PostgresTranslationRepository(self.pool)
+        artifact = TranslationArtifact(
+            translation_id=str(uuid4()),
+            idempotency_key="f" * 64,
+            source_id=f"{self.provider_id}:story-2",
+            source_revision="rev-1",
+            source_text_hash="a" * 64,
+            source_language="en",
+            target_language="fa",
+            translated_text="ترجمه",
+            engine_id="fixture-translator",
+            engine_version="1.0",
+            glossary_version="fa-finance-1.0.0",
+            translated_at="2026-12-28T12:00:00Z",
+            quality_status="integrity_passed",
+            review_status="pending",
+        )
+        stored = await repository.append_translation(artifact)
+        async with self.pool.acquire() as connection:
+            with self.assertRaisesRegex(Exception, "append-only"):
+                await connection.execute(
+                    "UPDATE rni_news_translations SET translated_text = $2 WHERE translation_id = $1",
+                    __import__("uuid").UUID(stored.translation_id),
+                    "tampered",
+                )
 
 
 if __name__ == "__main__":
