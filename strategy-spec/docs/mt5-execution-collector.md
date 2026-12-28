@@ -86,6 +86,27 @@ native validators require a canonical offset in the range −14h through +14h,
 canonical UTC formatting, and agreement between raw server milliseconds,
 offset and derived UTC.
 
+**Important host-clock limitation:** MQL5 `TimeGMT()` is calculated from the
+local computer clock and its time-zone/DST settings. `TimeTradeServer()` is
+also calculated in the client terminal and depends on the computer's time
+settings. Consequently, the offset and arithmetic checks above establish
+internal consistency only; they do not independently establish absolute UTC.
+If the VPS/PC clock is wrong or unsynchronized, both the derived deal UTC and
+the journal observation timestamp can be wrong while still passing every
+journal validation check.
+
+Accordingly, `deal_time_utc_status="observed"` means **captured live and
+derived from the MT5 host clock**, not independently verified against an
+external UTC source. Before using these values for time-of-day cohorts,
+session attribution, or latency conclusions, the operator must separately
+verify that the host operating-system clock was synchronized to a trusted
+time source for the complete capture interval and retain that verification
+evidence with the research dataset. If that evidence is absent, treat even
+`observed` UTC values as unverified and exclude them from UTC-based cohorts.
+The journal currently does not independently attest or prove NTP/OS clock
+synchronization. Raw `deal_time_msc` remains the broker-server timestamp and
+must not be relabeled as UTC.
+
 A deal discovered only during restart recovery has no provable historical
 offset. Recovery therefore preserves `deal_time_msc`, leaves UTC and deal
 offset empty, and records `deal_time_utc_status="unknown"`. It never converts
