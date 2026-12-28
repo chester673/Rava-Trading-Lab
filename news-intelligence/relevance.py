@@ -63,7 +63,7 @@ def map_news_to_instruments(
         raise ValueError("news_id is required")
     if not isinstance(revision_id, str) or not revision_id.strip():
         raise ValueError("revision_id is required")
-    assessed_date = _timestamp_date(assessed_at)
+    _timestamp_date(assessed_at)
     effective_value = record.get("published_at") or record.get("event_at") or assessed_at
     effective_date = _timestamp_date(effective_value)
     candidates: dict[str, dict[str, Any]] = {}
