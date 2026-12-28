@@ -251,6 +251,41 @@ _JOURNAL_SCHEMA_VERSION = 1
 _JOURNAL_HEADER_SIZE = 8 + 1 + 64 + 1
 
 
+def _journal_has_incomplete_tail(path: str | os.PathLike[str]) -> bool:
+    """Return whether replay stopped before the physical end of the journal.
+
+    replay_journal() is called first, so every complete frame before this
+    boundary has already passed header, checksum, JSON, and schema validation.
+    """
+    journal_path = Path(path)
+    try:
+        raw = journal_path.read_bytes()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise MT5JournalError(f"could not inspect journal tail: {exc}") from exc
+
+    offset = 0
+    while offset < len(raw):
+        remaining = len(raw) - offset
+        if remaining < _JOURNAL_HEADER_SIZE:
+            return True
+        header = raw[offset:offset + _JOURNAL_HEADER_SIZE]
+        # replay_journal() has already rejected malformed complete headers.
+        try:
+            payload_length = int(header[:8], 16)
+        except ValueError as exc:
+            raise MT5JournalError("corrupt journal record header") from exc
+        payload_start = offset + _JOURNAL_HEADER_SIZE
+        payload_end = payload_start + payload_length
+        if payload_end >= len(raw):
+            return True
+        if raw[payload_end:payload_end + 1] != b"\\n":
+            raise MT5JournalError("corrupt journal record terminator")
+        offset = payload_end + 1
+    return False
+
+
 def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None:
     """Durably append one versioned event; exact event-ID retries are no-ops.
 
@@ -267,6 +302,11 @@ def append_event(path: str | os.PathLike[str], event: Mapping[str, Any]) -> None
             if dict(record) == dict(event):
                 return
             raise MT5JournalError(f"conflicting duplicate event_id: {event_id}")
+
+    if _journal_has_incomplete_tail(path):
+        raise MT5JournalError(
+            "cannot append behind an incomplete final journal tail; recover it first"
+        )
 
     envelope = {
         "schema_version": _JOURNAL_SCHEMA_VERSION,
