@@ -16,14 +16,40 @@ class StaleCheckpointError(RuntimeError):
 
 
 def _db_timestamp(value):
-    if value is None or isinstance(value, datetime):
-        return value
-    if not isinstance(value, str):
-        raise ValueError("health timestamps must be timezone-aware ISO strings")
-    parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        parsed = datetime.fromisoformat(
+            value[:-1] + "+00:00" if value.endswith("Z") else value
+        )
+    else:
+        raise ValueError("health timestamps must be timezone-aware ISO strings or datetimes")
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("health timestamps must include a timezone")
     return parsed
+
+
+def _health_values(health: Mapping[str, Any]) -> tuple[bool, datetime | None, datetime | None, str | None]:
+    allowed = {
+        "fresh", "last_attempt_at", "last_successful_fetch_at", "last_error",
+    }
+    unknown = set(health) - allowed
+    if unknown:
+        raise ValueError(f"unsupported provider health fields: {sorted(unknown)}")
+    fresh = health.get("fresh", False)
+    if type(fresh) is not bool:
+        raise ValueError("provider health fresh must be a boolean")
+    last_error = health.get("last_error")
+    if last_error is not None and not isinstance(last_error, str):
+        raise ValueError("provider health last_error must be a string or None")
+    return (
+        fresh,
+        _db_timestamp(health.get("last_attempt_at")),
+        _db_timestamp(health.get("last_successful_fetch_at")),
+        last_error,
+    )
 
 
 class PostgresNewsRepository:
@@ -59,9 +85,7 @@ class PostgresNewsRepository:
         allowed = {
             "fresh", "last_attempt_at", "last_successful_fetch_at", "last_error",
         }
-        unknown = set(health) - allowed
-        if unknown:
-            raise ValueError(f"unsupported provider health fields: {sorted(unknown)}")
+        fresh, last_attempt_at, last_successful_fetch_at, last_error = _health_values(health)
         async with self._pool.acquire() as connection:
             await connection.execute(
                 """
@@ -83,10 +107,10 @@ class PostgresNewsRepository:
                     updated_at = NOW()
                 """,
                 provider_id,
-                bool(health.get("fresh", False)),
-                _db_timestamp(health.get("last_attempt_at")),
-                _db_timestamp(health.get("last_successful_fetch_at")),
-                health.get("last_error"),
+                fresh,
+                last_attempt_at,
+                last_successful_fetch_at,
+                last_error,
             )
 
     async def commit_batch(
@@ -107,6 +131,7 @@ class PostgresNewsRepository:
         """
         if not isinstance(provider_id, str) or not provider_id.strip():
             raise ValueError("provider_id must be a non-empty string")
+        fresh, last_attempt_at, last_successful_fetch_at, last_error = _health_values(health)
 
         inserted: list[bool] = []
         async with self._pool.acquire() as connection:
@@ -242,9 +267,9 @@ class PostgresNewsRepository:
                     """,
                     provider_id,
                     next_cursor,
-                    bool(health.get("fresh", False)),
-                    _db_timestamp(health.get("last_attempt_at")),
-                    _db_timestamp(health.get("last_successful_fetch_at")),
-                    health.get("last_error"),
+                    fresh,
+                    last_attempt_at,
+                    last_successful_fetch_at,
+                    last_error,
                 )
         return tuple(inserted)
