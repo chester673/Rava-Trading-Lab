@@ -84,6 +84,7 @@ class NewsReadServiceTests(unittest.TestCase):
             "licensed-fixture", "story-1"
         ))
         self.assertEqual(result["headline"], "Fixture headline")
+        self.assertEqual(result["rights_classification"]["internal_research"], "unknown")
 
     def test_article_returns_exact_requested_revision_only(self):
         repository = FakeReadRepository(source_record())
