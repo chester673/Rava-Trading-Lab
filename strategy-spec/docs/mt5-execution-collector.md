@@ -35,7 +35,13 @@ the lock or starting recovery/timer work.
 
 This prevents competing collector instances on the **same host** that share
 the MT5 common-files area. It is not a distributed lock and does not coordinate
-separate physical machines or VPS hosts.
+separate physical machines or VPS hosts. The timer and trade-transaction
+callbacks also check that the EA still holds a non-invalid lock handle before
+processing any management or deal-capture work; if the handle is invalid, the
+collector enters a halted state and returns without further execution. This
+is a local handle-state guard, not an external proof that the operating system
+still enforces cross-process exclusivity. Real two-terminal contention and
+process-crash release remain MT5 runtime validation gates.
 
 ## Journal format and recovery
 
