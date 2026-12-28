@@ -1484,7 +1484,17 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       return;
    }
    if(entry_type != DEAL_ENTRY_OUT)
+   {
+      int unknown_entry_parent = -1;
+      if(magic == MagicNumber ||
+         FindEntrySnapshotByPositionId(position_id, unknown_entry_parent))
+      {
+         g_halted = true;
+         Print("Rava collector halted: owned position deal has an unsupported broker entry type; entry=",
+               entry_type);
+      }
       return;
+   }
 
    int parent_index = -1;
    if(!FindEntrySnapshotByPositionId(position_id, parent_index))
