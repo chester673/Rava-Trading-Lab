@@ -126,6 +126,23 @@ class PostgresRepositoryContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any("insert into rni_news_revisions" in q.lower()
                              for q, _ in connection.calls))
 
+    async def test_existing_revision_with_same_hash_but_conflicting_lineage_is_rejected(self):
+        connection = FakeConnection(
+            cursor=None,
+            existing={
+                "content_hash": "a" * 64,
+                "revision_sequence": 7,
+                "supersedes_revision_id": "unexpected-predecessor",
+            },
+        )
+        repository = PostgresNewsRepository(FakePool(connection))
+        with self.assertRaises(ValueError):
+            await repository.commit_batch(
+                "fixture", [canonical_record()], [], expected_cursor=None,
+                next_cursor="cursor-1", health={"fresh": True},
+            )
+        self.assertEqual(connection.events[-1], "ROLLBACK")
+
     async def test_existing_revision_with_different_hash_is_rejected(self):
         connection = FakeConnection(
             cursor=None, existing={"content_hash": "b" * 64}
