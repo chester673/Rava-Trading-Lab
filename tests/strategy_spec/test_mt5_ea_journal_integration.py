@@ -308,7 +308,7 @@ class MT5EAJournalIntegrationTests(unittest.TestCase):
         self.assertLess(missing_parent, recovery_call)
         self.assertIn("RavaRunNativeStartupRecovery(", helper)
         self.assertIn("RavaJournalReplay(", helper)
-        self.assertIn('event_type == "POSITION_EXIT_RECORDED"', helper)
+        self.assertIn('event.event_type != "POSITION_EXIT_RECORDED"', helper)
         self.assertIn("deal_id == (string)deal_id", helper)
         self.assertIn("position_id", helper)
         self.assertIn("g_snapshots", helper)
