@@ -137,7 +137,12 @@ entry gate and after a reported filled timed-exit order.
 
 Timed-exit management likewise requires successful reads of each enumerated
 position's ticket, symbol, magic number and open time; any failure halts
-management rather than skipping a possibly owned position. On hedging accounts,
+management rather than skipping a possibly owned position. Before sending a
+timed close, the exact ticket must still select successfully and its position
+type and positive finite volume must be read through checked property APIs;
+failure halts without sending a close request. A halted collector remains
+fail-closed and does not send new timed-close requests; the configured
+server-side emergency stop remains the independent protective exit. On hedging accounts,
 a timed close is submitted against the exact owned position ticket. If the
 broker reports the close order FILLED but any collector-owned position remains,
 the collector halts for reconciliation; it does not guess which remaining
@@ -218,13 +223,12 @@ python -m unittest discover -s tests/strategy_spec -p "test_*.py" -v
   test-first coverage was added for unreadable deal history and owned deals
   without quote snapshots. Strategy Specification run #649 passed **246 tests**
   and validated Strategy Specification 1.0.0 on the same head.
-- The latest position-ownership and deal-recovery contracts were test-first:
-  the new owned-position count and netting-mode guard tests exposed missing
-  behavior before implementation; the new deal-entry/orphan-deal tests also
-  produced the expected Red before the native recovery changes.
-- MT5 collector CI run #511 passed **254 tests** and Strategy Specification
-  run #678 passed **254 tests**, validating Strategy Specification 1.0.0, on
-  exact head `53025413e99f5ac455dfc8d5f0411a040a8fefe0`.
+- The position-ownership, hedging-only, deal-role/orphan-deal and timed-close
+  property contracts were added test-first; the focused source-contract suites
+  produced the expected Red before each corresponding implementation.
+- MT5 collector CI run #519 passed **255 tests** and Strategy Specification
+  run #686 passed **255 tests**, validating Strategy Specification 1.0.0, on
+  exact head `7f22ad1e247857118f3a1ce643e6813c9eceb09a`.
 - The MQL5 source and golden scripts have not been compiled or run in MetaEditor
   or an MT5 terminal in this development environment.
 - Same-host two-terminal lock contention, crash-release behavior, and live
