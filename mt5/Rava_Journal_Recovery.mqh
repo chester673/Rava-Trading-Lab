@@ -966,6 +966,7 @@ struct RavaRecoveryResult
    bool timed_close_submitted;
    ulong timed_close_order_id;
    int entry_request_count;
+   string last_entry_request_time_utc;
 };
 
 string RavaNativeOrderSide(const long order_type)
@@ -1024,6 +1025,7 @@ bool RavaNativeBuildRuntimeState(const RavaJournalReplayResult &journal,
    result.timed_close_submitted = state.timed_close_submitted;
    result.timed_close_order_id = state.timed_close_order_id;
    result.entry_request_count = 0;
+   result.last_entry_request_time_utc = "";
    bool matched_timed_exit = false;
 
    if(state.status != RAVA_NATIVE_RECOVERY_OK ||
@@ -1065,7 +1067,11 @@ bool RavaNativeBuildRuntimeState(const RavaJournalReplayResult &journal,
       result.snapshots[count] = item;
 
       if(prepared.role == "entry")
+      {
          result.entry_request_count++;
+         // Journal order is append order; retain the latest prepared entry.
+         result.last_entry_request_time_utc = prepared.request_time_utc;
+      }
       if(prepared.role == "timed_exit" && result.timed_close_submitted &&
          item.order_id == result.timed_close_order_id)
          matched_timed_exit = true;
