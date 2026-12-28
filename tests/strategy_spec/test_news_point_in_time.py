@@ -74,7 +74,9 @@ class NewsPointInTimeTests(unittest.TestCase):
             impact_at="2026-12-28T10:02:00Z",
             reaction_at="2026-12-28T10:03:00Z",
         )
-        item = build_research_snapshot(self.query(), [late]).items[0]
+        snapshot = build_research_snapshot(self.query(), [late])
+        self.assertEqual(len(snapshot.items), 1)
+        item = snapshot.items[0]
         self.assertIsNone(item["translation"])
         self.assertIsNone(item["impact"])
         self.assertEqual(item["reactions"], ())
