@@ -92,6 +92,11 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             "deal_time_utc",
             "deal_server_utc_offset_seconds",
             "deal_time_utc_status",
+            "position_id",
+            "deal_reason",
+            "deal_reason_code",
+            "exit_local_request_id",
+            "parent_local_request_id",
         ))
         emitted = [
             line.split('"')[1]
@@ -108,7 +113,10 @@ class MQL5JournalWireSourceTests(unittest.TestCase):
             'event.event_type == "ORDER_BOUND"',
             'event.event_type == "ORDER_RECOVERED"',
             'event.event_type == "DEAL_RECORDED"',
+            'event.event_type == "POSITION_EXIT_RECORDED"',
             'event.event_type == "REQUEST_STATE"',
+            "RavaJournalV3MetadataValid",
+            "parent_local_request_id",
             'event.account_mode == "demo"',
             'event.symbol == "XAUUSD"',
             'event.state == "finalized"',
