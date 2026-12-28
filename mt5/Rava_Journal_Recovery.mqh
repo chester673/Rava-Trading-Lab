@@ -1789,15 +1789,46 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
 
          RavaJournalEvent prior_deal;
          string deal_id = (string)deal.ticket;
+         if(prepared.role == "timed_exit")
+         {
+            RavaJournalEvent prior_exit;
+            if(RavaNativeHasPositionExit(replay, deal_id, prior_exit))
+            {
+               if(prior_exit.order_id != ticket ||
+                  prior_exit.position_id != (string)deal.position_id ||
+                  prior_exit.side != RavaNativeDealSide(deal.deal_type) ||
+                  (long)StringToInteger(prior_exit.deal_reason_code) != deal.reason_code ||
+                  MathAbs(StringToDouble(prior_exit.fill_price) - deal.price) > 0.00000001 ||
+                  MathAbs(StringToDouble(prior_exit.fill_volume_lots) - deal.volume) > 0.00000001 ||
+                  (long)StringToInteger(prior_exit.deal_time_msc) != deal.time_msc)
+               {
+                  state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+                  state.reason = "broker timed-exit deal conflicts with position-linked exit event";
+                  return false;
+               }
+               continue;
+            }
+            if(RavaNativeHasDeal(replay, deal_id, prior_deal))
+            {
+               state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
+               state.reason = "legacy timed-exit deal lacks durable position lineage; recovery refuses to infer it";
+               return false;
+            }
+            // Timed-exit fills are recorded in the separate position-exit pass.
+            continue;
+         }
+
          if(RavaNativeHasDeal(replay, deal_id, prior_deal))
          {
             if(prior_deal.order_id != ticket ||
                MathAbs(StringToDouble(prior_deal.fill_price) - deal.price) > 0.00000001 ||
                MathAbs(StringToDouble(prior_deal.fill_volume_lots) - deal.volume) > 0.00000001 ||
-               (long)StringToInteger(prior_deal.deal_time_msc) != deal.time_msc)
+               (long)StringToInteger(prior_deal.deal_time_msc) != deal.time_msc ||
+               (prior_deal.schema_version == 3 &&
+                prior_deal.position_id != (string)deal.position_id))
             {
                state.status = RAVA_NATIVE_RECOVERY_CONFLICT;
-               state.reason = "broker deal ticket conflicts with journaled fill";
+               state.reason = "broker entry deal ticket conflicts with journaled fill or position identifier";
                return false;
             }
             continue;
@@ -1812,6 +1843,8 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          captured.broker = "";
          captured.client_tag = prepared.client_tag;
          captured.deal_id = deal_id;
+         captured.deal_reason = "";
+         captured.deal_reason_code = "";
          captured.deal_server_utc_offset_seconds = "";
          captured.deal_time_msc = (string)deal.time_msc;
          captured.deal_time_utc = "";
@@ -1819,11 +1852,14 @@ bool RavaReconcileBrokerSnapshot(const RavaJournalReplayResult &replay,
          captured.event_id = prepared.local_request_id + "-DEAL-" + deal_id;
          captured.event_time_utc = RavaRecoveryObservationUtc();
          captured.event_type = "DEAL_RECORDED";
+         captured.exit_local_request_id = "";
          captured.fill_price = DoubleToString(deal.price, 8);
          captured.fill_volume_lots = DoubleToString(deal.volume, 8);
          captured.local_request_id = prepared.local_request_id;
          captured.order_id = ticket;
+         captured.parent_local_request_id = "";
          captured.pip_size = "";
+         captured.position_id = (string)deal.position_id;
          captured.request_time_utc = "";
          captured.requested_volume_lots = "";
          captured.role = "";
