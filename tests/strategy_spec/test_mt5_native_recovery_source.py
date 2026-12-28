@@ -232,7 +232,7 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
 
     def test_native_exporter_projects_each_deal_event_independently(self):
         source = self.csv_source()
-        self.assertIn('event_type == "DEAL_RECORDED"', source)
+        self.assertIn('event_type != "DEAL_RECORDED"', source)
         self.assertIn("deal_id", source)
         self.assertIn("deal_time_msc", source)
         self.assertIn("RavaJournalReplayResult", source)
