@@ -397,5 +397,27 @@ class NativeJournalCsvSourceTests(unittest.TestCase):
         self.assertEqual(tuple(python_fields), expected)
 
 
+    def test_live_and_restart_recovery_fail_closed_on_unknown_owned_deal_entry_types(self):
+        ea = (ROOT / "mt5" / "Rava_XAUUSD_Demo_Execution_Collector.mq5").read_text(encoding="utf-8")
+        callback = ea[ea.index("void OnTradeTransaction("):]
+        unknown_live_guard = callback[
+            callback.index("if(entry_type != DEAL_ENTRY_OUT)"):
+            callback.index("int parent_index = -1;")
+        ]
+        self.assertIn("FindEntrySnapshotByPositionId(position_id, unknown_entry_parent)", unknown_live_guard)
+        self.assertIn("magic == MagicNumber", unknown_live_guard)
+
+        recovery = self.recovery_source()
+        exit_pass = recovery[
+            recovery.index("for(int exit_index = 0;"):
+            recovery.index("RavaJournalReplayResult final_replay;", recovery.index("for(int exit_index = 0;"))
+        ]
+        self.assertIn("exit_deal.entry_type != DEAL_ENTRY_IN", exit_pass)
+        self.assertIn("exit_deal.entry_type != DEAL_ENTRY_OUT", exit_pass)
+        self.assertIn("exit_deal.entry_type != DEAL_ENTRY_INOUT", exit_pass)
+        self.assertIn("exit_deal.entry_type != DEAL_ENTRY_OUT_BY", exit_pass)
+        self.assertIn("owned position contains an unknown broker deal entry type", exit_pass)
+
+
 if __name__ == "__main__":
     unittest.main()
