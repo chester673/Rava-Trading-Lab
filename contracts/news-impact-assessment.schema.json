@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ravatronix.dev/contracts/news-impact-assessment.schema.json",
+  "title": "Rava News Impact Assessment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "news_id", "source_revision", "instrument_id", "direction",
+    "impact_score", "confidence", "horizon_minutes", "rule_version",
+    "evidence", "uncertainty", "assessed_at", "available_at"
+  ],
+  "properties": {
+    "news_id": {"type": "string", "minLength": 1},
+    "source_revision": {"type": "string", "minLength": 1},
+    "instrument_id": {"type": ["string", "null"]},
+    "direction": {"type": "string", "enum": ["bullish", "bearish", "neutral", "unknown"]},
+    "impact_score": {"type": "number", "minimum": 0, "maximum": 1},
+    "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+    "horizon_minutes": {"type": "integer", "minimum": 1},
+    "rule_version": {"type": "string", "minLength": 1},
+    "evidence": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "uncertainty": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "assessed_at": {"type": "string", "format": "date-time"},
+    "available_at": {"type": "string", "format": "date-time"}
+  }
+}

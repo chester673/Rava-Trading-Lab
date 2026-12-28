@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ravatronix.dev/contracts/news-impact-rule.schema.json",
+  "title": "Rava Versioned News Impact Rule",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_category", "positive_surprise_currency_effect",
+    "horizon_minutes", "surprise_scale", "version"
+  ],
+  "properties": {
+    "event_category": {"type": "string", "minLength": 1},
+    "positive_surprise_currency_effect": {"type": "integer", "enum": [-1, 1]},
+    "horizon_minutes": {"type": "integer", "minimum": 1},
+    "surprise_scale": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$", "minLength": 1},
+    "version": {"type": "string", "minLength": 1}
+  }
+}
