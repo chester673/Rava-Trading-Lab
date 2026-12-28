@@ -121,6 +121,12 @@ bool RavaJournalPositiveIntegerString(const string value)
    return (parsed > 0 && IntegerToString(parsed) == value);
 }
 
+bool RavaJournalPositiveNumberString(const string value)
+{
+   double parsed = StringToDouble(value);
+   return (MathIsValidNumber(parsed) && parsed > 0.0);
+}
+
 // Parse a canonical signed decimal UTC offset in seconds. Civil offsets
 // outside the broadest legal zone range are rejected.
 bool RavaJournalParseUtcOffset(const string value, long &offset)
@@ -421,7 +427,9 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
               (schema_version != 3 ||
                (RavaJournalPositiveIntegerString(event.order_id) &&
                 RavaJournalPositiveIntegerString(event.deal_id) &&
-                RavaJournalPositiveIntegerString(event.position_id))));
+                RavaJournalPositiveIntegerString(event.position_id) &&
+                RavaJournalPositiveNumberString(event.fill_price) &&
+                RavaJournalPositiveNumberString(event.fill_volume_lots))));
    }
 
    if(event.event_type == "POSITION_EXIT_RECORDED")
@@ -433,8 +441,8 @@ bool RavaJournalEventContractValid(const RavaJournalEvent &event)
               RavaJournalPositiveIntegerString(event.deal_id) &&
               RavaJournalPositiveIntegerString(event.position_id) &&
               RavaJournalRequired(event.side) &&
-              RavaJournalRequired(event.fill_price) &&
-              RavaJournalRequired(event.fill_volume_lots) &&
+              RavaJournalPositiveNumberString(event.fill_price) &&
+              RavaJournalPositiveNumberString(event.fill_volume_lots) &&
               RavaJournalRequired(event.deal_time_msc) &&
               RavaJournalRequired(event.deal_reason) &&
               RavaJournalRequired(event.deal_reason_code));
