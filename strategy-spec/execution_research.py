@@ -211,9 +211,11 @@ def select_slippage_assumption(
 ) -> float:
     """Select an explicit adverse-slippage statistic from exactly one cohort.
 
-    The returned value is in the cohort's raw price units, ready to be supplied
-    as BacktestCostModel.slippage_price_per_side. The caller must explicitly
-    choose both the statistic and cohort filters.
+    The returned value is in the cohort's raw price units. Select the buy
+    cohort for BacktestCostModel.buy_slippage_price_per_side and the sell
+    cohort for BacktestCostModel.sell_slippage_price_per_side. The caller must
+    explicitly choose the statistic and cohort filters. The legacy symmetric
+    field remains a fallback only when directional estimates are not supplied.
     """
     if statistic not in _STATISTICS:
         raise ExecutionResearchError("statistic must be one of: " + ", ".join(_STATISTICS))
