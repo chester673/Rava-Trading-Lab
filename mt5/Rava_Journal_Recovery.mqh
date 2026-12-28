@@ -1046,7 +1046,10 @@ string RavaNativeOrderSide(const long order_type)
 
 string RavaRecoveryObservationUtc()
 {
-   string timestamp = TimeToString(TimeGMT(), TIME_DATE | TIME_SECONDS);
+   datetime observed_utc = TimeGMT();
+   if(observed_utc <= 0)
+      return "";
+   string timestamp = TimeToString(observed_utc, TIME_DATE | TIME_SECONDS);
    StringReplace(timestamp, ".", "-");
    StringReplace(timestamp, " ", "T");
    return timestamp + "Z";
