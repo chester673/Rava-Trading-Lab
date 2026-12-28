@@ -82,6 +82,18 @@ bool IsAcceptedRetcode(const uint code)
            code == TRADE_RETCODE_PLACED);
 }
 
+bool IsFokCloseSupported()
+{
+   ENUM_SYMBOL_TRADE_EXECUTION execution =
+      (ENUM_SYMBOL_TRADE_EXECUTION)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_EXEMODE);
+   if(execution == SYMBOL_TRADE_EXECUTION_REQUEST ||
+      execution == SYMBOL_TRADE_EXECUTION_INSTANT)
+      return true;
+
+   long filling_modes = SymbolInfoInteger(_Symbol, SYMBOL_FILLING_MODE);
+   return ((filling_modes & SYMBOL_FILLING_FOK) == SYMBOL_FILLING_FOK);
+}
+
 bool ValidateConfiguration()
 {
    if(!IsDemoAccount())
@@ -491,6 +503,12 @@ bool SubmitTimedClose(const ulong ticket)
 {
    if(!PositionSelectByTicket(ticket))
       return false;
+   if(!IsFokCloseSupported())
+   {
+      g_halted = true;
+      Print("Rava timed exit halted: symbol does not support FOK; no close request sent.");
+      return false;
+   }
 
    ENUM_POSITION_TYPE position_type =
       (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
@@ -512,6 +530,21 @@ bool SubmitTimedClose(const ulong ticket)
       return false;
    }
 
+   MqlTradeRequest request;
+   MqlTradeResult result;
+   ZeroMemory(request);
+   ZeroMemory(result);
+   request.action = TRADE_ACTION_DEAL;
+   request.position = ticket;
+   request.symbol = _Symbol;
+   request.volume = position_volume;
+   request.type = (position_type == POSITION_TYPE_BUY ? ORDER_TYPE_SELL : ORDER_TYPE_BUY);
+   request.price = (side == "sell" ? tick.bid : tick.ask);
+   request.deviation = (ulong)MaxDeviationPoints;
+   request.magic = MagicNumber;
+   request.comment = client_tag;
+   request.type_filling = ORDER_FILLING_FOK;
+
    // Journal intent before asking the broker to close the position.
    if(!AppendPreparedRequest(local_request_id, client_tag, side, "timed_exit",
                              tick.bid, tick.ask, position_volume, request_time))
@@ -521,17 +554,16 @@ bool SubmitTimedClose(const ulong ticket)
       return false;
    }
 
-   bool sent = g_trade.PositionClose(ticket, (ulong)MaxDeviationPoints);
-   uint retcode = g_trade.ResultRetcode();
-   ulong order_id = g_trade.ResultOrder();
-
-   if(!sent || !IsAcceptedRetcode(retcode))
+   bool sent = OrderSend(request, result);
+   if(!sent || !IsAcceptedRetcode(result.retcode))
    {
       g_halted = true; // Prepared intent remains unresolved; do not issue another request.
-      Print("Rava timed exit failed; prepared journal intent remains unresolved; retcode=", retcode,
-            " ", g_trade.ResultRetcodeDescription());
+      Print("Rava timed exit failed; prepared journal intent remains unresolved; retcode=",
+            result.retcode, "; terminal_error=", GetLastError());
       return false;
    }
+
+   ulong order_id = result.order;
    if(order_id == 0 ||
       !AppendOrderBound(local_request_id, client_tag, order_id, IsoUtc(TimeTradeServer())) ||
       !AddSnapshot(order_id, tick.bid, tick.ask, side, "timed_exit",
@@ -540,6 +572,13 @@ bool SubmitTimedClose(const ulong ticket)
       g_halted = true;
       Print("Rava collector halted: accepted timed exit could not be journaled/correlated.");
       return false;
+   }
+   if(result.retcode == TRADE_RETCODE_DONE_PARTIAL ||
+      result.retcode == TRADE_RETCODE_PLACED)
+   {
+      g_halted = true;
+      Print("Rava timed exit requires reconciliation: non-final FOK response retcode=",
+            result.retcode);
    }
    return true;
 }
