@@ -64,7 +64,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
             "predicate": {
                 "source_contract_version":"rni-canonical-source-v1",
-                "decision_id":"d1","authorization_document_ref":"urn:license:1",
+                "decision_id":decision_id,"authorization_document_ref":"urn:license:1",
                 "scope":{"action":"translate","target_language":"fa"},"target_language":"fa",
                 "approver_id":"reviewer",
                 "issued_at":(issued_at or (now-timedelta(minutes=1))).isoformat().replace("+00:00","Z"),
