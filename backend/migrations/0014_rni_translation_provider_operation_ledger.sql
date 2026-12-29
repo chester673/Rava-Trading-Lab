@@ -101,7 +101,11 @@ BEGIN
         ON d.decision_id = c.decision_id
      WHERE p.permit_id = v_permit_id
      FOR UPDATE OF c;
-    IF NOT FOUND OR v_current.current_state <> 'approved'
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'current rights decision is unavailable for provider dispatch'
+            USING ERRCODE = '42501';
+    END IF;
+    IF v_current.current_state <> 'approved'
        OR v_current.current_version IS DISTINCT FROM v_current.permit_version
        OR v_current.expires_at <= clock_timestamp() THEN
         RAISE EXCEPTION 'rights decision revoked, superseded or expired before provider dispatch'
@@ -112,7 +116,11 @@ BEGIN
       FROM public.rni_translation_permits
      WHERE permit_id = v_permit_id
      FOR UPDATE;
-    IF NOT FOUND OR v_permit.state <> 'consumed'
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'translation permit disappeared before provider dispatch'
+            USING ERRCODE = '42501';
+    END IF;
+    IF v_permit.state <> 'consumed'
        OR v_permit.operation_id <> p_operation_id
        OR v_permit.expires_at <= clock_timestamp() THEN
         RAISE EXCEPTION 'consumed translation permit is unavailable for provider dispatch'
