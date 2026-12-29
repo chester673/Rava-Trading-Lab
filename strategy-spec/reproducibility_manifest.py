@@ -187,15 +187,26 @@ def classify_reproducibility(
     except (KeyError, TypeError):
         return "incomplete"
 
-    if not strategy.get("snapshot_ref") or not _is_sha256(strategy.get("specification_sha256")):
+    if not all(isinstance(section, Mapping) for section in (
+        strategy, dataset, engine, runtime, execution, validation
+    )):
         return "incomplete"
-    if not dataset.get("snapshot_ref") or not _is_sha256(dataset.get("canonical_bars_sha256")):
+
+    if not isinstance(strategy.get("snapshot_ref"), str) or not strategy["snapshot_ref"].strip():
+        return "incomplete"
+    if not _is_sha256(strategy.get("specification_sha256")):
+        return "incomplete"
+    if not isinstance(dataset.get("snapshot_ref"), str) or not dataset["snapshot_ref"].strip():
+        return "incomplete"
+    if not _is_sha256(dataset.get("canonical_bars_sha256")):
         return "incomplete"
     if not _COMMIT_RE.fullmatch(str(engine.get("engine_source_commit", ""))):
         return "incomplete"
     if not _is_sha256(engine.get("engine_tree_sha256")):
         return "incomplete"
-    if not _is_sha256(runtime.get("dependency_lock_sha256")) or not runtime.get("dependency_lock_ref"):
+    if not _is_sha256(runtime.get("dependency_lock_sha256")):
+        return "incomplete"
+    if not isinstance(runtime.get("dependency_lock_ref"), str) or not runtime["dependency_lock_ref"].strip():
         return "incomplete"
     if not all(runtime.get(field) for field in (
         "python_version", "implementation", "platform_system", "platform_release",

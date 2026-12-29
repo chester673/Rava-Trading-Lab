@@ -286,15 +286,21 @@ class _ArtifactResolver:
     def resolve_dependency_lock(self, reference):
         return self.dependency_lock
 
-    def resolve_engine_identity(self, engine):
+    def resolve_engine_artifact(self, source_commit):
         return self.engine
 
 
 def _verification_fixture():
     from copy import deepcopy
+    from reproducibility_verification import EngineArtifactEvidence, engine_tree_sha256
 
     inputs = _manifest_inputs()
     lock = b"rfc-lock-content"
+    tree_files = {
+        "backend/app/engine.py": b"immutable-engine-source",
+        "backend/app/version.json": b'{"version":"1.0.0"}',
+    }
+    inputs["engine"]["engine_tree_sha256"] = engine_tree_sha256(tree_files)
     inputs["runtime"]["dependency_lock_sha256"] = sha256_digest(lock)
     manifest = _builder()(**inputs)
     normalized_bars = deepcopy(inputs["bars"])
@@ -303,11 +309,11 @@ def _verification_fixture():
         strategy=inputs["strategy_snapshot"],
         dataset=normalized_bars,
         dependency_lock=lock,
-        engine={
-            "engine_source_commit": manifest["engine"]["engine_source_commit"],
-            "engine_tree_sha256": manifest["engine"]["engine_tree_sha256"],
-            "application_build_digest": manifest["engine"]["application_build_digest"],
-        },
+        engine=EngineArtifactEvidence(
+            source_commit=manifest["engine"]["engine_source_commit"],
+            tree_files=tree_files,
+            build_bytes=None,
+        ),
     )
     return inputs, manifest, resolver
 
@@ -448,3 +454,100 @@ def test_identical_verification_inputs_are_deterministic():
     first = verify_manifest_artifacts(manifest, resolver)
     second = verify_manifest_artifacts(manifest, resolver)
     assert first == second
+
+
+
+def test_echoed_engine_metadata_without_artifact_evidence_is_rejected():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.engine = {
+        "engine_source_commit": manifest["engine"]["engine_source_commit"],
+        "engine_tree_sha256": manifest["engine"]["engine_tree_sha256"],
+    }
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "unverifiable"
+    assert verification.classification == "incomplete"
+
+
+def test_independently_verified_engine_artifact_succeeds():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.checks[-1] == ("engine_identity", "verified")
+    assert verification.classification == "replayable"
+
+
+def test_engine_artifact_tree_mismatch_fails_closed():
+    from reproducibility_verification import EngineArtifactEvidence, verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.engine = EngineArtifactEvidence(
+        source_commit=manifest["engine"]["engine_source_commit"],
+        tree_files={"backend/app/engine.py": b"tampered-engine-source"},
+        build_bytes=None,
+    )
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "digest_mismatch"
+    assert verification.classification == "incomplete"
+
+
+@pytest.mark.parametrize("section,value", [
+    ("strategy", None),
+    ("dataset", []),
+    ("engine", "unexpected"),
+    ("runtime", ["unexpected"]),
+    ("execution", "unexpected"),
+    ("validation", ["unexpected"]),
+])
+def test_malformed_manifest_sections_fail_closed(section, value):
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    manifest[section] = value
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "unverifiable"
+    assert verification.classification == "incomplete"
+
+
+@pytest.mark.parametrize("path,value", [
+    (("strategy", "snapshot_ref"), {"unexpected": "mapping"}),
+    (("dataset", "canonical_bars_sha256"), ["unexpected"]),
+    (("runtime", "dependency_lock_ref"), ["unexpected"]),
+    (("execution", "cost_model"), ["unexpected"]),
+    (("validation", "strategy_valid"), {"unexpected": True}),
+])
+def test_malformed_nested_manifest_values_fail_closed(path, value):
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    manifest[path[0]][path[1]] = value
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.classification == "incomplete"
+
+
+def test_pinned_build_digest_requires_and_verifies_raw_build_bytes():
+    from reproducibility_verification import EngineArtifactEvidence, verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    build_bytes = b"immutable-build-output"
+    manifest["engine"]["application_build_digest"] = sha256_digest(build_bytes)
+    resolver.engine = EngineArtifactEvidence(
+        source_commit=manifest["engine"]["engine_source_commit"],
+        tree_files=resolver.engine.tree_files,
+        build_bytes=build_bytes,
+    )
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "verified"
+    assert verification.classification == "replayable"
+
+
+def test_pinned_build_digest_without_raw_build_bytes_fails_closed():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    manifest["engine"]["application_build_digest"] = "a" * 64
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "unverifiable"
+    assert verification.classification == "incomplete"

@@ -95,6 +95,16 @@ Required fields:
 
 A Git branch, tag without resolved SHA, or PR number is not an engine identity.
 
+Verification must not accept a dictionary that merely repeats these manifest
+fields. The resolver receives only the expected source commit and must return
+typed raw evidence: that commit plus a mapping of engine-tree paths to their
+raw bytes, and optional raw build bytes. Verification deterministically sorts
+the paths, hashes each path and content with unambiguous length framing, and
+compares the independently derived tree SHA-256 with `engine_tree_sha256`.
+When `application_build_digest` is non-null, raw build bytes are mandatory and
+their SHA-256 must match; missing, malformed, or mismatched evidence remains
+unverifiable or a digest mismatch and never qualifies as replayable.
+
 ### 3.4 Runtime identity
 
 Required fields:
@@ -178,7 +188,7 @@ Use an explicit status, not a boolean:
 - `replayable`: structural checks pass and an explicit artifact-verification boundary has verified every required snapshot, dependency lock, and engine identity against retained content.
 - `repeatability_verified`: a second isolated run using the same manifest inputs and pinned artifacts produced the same canonical result digest.
 
-A manifest is not `replayable` merely because its reference fields are non-empty or its digests are syntactically valid. Structural validation checks effective inputs and digest shape without I/O. A separate resolver must then retrieve the strategy snapshot, normalized dataset, dependency lock, and immutable engine identity; each retrieved value must match the manifest digest or identity. Missing, malformed, mismatched, or unavailable evidence remains `incomplete`.
+A manifest is not `replayable` merely because its reference fields are non-empty or its digests are syntactically valid. Structural validation checks effective inputs and digest shape without I/O. A separate resolver must then retrieve the strategy snapshot, normalized dataset, dependency lock, and immutable engine identity; each retrieved value must match the manifest digest or identity. For the engine, identity must be independently derived from raw artifact evidence, not echoed from the manifest. Missing, malformed, mismatched, or unavailable evidence remains `incomplete`.
 
 The verification boundary returns one safe outcome per artifact: `verified`, `missing`, `digest_mismatch`, or `unverifiable`. Resolver exceptions and malformed outputs fail closed and must not expose storage paths, credentials, or raw exception text. Only `verified` for every required artifact may be passed back to the pure classifier as evidence for `replayable`.
 
@@ -250,6 +260,7 @@ Focused unit tests must cover:
 - Missing dataset snapshot, strategy snapshot, engine commit, or dependency lock yields `incomplete`.
 - Placeholder references without a resolver remain `incomplete`.
 - Missing, malformed, mismatched, or resolver-error evidence remains `incomplete` with a safe verification outcome.
+- Echo-only engine metadata is rejected; independently derived raw engine-tree evidence is required, with raw build bytes required when a build digest is pinned.
 - Complete retained snapshots plus verified matching artifact content and engine identity yield `replayable`.
 - A result digest is stable for identical canonical report content.
 - A changed result creates a mismatch verification event; the original manifest remains unchanged.

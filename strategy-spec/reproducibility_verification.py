@@ -1,12 +1,23 @@
 """Explicit, fail-closed verification of reproducibility manifest artifacts."""
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from reproducibility_manifest import canonical_sha256, classify_reproducibility, sha256_digest
 
 VerificationStatus = Literal["verified", "missing", "digest_mismatch", "unverifiable"]
+
+
+@dataclass(frozen=True)
+class EngineArtifactEvidence:
+    """Raw engine evidence returned by a resolver, never manifest-derived metadata."""
+
+    source_commit: str
+    tree_files: Mapping[str, bytes]
+    build_bytes: bytes | None = None
 
 
 class ArtifactResolver(Protocol):
@@ -18,7 +29,7 @@ class ArtifactResolver(Protocol):
 
     def resolve_dependency_lock(self, reference: str) -> Any: ...
 
-    def resolve_engine_identity(self, engine: dict[str, Any]) -> Any: ...
+    def resolve_engine_artifact(self, source_commit: str) -> EngineArtifactEvidence | Any: ...
 
 
 @dataclass(frozen=True)
@@ -28,6 +39,23 @@ class ArtifactVerificationResult:
     status: VerificationStatus
     classification: str
     checks: tuple[tuple[str, str], ...]
+
+
+def engine_tree_sha256(tree_files: Mapping[str, bytes]) -> str:
+    """Hash sorted raw tree entries with unambiguous path/content framing."""
+    if not isinstance(tree_files, Mapping):
+        raise TypeError("tree_files must be a mapping")
+    digest = hashlib.sha256()
+    for path in sorted(tree_files):
+        if not isinstance(path, str) or not path or not isinstance(tree_files[path], bytes):
+            raise TypeError("tree entries must contain non-empty paths and bytes")
+        path_bytes = path.encode("utf-8")
+        content = tree_files[path]
+        digest.update(len(path_bytes).to_bytes(8, "big"))
+        digest.update(path_bytes)
+        digest.update(len(content).to_bytes(8, "big"))
+        digest.update(content)
+    return digest.hexdigest()
 
 
 def _result(
@@ -58,6 +86,30 @@ def _resolver_method(resolver: Any, name: str) -> Any:
     return method
 
 
+def _verify_engine_artifact(
+    evidence: Any, expected: Mapping[str, Any]
+) -> VerificationStatus:
+    if not isinstance(evidence, EngineArtifactEvidence):
+        return "unverifiable"
+    if evidence.source_commit != expected.get("engine_source_commit"):
+        return "digest_mismatch"
+    try:
+        derived_tree_digest = engine_tree_sha256(evidence.tree_files)
+    except (TypeError, ValueError, UnicodeError, OverflowError):
+        return "unverifiable"
+    if derived_tree_digest != expected.get("engine_tree_sha256"):
+        return "digest_mismatch"
+    expected_build = expected.get("application_build_digest")
+    if expected_build is not None:
+        if not isinstance(evidence.build_bytes, bytes):
+            return "unverifiable"
+        if sha256_digest(evidence.build_bytes) != expected_build:
+            return "digest_mismatch"
+    elif evidence.build_bytes is not None and not isinstance(evidence.build_bytes, bytes):
+        return "unverifiable"
+    return "verified"
+
+
 def verify_manifest_artifacts(
     manifest: Any, resolver: ArtifactResolver | None
 ) -> ArtifactVerificationResult:
@@ -76,6 +128,12 @@ def verify_manifest_artifacts(
         dataset = manifest["dataset"]
         runtime = manifest["runtime"]
         engine = manifest["engine"]
+        execution = manifest["execution"]
+        validation = manifest["validation"]
+        if not all(isinstance(section, Mapping) for section in (
+            strategy, dataset, runtime, engine, execution, validation
+        )):
+            return _result(manifest, statuses)
     except (KeyError, TypeError):
         return _result(manifest, statuses)
 
@@ -129,22 +187,10 @@ def verify_manifest_artifacts(
         statuses["dependency_lock"] = "unverifiable"
 
     try:
-        engine_content = _resolver_method(resolver, "resolve_engine_identity")(engine)
-        if not isinstance(engine_content, dict):
-            statuses["engine_identity"] = "unverifiable"
-        elif (
-            engine_content.get("engine_source_commit") != engine.get("engine_source_commit")
-            or engine_content.get("engine_tree_sha256") != engine.get("engine_tree_sha256")
-        ):
-            statuses["engine_identity"] = "digest_mismatch"
-        elif (
-            engine.get("application_build_digest") is not None
-            and engine_content.get("application_build_digest")
-            != engine.get("application_build_digest")
-        ):
-            statuses["engine_identity"] = "digest_mismatch"
-        else:
-            statuses["engine_identity"] = "verified"
+        engine_content = _resolver_method(resolver, "resolve_engine_artifact")(
+            engine["engine_source_commit"]
+        )
+        statuses["engine_identity"] = _verify_engine_artifact(engine_content, engine)
     except Exception:
         statuses["engine_identity"] = "unverifiable"
 
