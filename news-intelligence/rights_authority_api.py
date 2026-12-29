@@ -148,8 +148,9 @@ def create_app(
     """Create the internal API only with trusted host authentication integrations.
 
     authenticate(request) returns a principal with stable subject_id,
-    service_id and permissions claims. authorize_approver(principal) validates
-    the host's approval entitlement. authorize_permit_issuer(principal)
+    service_id and permissions claims. authorize_approver(principal, action,
+    resource) validates the host's resource-scoped approval/revocation
+    entitlement. authorize_permit_issuer(principal)
     validates the service's permit-issuance entitlement. These callbacks are
     intentionally injected; no identity provider is selected here.
     """
@@ -190,9 +191,9 @@ def create_app(
             _audit(action, "permission_denied", actor_id=_field(principal, "subject_id"))
             raise HTTPException(status_code=403, detail="required authority permission missing")
 
-    async def require_authorization(callback, principal, action: str):
+    async def require_authorization(callback, principal, action: str, *context):
         try:
-            allowed = await _call(callback, principal)
+            allowed = await _call(callback, principal, *context)
         except Exception as exc:
             _audit(action, "authorization_unavailable", actor_id=_field(principal, "subject_id"))
             raise HTTPException(status_code=503, detail="authorization service unavailable") from exc
@@ -203,7 +204,6 @@ def create_app(
     @app.post("/internal/v1/rights-decisions", status_code=201)
     async def append_decision(request: Request, principal=Depends(require_principal)):
         await require_permission(principal, "rni:rights:approve", "decision_append")
-        await require_authorization(authorize_approver, principal, "decision_append")
         subject_id = _identity(principal, "subject_id")
         service_id = _identity(principal, "service_id")
         payload = await _json_body(request)
@@ -232,12 +232,25 @@ def create_app(
                 correlation_id=correlation_id,
             )
             validate_rights_decision(record)
-            version = await _call(decision_store.append_decision_version, record)
         except (PermissionError, TypeError, ValueError) as exc:
             raise _validation_response(
                 exc, action="decision_append", actor_id=subject_id,
                 correlation_id=correlation_id,
             ) from exc
+
+        approval_resource = {
+            "provider_id": record.provider_id,
+            "provider_item_id": record.provider_item_id,
+            "source_revision": record.source_revision,
+            "decision_series_id": record.decision_series_id,
+            "target_language": record.scope["target_language"],
+            "operation_kind": record.scope["operation_kind"],
+        }
+        await require_authorization(
+            authorize_approver, principal, "decision_append", "approve", approval_resource
+        )
+        try:
+            version = await _call(decision_store.append_decision_version, record)
         except Exception as exc:
             raise _validation_response(
                 exc, action="decision_append", actor_id=subject_id,
@@ -253,7 +266,6 @@ def create_app(
     @app.post("/internal/v1/rights-decisions/{decision_id}/revocation")
     async def revoke_decision(decision_id: str, request: Request, principal=Depends(require_principal)):
         await require_permission(principal, "rni:rights:revoke", "decision_revoke")
-        await require_authorization(authorize_approver, principal, "decision_revoke")
         subject_id = _identity(principal, "subject_id")
         payload = await _json_body(request)
         correlation_id = None
@@ -265,15 +277,24 @@ def create_app(
             reason_code = _required_string(payload, "reason_code", max_length=128)
             if not isinstance(decision_id, str) or not decision_id.strip():
                 raise ValueError("decision_id must be non-empty")
-            revoked = await _call(
-                decision_store.revoke_decision,
-                decision_id, version, subject_id, reason_code, correlation_id,
-            )
         except (PermissionError, TypeError, ValueError) as exc:
             raise _validation_response(
                 exc, action="decision_revoke", actor_id=subject_id,
                 correlation_id=correlation_id,
             ) from exc
+
+        await require_authorization(
+            authorize_approver,
+            principal,
+            "decision_revoke",
+            "revoke",
+            {"decision_id": decision_id, "version": version},
+        )
+        try:
+            revoked = await _call(
+                decision_store.revoke_decision,
+                decision_id, version, subject_id, reason_code, correlation_id,
+            )
         except Exception as exc:
             raise _validation_response(
                 exc, action="decision_revoke", actor_id=subject_id,
