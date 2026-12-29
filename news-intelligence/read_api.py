@@ -303,6 +303,12 @@ class NewsReadService:
             ):
                 reason = "source_hash_mismatch"
             elif (
+                not isinstance(record.get("source_language"), str)
+                or not record["source_language"].strip()
+                or head.get("source_language") != record["source_language"]
+            ):
+                reason = "source_language_mismatch"
+            elif (
                 not isinstance(head.get("translated_title"), str)
                 or not head["translated_title"].strip()
                 or not isinstance(head.get("translated_body"), str)
