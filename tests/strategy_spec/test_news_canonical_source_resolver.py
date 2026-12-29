@@ -24,8 +24,8 @@ def source_row(**overrides):
         "record_provider_item_id": "item-1",
         "record_source_revision": "revision-1",
         "source_contract_version": "rni-canonical-source-v1",
-        "title_text": "  CPI rose 3.2%\\n",
-        "body_text": "  Inflation remained elevated.\\u00a0",
+        "title_text": "  CPI rose 3.2%\n",
+        "body_text": "  Inflation remained elevated.\u00a0",
     }
     row.update(overrides)
     return row
@@ -157,8 +157,8 @@ class CanonicalSourceResolverPostgresTests(unittest.IsolatedAsyncioTestCase):
             "provider_id": "provider-db",
             "provider_item_id": "item-db",
             "revision_id": "revision-db-1",
-            "headline": "  Gold rises\\n",
-            "body": "  Exact body with non-breaking space.\\u00a0",
+            "headline": "  Gold rises\n",
+            "body": "  Exact body with non-breaking space.\u00a0",
         }
         async with self.pool.acquire() as connection:
             await connection.execute(
@@ -215,16 +215,18 @@ class CanonicalSourceResolverPostgresTests(unittest.IsolatedAsyncioTestCase):
                 f'GRANT SELECT ON "{self.schema}".rni_rights_canonical_source_v1 TO "{role}"'
             )
             async with self.pool.acquire() as connection:
-                await connection.execute(f'SET ROLE "{role}"')
-                row = await connection.fetchrow(
-                    "SELECT title_text FROM rni_rights_canonical_source_v1 "
-                    "WHERE provider_id = $1 AND provider_item_id = $2",
-                    "provider-db", "item-db",
-                )
-                self.assertEqual(row["title_text"], "  Gold rises\\n")
-                with self.assertRaises(self.asyncpg.InsufficientPrivilegeError):
-                    await connection.fetchval("SELECT count(*) FROM rni_news_revisions")
-                await connection.execute("RESET ROLE")
+                try:
+                    await connection.execute(f'SET ROLE "{role}"')
+                    row = await connection.fetchrow(
+                        "SELECT title_text FROM rni_rights_canonical_source_v1 "
+                        "WHERE provider_id = $1 AND provider_item_id = $2",
+                        "provider-db", "item-db",
+                    )
+                    self.assertEqual(row["title_text"], "  Gold rises\\n")
+                    with self.assertRaises(self.asyncpg.InsufficientPrivilegeError):
+                        await connection.fetchval("SELECT count(*) FROM rni_news_revisions")
+                finally:
+                    await connection.execute("RESET ROLE")
         finally:
             await self.admin.execute(f'DROP ROLE "{role}"')
 
