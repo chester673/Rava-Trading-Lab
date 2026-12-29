@@ -1183,7 +1183,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "internal_research": "permitted", "translation": "permitted",
                 "display": None, "redistribution": "prohibited",
             },
-            scope={"action": "translate", "target_language": "fa"},
+            scope={"action": "translate", "target_language": "fa", "operation_kind": "provider_translation"},
             authorization_document_ref="urn:test:license",
             approver_id="integration-approver",
             issued_at=now,
@@ -1208,6 +1208,37 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     record.approver_id, record.issued_at, record.expires_at,
                     record.recorded_by, record.correlation_id,
                 )
+
+            from dataclasses import replace
+            missing_kind = replace(
+                record,
+                decision_id=f"sql-missing-kind-{uuid4().hex}",
+                decision_series_id=f"sql-missing-kind-series-{uuid4().hex}",
+                rights_classification={
+                    "collection": "permitted", "storage": "permitted",
+                    "internal_research": "permitted", "translation": "permitted",
+                    "display": "unknown", "redistribution": "prohibited",
+                },
+                scope={"action": "translate", "target_language": "fa"},
+                correlation_id=f"missing-kind-{uuid4().hex}",
+            )
+            with self.assertRaises(asyncpg.PostgresError):
+                await connection.fetchval(
+                    """
+                    SELECT public.rni_append_rights_decision_v1(
+                        $1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,
+                        $11,$12,$13,$14,$15,$16
+                    )
+                    """,
+                    missing_kind.decision_id, missing_kind.decision_series_id,
+                    missing_kind.provider_id, missing_kind.provider_item_id, missing_kind.source_revision,
+                    missing_kind.source_contract_version, missing_kind.source_title_hash,
+                    missing_kind.source_body_hash, json.dumps(dict(missing_kind.rights_classification)),
+                    json.dumps(dict(missing_kind.scope)), missing_kind.authorization_document_ref,
+                    missing_kind.approver_id, missing_kind.issued_at, missing_kind.expires_at,
+                    missing_kind.recorded_by, missing_kind.correlation_id,
+                )
+
 
     async def test_rights_authority_role_cannot_mutate_ledger_or_current_projection_directly(self):
         import asyncpg
