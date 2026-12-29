@@ -1443,10 +1443,8 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await transaction.start()
         committed = False
         try:
-            await connection.fetchval(
-                "SELECT decision_id FROM rni_rights_decision_current WHERE decision_id = $1 FOR UPDATE",
-                decision_id,
-            )
+            # The SECURITY DEFINER finalizer itself locks the current decision row.
+            # Keep its transaction open so revocation must wait behind that lock.
             await connection.fetchval(
                 """
                 SELECT public.rni_finalize_translation_permit(
