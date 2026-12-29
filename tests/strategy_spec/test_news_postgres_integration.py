@@ -1518,6 +1518,26 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncpg.PostgresError):
                 await connection.execute("TRUNCATE TABLE rni_translation_permits")
 
+    async def test_concurrent_permit_consumers_have_exactly_one_winner(self):
+        import asyncio
+
+        artifact, permit, _, request, envelope, service, _ = await self._build_consumed_v1_permit_fixture(
+            "story-concurrent-permit-consume", consume=False
+        )
+        results = await asyncio.gather(
+            service.consume(permit, request, envelope, operation_id=artifact.idempotency_key),
+            service.consume(permit, request, envelope, operation_id=artifact.idempotency_key),
+            return_exceptions=True,
+        )
+        self.assertEqual(sum(result is True for result in results), 1)
+        self.assertEqual(sum(isinstance(result, PermissionError) for result in results), 1)
+        async with self.pool.acquire() as connection:
+            state = await connection.fetchval(
+                "SELECT state FROM rni_translation_permits WHERE permit_id = $1",
+                UUID(permit.permit_id),
+            )
+        self.assertEqual(state, "consumed")
+
     async def test_same_operation_retry_is_idempotent_but_conflicting_artifact_is_rejected(self):
         import asyncpg
         from dataclasses import replace
