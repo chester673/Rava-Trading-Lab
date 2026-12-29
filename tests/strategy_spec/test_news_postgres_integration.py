@@ -134,6 +134,9 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await connection.execute(
                 (ROOT / "backend/ops/rni_translation_roles.sql").read_text()
             )
+            await connection.execute(
+                (ROOT / "backend/ops/rni_rights_authority_roles.sql").read_text()
+            )
         self.writer_pool = await asyncpg.create_pool(
             DATABASE_URL, min_size=1, max_size=2,
             server_settings={"role": "rni_translation_writer"},
@@ -142,11 +145,16 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             DATABASE_URL, min_size=1, max_size=2,
             server_settings={"role": "rni_translation_reader"},
         )
+        self.ingestion_pool = await asyncpg.create_pool(
+            DATABASE_URL, min_size=1, max_size=2,
+            server_settings={"role": "rni_news_ingestion_writer"},
+        )
         self.provider_id = f"integration-{uuid4().hex}"
 
     async def asyncTearDown(self):
         await self.writer_pool.close()
         await self.reader_pool.close()
+        await self.ingestion_pool.close()
         async with self.pool.acquire() as connection:
             await connection.execute(
                 "DELETE FROM rni_news_translations WHERE provider_id = $1",
@@ -209,6 +217,35 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "last_error": None,
         }
 
+
+    async def test_ingestion_role_can_append_but_cannot_mutate_source_history(self):
+        import asyncpg
+
+        repository = PostgresNewsRepository(self.ingestion_pool)
+        await repository.commit_batch(
+            self.provider_id, [self.record("immutable-ingestion-role")], [],
+            next_cursor=None, health=self.health(), expected_cursor=None,
+        )
+        async with self.ingestion_pool.acquire() as connection:
+            row = await connection.fetchrow(
+                "SELECT source_contract_version FROM rni_news_revisions "
+                "WHERE provider_id = $1 AND provider_item_id = $2",
+                self.provider_id, "immutable-ingestion-role",
+            )
+            self.assertEqual(row["source_contract_version"], "rni-canonical-source-v1")
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "UPDATE rni_news_revisions SET record = '{}'::jsonb "
+                    "WHERE provider_id = $1",
+                    self.provider_id,
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "DELETE FROM rni_news_revisions WHERE provider_id = $1",
+                    self.provider_id,
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute("TRUNCATE TABLE rni_news_revisions")
 
     async def test_translation_database_roles_separate_private_evidence_from_read_api(self):
         import asyncpg
