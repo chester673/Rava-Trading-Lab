@@ -81,6 +81,29 @@ class KmsRightsSigner:
         if not isinstance(response.signature, bytes) or len(response.signature) != 64:
             raise RightsSigningError("KMS returned a malformed Ed25519 signature")
 
+        # Re-read lifecycle state after the remote signing operation. If the
+        # key was revoked/retired while KMS was processing, discard the result.
+        try:
+            current_key = await self._key_registry.get_key_version(
+                self._active_key_version_id
+            )
+        except Exception as exc:
+            raise RightsSigningError(
+                "trusted key registry is unavailable after KMS signing"
+            ) from exc
+        if not isinstance(current_key, TrustedKeyVersion):
+            raise RightsSigningError("active trusted KMS key version disappeared during signing")
+        if (
+            current_key.key_version_id != self._active_key_version_id
+            or current_key.status != "active"
+            or current_key.algorithm != "Ed25519"
+            or not isinstance(current_key.public_key, bytes)
+            or len(current_key.public_key) != 32
+            or hashlib.sha256(current_key.public_key).hexdigest()
+                != self._expected_public_key_sha256
+        ):
+            raise RightsSigningError("KMS key version changed or was revoked during signing")
+
         try:
             Ed25519PublicKey.from_public_bytes(key.public_key).verify(
                 response.signature, message
