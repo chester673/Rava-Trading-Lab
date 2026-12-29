@@ -161,6 +161,28 @@ class KmsRightsSignerTests(unittest.IsolatedAsyncioTestCase):
             await signer.sign_dsse_pae(self.message)
         self.assertEqual(len(kms.calls), 1)
 
+    async def test_registry_revocation_during_kms_call_discards_signature(self):
+        registry = FakeKeyRegistry(TrustedKeyVersion(
+            self.key_id, self.public_key, "active", "Ed25519"
+        ))
+
+        class RevokingKmsClient:
+            async def sign(inner_self, key_version_id, message):
+                registry.record = TrustedKeyVersion(
+                    self.key_id, self.public_key, "revoked", "Ed25519"
+                )
+                return KmsSignatureResponse(
+                    key_version_id, self.private_key.sign(message)
+                )
+
+        signer = KmsRightsSigner(
+            RevokingKmsClient(), registry, self.key_id,
+            hashlib.sha256(self.public_key).hexdigest(),
+        )
+        with self.assertRaises(RightsSigningError):
+            await signer.sign_dsse_pae(self.message)
+        self.assertEqual(registry.calls, 2)
+
     async def test_unexpected_kms_response_type_is_rejected(self):
         signer, _, _ = self._signer(response={"key_version_id": self.key_id, "signature": self.signature})
         with self.assertRaises(RightsSigningError):
