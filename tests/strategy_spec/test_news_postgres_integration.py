@@ -170,15 +170,17 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_translation_database_roles_separate_private_evidence_from_read_api(self):
+        import asyncpg
+
         async with self.reader_pool.acquire() as connection:
             await connection.fetchval(
                 "SELECT COUNT(provider_id) FROM rni_news_translations"
             )
-            with self.assertRaises(Exception):
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
                 await connection.fetchval(
                     "SELECT rights_attestation FROM rni_news_translations LIMIT 1"
                 )
-            with self.assertRaises(Exception):
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
                 await connection.execute(
                     "DELETE FROM rni_news_translations WHERE FALSE"
                 )
@@ -187,11 +189,11 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await connection.fetchval(
                 "SELECT rights_attestation FROM rni_news_translations LIMIT 1"
             )
-            with self.assertRaises(Exception):
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
                 await connection.execute(
                     "UPDATE rni_news_translations SET translated_text = NULL WHERE FALSE"
                 )
-            with self.assertRaises(Exception):
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
                 await connection.execute(
                     "DELETE FROM rni_news_translations WHERE FALSE"
                 )
