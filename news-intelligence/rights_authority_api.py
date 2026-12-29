@@ -334,13 +334,20 @@ def create_app(
                 "target_language": translation_request.target_language,
                 "operation_kind": operation_kind,
             }
-            await require_authorization(
-                authorize_permit_issuer,
-                principal,
-                "permit_issue",
-                "issue_permit",
-                permit_resource,
-            )
+        except (PermissionError, TypeError, ValueError) as exc:
+            raise _validation_response(
+                exc, action="permit_issue", actor_id=service_id,
+                correlation_id=correlation_id,
+            ) from exc
+
+        await require_authorization(
+            authorize_permit_issuer,
+            principal,
+            "permit_issue",
+            "issue_permit",
+            permit_resource,
+        )
+        try:
             # Signing is performed inside the trusted authority boundary. The
             # caller cannot submit an envelope or choose the signing key.
             envelope = await _call(
