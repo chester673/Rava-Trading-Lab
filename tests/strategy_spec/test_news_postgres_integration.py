@@ -1282,7 +1282,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "internal_research": "permitted", "translation": "permitted",
                 "display": "unknown", "redistribution": "prohibited",
             },
-            scope={"action": "translate", "target_language": "fa"},
+            scope={"action": "translate", "target_language": "fa", "operation_kind": operation_kind},
             authorization_document_ref="urn:test:license:title-body",
             approver_id="integration-v1-approver",
             issued_at=now - timedelta(minutes=1),
@@ -1367,6 +1367,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         envelope = _test_rights_attestation_v1(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256, decision_id=decision_id,
+            operation_kind=operation_kind,
         )
         operation_id = hashlib.sha256(
             f"{self.provider_id}:{item_id}:{uuid4().hex}".encode("utf-8")
