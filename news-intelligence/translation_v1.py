@@ -1,0 +1,204 @@
+"""Field-separated, rights-gated RNI title/body translation contract v1."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+from typing import Protocol
+from uuid import uuid4
+
+from rights_attestation import verify_translation_rights_attestation_v1
+from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
+from translation import validate_translation_integrity, _utc_iso
+
+
+@dataclass(frozen=True)
+class TranslationFieldsRequest:
+    source_id: str
+    provider_id: str
+    provider_item_id: str
+    source_revision: str
+    source_title_hash: str
+    source_body_hash: str
+    source_language: str
+    target_language: str = "fa"
+
+    def __post_init__(self):
+        for field in (
+            "source_id", "provider_id", "provider_item_id", "source_revision",
+            "source_language", "target_language",
+        ):
+            value = getattr(self, field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field} must be a non-empty string")
+        for field in ("source_title_hash", "source_body_hash"):
+            value = getattr(self, field)
+            if (
+                not isinstance(value, str) or len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+            ):
+                raise ValueError(f"{field} must be a lowercase SHA-256 digest")
+
+
+@dataclass(frozen=True)
+class TranslationPair:
+    translated_title: str
+    translated_body: str
+
+
+@dataclass(frozen=True)
+class TranslationFieldsArtifact:
+    translation_id: str
+    idempotency_key: str
+    source_id: str
+    provider_id: str
+    provider_item_id: str
+    source_revision: str
+    source_contract_version: str
+    source_title_hash: str
+    source_body_hash: str
+    source_language: str
+    target_language: str
+    translated_title: str | None
+    translated_body: str | None
+    engine_id: str
+    engine_version: str
+    glossary_version: str
+    translated_at: str
+    title_quality_status: str
+    body_quality_status: str
+    title_review_status: str
+    body_review_status: str
+    revision: int = 1
+    supersedes_translation_id: str | None = None
+    reviewer_id: str | None = None
+    rights_attestation_json: str | None = None
+
+
+class TranslationFieldsProvider(Protocol):
+    engine_id: str
+    engine_version: str
+
+    async def translate_fields(
+        self, request: TranslationFieldsRequest, title_text: str,
+        body_text: str, glossary,
+    ) -> TranslationPair: ...
+
+
+class TranslationFieldsRepository(Protocol):
+    async def get_translation_v1(self, idempotency_key: str) -> TranslationFieldsArtifact | None: ...
+    async def append_translation_v1(self, artifact: TranslationFieldsArtifact) -> TranslationFieldsArtifact: ...
+
+
+def _key(request, engine_id, engine_version, glossary_version):
+    material = {
+        "contract": SOURCE_CONTRACT_VERSION,
+        "source_id": request.source_id,
+        "provider_id": request.provider_id,
+        "provider_item_id": request.provider_item_id,
+        "source_revision": request.source_revision,
+        "source_title_hash": request.source_title_hash,
+        "source_body_hash": request.source_body_hash,
+        "source_language": request.source_language,
+        "target_language": request.target_language,
+        "engine_id": engine_id,
+        "engine_version": engine_version,
+        "glossary_version": glossary_version,
+    }
+    encoded = json.dumps(material, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+async def translate_fields(
+    request: TranslationFieldsRequest,
+    title_text: str,
+    body_text: str,
+    provider: TranslationFieldsProvider,
+    glossary,
+    repository: TranslationFieldsRepository,
+    *,
+    translation_permitted: bool | None,
+    rights_attestation=None,
+    trusted_public_keys=None,
+    title_protected_entities=(),
+    body_protected_entities=(),
+    now: datetime | None = None,
+) -> TranslationFieldsArtifact:
+    """Translate both exact fields or record a whole-pair unavailable result."""
+    if translation_permitted is not True:
+        raise PermissionError("v1 translation requires explicit permitted rights")
+    attestation_json = verify_translation_rights_attestation_v1(
+        rights_attestation, request, trusted_public_keys, now=now
+    )
+    fields = canonical_source_fields(title_text, body_text)
+    if (
+        fields.title_sha256 != request.source_title_hash
+        or fields.body_sha256 != request.source_body_hash
+    ):
+        raise ValueError("exact title/body do not match the requested source hashes")
+    engine_id, engine_version = getattr(provider, "engine_id", None), getattr(provider, "engine_version", None)
+    if not isinstance(engine_id, str) or not engine_id.strip():
+        raise ValueError("translation provider must declare engine_id")
+    if not isinstance(engine_version, str) or not engine_version.strip():
+        raise ValueError("translation provider must declare engine_version")
+    glossary_version = getattr(glossary, "version", None)
+    if not isinstance(glossary_version, str) or not glossary_version.strip():
+        raise ValueError("glossary must declare a version")
+    key = _key(request, engine_id, engine_version, glossary_version)
+    existing = await repository.get_translation_v1(key)
+    if existing is not None:
+        return existing
+
+    translated_title = translated_body = None
+    title_quality = body_quality = "unavailable"
+    title_review = body_review = "pending"
+    try:
+        result = await provider.translate_fields(request, title_text, body_text, glossary)
+    except Exception:
+        result = None
+
+    if (
+        isinstance(result, TranslationPair)
+        and isinstance(result.translated_title, str) and result.translated_title.strip()
+        and isinstance(result.translated_body, str) and result.translated_body.strip()
+    ):
+        translated_title, translated_body = result.translated_title, result.translated_body
+        title_report = validate_translation_integrity(
+            title_text, translated_title,
+            protected_entities=title_protected_entities, glossary=glossary,
+        )
+        body_report = validate_translation_integrity(
+            body_text, translated_body,
+            protected_entities=body_protected_entities, glossary=glossary,
+        )
+        title_quality = "integrity_passed" if title_report.valid else "integrity_failed"
+        body_quality = "integrity_passed" if body_report.valid else "integrity_failed"
+        title_review = "pending" if title_report.valid else "needs_review"
+        body_review = "pending" if body_report.valid else "needs_review"
+
+    artifact = TranslationFieldsArtifact(
+        translation_id=str(uuid4()),
+        idempotency_key=key,
+        source_id=request.source_id,
+        provider_id=request.provider_id,
+        provider_item_id=request.provider_item_id,
+        source_revision=request.source_revision,
+        source_contract_version=SOURCE_CONTRACT_VERSION,
+        source_title_hash=fields.title_sha256,
+        source_body_hash=fields.body_sha256,
+        source_language=request.source_language,
+        target_language=request.target_language,
+        translated_title=translated_title,
+        translated_body=translated_body,
+        engine_id=engine_id,
+        engine_version=engine_version,
+        glossary_version=glossary_version,
+        translated_at=_utc_iso(now),
+        title_quality_status=title_quality,
+        body_quality_status=body_quality,
+        title_review_status=title_review,
+        body_review_status=body_review,
+        rights_attestation_json=attestation_json,
+    )
+    return await repository.append_translation_v1(artifact)
