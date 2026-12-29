@@ -204,6 +204,12 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertNotIn("rights_attestation", result[0])
         self.assertNotIn("translation_signer_private_metadata", result[0])
 
+        row["source_contract_version"] = "rni-canonical-source-v2"
+        unsupported = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [row])
+        ).get_translations("licensed-fixture", "story-1", "rev-2"))
+        self.assertEqual(unsupported, [])
+
 
 if __name__ == "__main__":
     unittest.main()
