@@ -1,5 +1,5 @@
--- Run as DBA after migration 0012.
--- This NOLOGIN group is granted access only to the narrow canonical source view.
+-- Run as DBA after migration 0013.
+-- The Rights Authority receives SELECT plus narrow SECURITY DEFINER write capabilities.
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -37,11 +37,17 @@ ALTER FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB
     OWNER TO rni_schema_owner;
 
 GRANT USAGE ON SCHEMA public TO rni_rights_authority_writer;
-GRANT SELECT, INSERT ON TABLE public.rni_rights_decisions,
-    public.rni_rights_decision_events TO rni_rights_authority_writer;
-GRANT SELECT, INSERT, UPDATE ON TABLE public.rni_rights_decision_current
-    TO rni_rights_authority_writer;
-GRANT USAGE, SELECT ON SEQUENCE public.rni_rights_decision_events_event_id_seq
+REVOKE ALL PRIVILEGES ON TABLE public.rni_rights_decisions,
+    public.rni_rights_decision_current, public.rni_rights_decision_events
+    FROM PUBLIC, rni_rights_authority_writer;
+GRANT SELECT ON TABLE public.rni_rights_decisions,
+    public.rni_rights_decision_current TO rni_rights_authority_writer;
+REVOKE ALL PRIVILEGES ON SEQUENCE public.rni_rights_decision_events_event_id_seq
+    FROM PUBLIC, rni_rights_authority_writer;
+GRANT EXECUTE ON FUNCTION public.rni_append_rights_decision_v1(
+    TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,JSONB,TEXT,TEXT,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT
+) TO rni_rights_authority_writer;
+GRANT EXECUTE ON FUNCTION public.rni_revoke_rights_decision_v1(TEXT,INTEGER,TEXT,TEXT,TEXT)
     TO rni_rights_authority_writer;
 GRANT EXECUTE ON FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
     TO rni_rights_authority_writer;
