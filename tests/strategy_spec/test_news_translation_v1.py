@@ -50,7 +50,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
         self.trusted = {"test-key": self.public}
         self.glossary = Glossary(version="fa-v1", terms={})
 
-    def attestation(self):
+    def attestation(self, decision_id="decision-42", issued_at=None):
         token = base64.urlsafe_b64encode(json.dumps(
             ["provider", "story", "rev-1"], separators=(",", ":")
         ).encode()).decode().rstrip("=")
@@ -67,7 +67,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
                 "decision_id":"d1","authorization_document_ref":"urn:license:1",
                 "scope":{"action":"translate","target_language":"fa"},"target_language":"fa",
                 "approver_id":"reviewer",
-                "issued_at":(now-timedelta(minutes=1)).isoformat().replace("+00:00","Z"),
+                "issued_at":(issued_at or (now-timedelta(minutes=1))).isoformat().replace("+00:00","Z"),
                 "expires_at":(now+timedelta(hours=1)).isoformat().replace("+00:00","Z"),
                 "rights_classification":{"collection":"permitted","storage":"permitted",
                     "internal_research":"permitted","translation":"permitted",
@@ -128,8 +128,8 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             corrected_title="CPI revised 3.2%",
             corrected_body="USD inflation remained at 3.2%.",
             reviewer_id="reviewer-1",now=self.now,
-            rights_attestation=self.attestation(),trusted_public_keys=self.trusted,
-            glossary=self.glossary,
+            rights_attestation=self.attestation("decision-43", self.now),
+            trusted_public_keys=self.trusted, glossary=self.glossary,
         )
         self.assertEqual(corrected.revision,2)
         self.assertEqual(corrected.supersedes_translation_id,previous.translation_id)
