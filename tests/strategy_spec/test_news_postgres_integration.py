@@ -7,6 +7,8 @@ import asyncio
 import json
 import hashlib
 import os
+import secrets
+from urllib.parse import quote, urlsplit, urlunsplit
 from datetime import date, datetime, timedelta, timezone
 import base64
 from decimal import Decimal
@@ -129,11 +131,22 @@ def _test_rights_attestation_v2(provider_id, item_id, revision_id, title_hash, b
 DATABASE_URL = os.environ.get("RNI_TEST_DATABASE_URL")
 
 
+def _database_url_for_login(login, password):
+    parsed = urlsplit(DATABASE_URL)
+    host_and_port = parsed.netloc.rsplit("@", 1)[-1]
+    authority = f"{quote(login, safe='')}:{quote(password, safe='')}@{host_and_port}"
+    return urlunsplit((parsed.scheme, authority, parsed.path, parsed.query, parsed.fragment))
+
+
 @unittest.skipUnless(DATABASE_URL, "RNI_TEST_DATABASE_URL is not configured")
 class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         import asyncpg
 
+        self.runtime_pools = []
+        self.runtime_login_roles = []
+        self.pool = None
+        self.addAsyncCleanup(self._cleanup_connections)
         self.pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=4)
         self.repository = PostgresNewsRepository(self.pool)
         async with self.pool.acquire() as connection:
@@ -161,34 +174,57 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         updated_by = EXCLUDED.updated_by
                 """
             )
-        self.authority_pool = await asyncpg.create_pool(
-            DATABASE_URL, min_size=1, max_size=2,
-            server_settings={"role": "rni_rights_authority_writer"},
+
+        runtime_roles = (
+            ("authority", "rni_rights_authority_writer"),
+            ("writer", "rni_translation_writer"),
+            ("reader", "rni_translation_reader"),
+            ("ingestion", "rni_news_ingestion_writer"),
+            ("source_reader", "rni_rights_source_reader"),
         )
-        self.writer_pool = await asyncpg.create_pool(
-            DATABASE_URL, min_size=1, max_size=2,
-            server_settings={"role": "rni_translation_writer"},
-        )
-        self.reader_pool = await asyncpg.create_pool(
-            DATABASE_URL, min_size=1, max_size=2,
-            server_settings={"role": "rni_translation_reader"},
-        )
-        self.ingestion_pool = await asyncpg.create_pool(
-            DATABASE_URL, min_size=1, max_size=2,
-            server_settings={"role": "rni_news_ingestion_writer"},
-        )
-        self.source_reader_pool = await asyncpg.create_pool(
-            DATABASE_URL, min_size=1, max_size=2,
-            server_settings={"role": "rni_rights_source_reader"},
-        )
+        suffix = uuid4().hex[:12]
+        for service_name, group_role in runtime_roles:
+            login_role = f"rni_ci_{service_name}_{suffix}"
+            password = secrets.token_urlsafe(32)
+            self.runtime_login_roles.append((login_role, group_role, password))
+            async with self.pool.acquire() as connection:
+                await connection.execute(
+                    f"CREATE ROLE {login_role} LOGIN PASSWORD '{password}'"
+                )
+                await connection.execute(
+                    f"GRANT {group_role} TO {login_role} "
+                    "WITH INHERIT TRUE, SET FALSE, ADMIN FALSE"
+                )
+            login_url = _database_url_for_login(login_role, password)
+            runtime_pool = await asyncpg.create_pool(
+                login_url, min_size=1, max_size=2
+            )
+            self.runtime_pools.append(runtime_pool)
+            setattr(self, f"{service_name}_pool", runtime_pool)
+
         self.provider_id = f"integration-{uuid4().hex}"
 
+    async def _cleanup_connections(self):
+        for runtime_pool in reversed(self.runtime_pools):
+            await runtime_pool.close()
+
+        if self.pool is None:
+            return
+
+        try:
+            async with self.pool.acquire() as connection:
+                for login_role, _, _ in self.runtime_login_roles:
+                    exists = await connection.fetchval(
+                        "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)",
+                        login_role,
+                    )
+                    if exists:
+                        await connection.execute(f"DROP OWNED BY {login_role}")
+                        await connection.execute(f"DROP ROLE {login_role}")
+        finally:
+            await self.pool.close()
+
     async def asyncTearDown(self):
-        await self.authority_pool.close()
-        await self.writer_pool.close()
-        await self.reader_pool.close()
-        await self.ingestion_pool.close()
-        await self.source_reader_pool.close()
         async with self.pool.acquire() as connection:
             await connection.execute(
                 """
@@ -230,27 +266,53 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "DELETE FROM rni_provider_state WHERE provider_id = $1",
                 self.provider_id,
             )
-        await self.pool.close()
-
     async def test_runtime_connections_use_independent_login_identities(self):
-        # A runtime connection must authenticate as its dedicated LOGIN role.
-        # SET ROLE from the shared DBA account is not an equivalent identity boundary.
-        for pool in (
-            self.authority_pool,
-            self.writer_pool,
-            self.reader_pool,
-            self.ingestion_pool,
-            self.source_reader_pool,
+        import asyncpg
+
+        protected_roles = (
+            "rni_schema_owner",
+            "rni_rights_authority_writer",
+            "rni_translation_writer",
+            "rni_translation_reader",
+            "rni_news_ingestion_writer",
+            "rni_rights_source_reader",
+        )
+        for pool, (login_role, expected_group, _) in zip(
+            self.runtime_pools, self.runtime_login_roles
         ):
             async with pool.acquire() as connection:
                 identity = await connection.fetchrow(
                     "SELECT session_user::text AS session_user, current_user::text AS current_user"
                 )
-            self.assertEqual(
-                identity["session_user"],
-                identity["current_user"],
-                "runtime pool must authenticate directly as its dedicated LOGIN role",
-            )
+                memberships = await connection.fetch(
+                    """
+                    SELECT granted.rolname AS role_name,
+                           membership.inherit_option,
+                           membership.set_option,
+                           membership.admin_option
+                      FROM pg_auth_members AS membership
+                      JOIN pg_roles AS granted ON granted.oid = membership.roleid
+                      JOIN pg_roles AS member ON member.oid = membership.member
+                     WHERE member.rolname = $1
+                     ORDER BY granted.rolname
+                    """,
+                    login_role,
+                )
+                self.assertEqual(identity["session_user"], login_role)
+                self.assertEqual(identity["current_user"], login_role)
+                self.assertEqual(len(memberships), 1)
+                self.assertEqual(memberships[0]["role_name"], expected_group)
+                self.assertTrue(memberships[0]["inherit_option"])
+                self.assertFalse(memberships[0]["set_option"])
+                self.assertFalse(memberships[0]["admin_option"])
+
+                for protected_role in protected_roles:
+                    with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                        await connection.execute(f"SET ROLE {protected_role}")
+                    self.assertEqual(
+                        await connection.fetchval("SELECT current_user::text"),
+                        login_role,
+                    )
 
     def record(self, item_id, revision_id="rev-1", sequence=1, supersedes=None):
         return {
