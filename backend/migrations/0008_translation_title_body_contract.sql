@@ -76,6 +76,16 @@ BEGIN
                     AND title_review_status IN ('pending', 'needs_review', 'human_reviewed')
                     AND body_review_status IN ('pending', 'needs_review', 'human_reviewed')
                     AND (
+                        (title_quality_status = 'unavailable' AND title_review_status = 'pending')
+                        OR (title_quality_status = 'integrity_failed' AND title_review_status = 'needs_review')
+                        OR (title_quality_status = 'integrity_passed' AND title_review_status IN ('pending', 'human_reviewed'))
+                    )
+                    AND (
+                        (body_quality_status = 'unavailable' AND body_review_status = 'pending')
+                        OR (body_quality_status = 'integrity_failed' AND body_review_status = 'needs_review')
+                        OR (body_quality_status = 'integrity_passed' AND body_review_status IN ('pending', 'human_reviewed'))
+                    )
+                    AND (
                         (
                             translated_title IS NULL
                             AND translated_body IS NULL
