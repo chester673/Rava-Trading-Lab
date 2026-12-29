@@ -148,6 +148,26 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(artifact.title_quality_status,"unavailable")
         self.assertEqual(artifact.body_quality_status,"unavailable")
 
+    async def test_ambiguous_provider_exception_is_not_persisted_as_unavailable(self):
+        class TimeoutProvider(Provider):
+            async def translate_fields(inner_self, request, title_text, body_text, glossary):
+                inner_self.calls.append((title_text, body_text))
+                raise TimeoutError("provider outcome may be unknown after dispatch")
+
+        provider = TimeoutProvider(None)
+        repository = Repository()
+        with self.assertRaises(TimeoutError):
+            await translate_fields(
+                self.request, self.title, self.body, provider, self.glossary, repository,
+                translation_permitted=True, rights_attestation=self.attestation(),
+                trusted_public_keys=self.trusted, now=self.now,
+                permit_service=self.permit_service,
+                permit=self.permit_for_translation(provider),
+            )
+        self.assertEqual(provider.calls, [(self.title, self.body)])
+        self.assertEqual(len(self.permit_service.calls), 1)
+        self.assertEqual(repository.items, {})
+
     async def test_source_title_or_body_mutation_is_rejected_before_provider_call(self):
         provider=Provider(TranslationPair("عنوان 3.2%","متن USD 3.2%"))
         with self.assertRaises(ValueError):
