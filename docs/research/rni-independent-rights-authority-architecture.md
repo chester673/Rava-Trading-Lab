@@ -175,3 +175,8 @@ Database state rules:
 The database must compare the v2 signed payload's operation kind with the current approved decision and the immutable permit/ledger value. The Writer independently verifies the DSSE signature and trusted key lifecycle before calling permit functions. Runtime Writer access remains EXECUTE-only; no direct permit or operation-ledger table access is granted.
 
 This is a non-production schema/contract change. It does not provision a signer, provider adapter, translation engine or production key.
+
+
+### Cryptographic verification boundary
+
+PostgreSQL does not independently perform Ed25519/DSSE signature verification. The independent Rights Authority verifies the signed v2 envelope against its trusted key registry before issuance, and the Translation Writer independently verifies it again before persistence. The database SECURITY DEFINER functions additionally decode the canonical payload metadata and enforce exact decision ID, target language and operation-kind agreement with the current decision, permit and ledger. A database credential compromise is therefore still a critical trust-boundary compromise; production deployment must isolate these credentials, monitor their use and keep private signing keys outside PostgreSQL and application hosts.
