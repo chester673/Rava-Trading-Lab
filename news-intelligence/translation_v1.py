@@ -254,6 +254,8 @@ async def append_human_correction_fields(
         new_statement = json.loads(base64.b64decode(new_envelope["payload"], validate=True))
         previous_predicate = previous_statement["predicate"]
         new_predicate = new_statement["predicate"]
+        if not isinstance(previous_predicate, dict) or not isinstance(new_predicate, dict):
+            raise ValueError("rights predicate is not an object")
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise PermissionError("could not establish prior and current rights decision lineage") from exc
     if new_predicate.get("decision_id") == previous_predicate.get("decision_id"):
