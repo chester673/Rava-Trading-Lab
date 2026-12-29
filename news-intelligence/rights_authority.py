@@ -50,6 +50,15 @@ async def _call(method, *args):
     return result
 
 
+def _decision_timestamp(value, field):
+    """Normalize asyncpg datetime values to the ISO strings signed in DSSE."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(f"{field} must be timezone-aware")
+        return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return value
+
+
 class RightsAttestationIssuer:
     """Issue translation attestations from trusted decisions and canonical source data.
 
@@ -136,7 +145,8 @@ class RightsAttestationIssuer:
             raise PermissionError("approved decision lacks its authorization document reference")
         if not isinstance(approver_id, str) or not approver_id.strip():
             raise PermissionError("approved decision lacks its approver reference")
-        issued_at, expires_at = _field(decision, "issued_at"), _field(decision, "expires_at")
+        issued_at = _decision_timestamp(_field(decision, "issued_at"), "issued_at")
+        expires_at = _decision_timestamp(_field(decision, "expires_at"), "expires_at")
         try:
             issued, expires = _parse_time(issued_at, "issued_at"), _parse_time(expires_at, "expires_at")
         except ValueError as exc:
@@ -268,8 +278,8 @@ class RightsAttestationIssuer:
         ):
             raise PermissionError("approved decision lacks its document or approver reference")
 
-        issued_at = _field(decision, "issued_at")
-        expires_at = _field(decision, "expires_at")
+        issued_at = _decision_timestamp(_field(decision, "issued_at"), "issued_at")
+        expires_at = _decision_timestamp(_field(decision, "expires_at"), "expires_at")
         try:
             issued = _parse_time(issued_at, "issued_at")
             expires = _parse_time(expires_at, "expires_at")
