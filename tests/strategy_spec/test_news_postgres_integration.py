@@ -324,15 +324,18 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with self.authority_pool.acquire() as connection:
             identity = await connection.fetchval("SELECT current_user::text")
             self.assertEqual(identity, self.runtime_login_roles[0][0])
-            await connection.execute(
-                """
-                SELECT public.rni_append_security_audit_rejection_v1(
-                    $1::uuid, $2::text, $3::text, $4::integer,
-                    $5::text, $6::text, $7::text
-                )
-                """,
-                event_id, route_template, "POST", 413,
-                "payload_too_large", "person:integration", correlation_id,
+            from postgres_rejection_audit import PostgresRejectionAuditSink
+
+            await PostgresRejectionAuditSink(self.authority_pool).append_rejection(
+                {
+                    "event_id": str(event_id),
+                    "route_template": route_template,
+                    "http_method": "POST",
+                    "http_status": 413,
+                    "reason_code": "payload_too_large",
+                    "actor_id": "person:integration",
+                    "correlation_id": correlation_id,
+                }
             )
             with self.assertRaises(asyncpg.InsufficientPrivilegeError):
                 await connection.fetchrow(

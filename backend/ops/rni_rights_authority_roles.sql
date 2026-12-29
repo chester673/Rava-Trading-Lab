@@ -87,6 +87,7 @@ GRANT CREATE ON SCHEMA public TO rni_schema_owner;
 GRANT SELECT, INSERT ON TABLE public.rni_rights_decisions,
     public.rni_rights_decision_events, public.rni_translation_permits,
     public.rni_rights_authority_policy TO rni_schema_owner;
+GRANT INSERT ON TABLE public.rni_security_audit_events TO rni_schema_owner;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.rni_rights_decision_current,
     public.rni_translation_permits TO rni_schema_owner;
 GRANT USAGE, SELECT ON SEQUENCE public.rni_rights_decision_events_event_id_seq
@@ -103,13 +104,16 @@ ALTER FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TE
     OWNER TO rni_schema_owner;
 ALTER FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
     OWNER TO rni_schema_owner;
+ALTER FUNCTION public.rni_append_security_audit_rejection_v1(UUID,TEXT,TEXT,INTEGER,TEXT,TEXT,TEXT)
+    OWNER TO rni_schema_owner;
 REVOKE CREATE ON SCHEMA public FROM rni_schema_owner;
 
 GRANT USAGE ON SCHEMA public TO rni_rights_authority_writer;
 REVOKE ALL PRIVILEGES ON TABLE public.rni_rights_decisions,
     public.rni_rights_decision_current, public.rni_rights_decision_events,
     public.rni_news_translations, public.rni_translation_permits,
-    public.rni_translation_provider_operations
+    public.rni_translation_provider_operations,
+    public.rni_security_audit_events
     FROM PUBLIC, rni_rights_authority_writer;
 GRANT SELECT ON TABLE public.rni_rights_decisions,
     public.rni_rights_decision_current TO rni_rights_authority_writer;
@@ -121,6 +125,10 @@ GRANT EXECUTE ON FUNCTION public.rni_append_rights_decision_v1(
 GRANT EXECUTE ON FUNCTION public.rni_revoke_rights_decision_v1(TEXT,INTEGER,TEXT,TEXT,TEXT)
     TO rni_rights_authority_writer;
 GRANT EXECUTE ON FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
+    TO rni_rights_authority_writer;
+REVOKE ALL ON FUNCTION public.rni_append_security_audit_rejection_v1(UUID,TEXT,TEXT,INTEGER,TEXT,TEXT,TEXT)
+    FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.rni_append_security_audit_rejection_v1(UUID,TEXT,TEXT,INTEGER,TEXT,TEXT,TEXT)
     TO rni_rights_authority_writer;
 
 GRANT USAGE ON SCHEMA public TO rni_news_ingestion_writer;
