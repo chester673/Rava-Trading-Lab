@@ -156,5 +156,23 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+    async def test_human_correction_rejects_reuse_of_same_approved_decision(self):
+        previous=await translate_fields(
+            self.request,self.title,self.body,
+            Provider(TranslationPair("CPI 3.2%","USD inflation 3.2%")),
+            self.glossary,Repository(),translation_permitted=True,
+            rights_attestation=self.attestation(),trusted_public_keys=self.trusted,now=self.now,
+        )
+        with self.assertRaises(PermissionError):
+            await append_human_correction_fields(
+                Repository(),previous,title_text=self.title,body_text=self.body,
+                corrected_title="CPI revised 3.2%",
+                corrected_body="USD inflation remained at 3.2%.",
+                reviewer_id="reviewer-1",now=self.now+timedelta(seconds=2),
+                rights_attestation=self.attestation(),
+                trusted_public_keys=self.trusted,glossary=self.glossary,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
