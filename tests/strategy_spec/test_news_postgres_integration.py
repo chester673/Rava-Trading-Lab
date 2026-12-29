@@ -1000,7 +1000,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             authority_pool=self.pool,
             writer_pool=self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
-            max_permit_lifetime_seconds=ttl,
+            max_permit_lifetime_seconds=120,
         )
         permit = await permit_service.issue(
             decision_id, operation_id, request, envelope,
@@ -1097,7 +1097,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         service = PostgresTranslationPermitService(
             authority_pool=self.pool, writer_pool=self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
-            max_permit_lifetime_seconds=120,
+            max_permit_lifetime_seconds=ttl,
         )
         permit = await service.issue(
             decision_id, operation_id, request, envelope,
