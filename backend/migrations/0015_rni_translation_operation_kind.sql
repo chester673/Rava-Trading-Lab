@@ -99,7 +99,7 @@ CREATE OR REPLACE FUNCTION public.rni_append_rights_decision_v1(
 RETURNS INTEGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
     v_version INTEGER;
@@ -201,7 +201,7 @@ CREATE OR REPLACE FUNCTION public.rni_issue_translation_permit(
     p_ttl_seconds INTEGER, p_actor_id TEXT, p_correlation_id TEXT
 )
 RETURNS TABLE(permit_id UUID, decision_version INTEGER, expires_at TIMESTAMPTZ)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
     v_decision RECORD;
     v_existing public.rni_translation_permits%ROWTYPE;
@@ -354,7 +354,7 @@ CREATE OR REPLACE FUNCTION public.rni_consume_translation_permit(
     p_actor_id TEXT, p_correlation_id TEXT
 )
 RETURNS BOOLEAN
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
     v_permit public.rni_translation_permits%ROWTYPE;
     v_current RECORD;
@@ -458,7 +458,7 @@ CREATE OR REPLACE FUNCTION public.rni_finalize_translation_permit(
 RETURNS UUID
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
     v_permit public.rni_translation_permits%ROWTYPE;
@@ -789,7 +789,7 @@ CREATE OR REPLACE FUNCTION public.rni_track_translation_provider_operation_v1()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF OLD.state = 'issued' AND NEW.state = 'consumed' THEN
@@ -826,7 +826,7 @@ CREATE OR REPLACE FUNCTION public.rni_mark_translation_provider_dispatch_v1(
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
     v_permit_id UUID;
@@ -915,7 +915,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF p_operation_id IS NULL OR p_operation_id !~ '^[0-9a-f]{64}$' THEN
