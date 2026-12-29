@@ -149,6 +149,21 @@ class NewsReadServiceTests(unittest.TestCase):
             },
         )
 
+    def test_original_article_remains_readable_when_translation_is_not_permitted(self):
+        # Translation denial must not suppress a source article whose own
+        # collection, storage, display and redistribution rights are permitted.
+        repository = FakeReadRepository(source_record(translation="prohibited"))
+        service = NewsReadService(repository)
+
+        article = asyncio.run(service.get_article("licensed-fixture", "story-1"))
+        self.assertEqual(article["headline"], "Fixture headline")
+        self.assertEqual(article["rights_classification"]["translation"], "prohibited")
+
+        with self.assertRaises(NewsReadAccessError):
+            asyncio.run(service.get_translations(
+                "licensed-fixture", "story-1", "rev-2"
+            ))
+
     def test_translation_requires_separate_translation_permission(self):
         service = NewsReadService(FakeReadRepository(source_record(translation="unknown")))
         with self.assertRaises(NewsReadAccessError):
