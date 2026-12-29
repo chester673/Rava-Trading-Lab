@@ -11,6 +11,11 @@ ALTER TABLE rni_news_translations
     ADD COLUMN IF NOT EXISTS title_review_status TEXT NULL,
     ADD COLUMN IF NOT EXISTS body_review_status TEXT NULL;
 
+-- Existing rows stay NULL (legacy); all future inserts default to v1 and must
+-- supply the complete field pair or fail the contract constraint.
+ALTER TABLE rni_news_translations
+    ALTER COLUMN source_contract_version SET DEFAULT 'rni-canonical-source-v1';
+
 DO $$
 BEGIN
     IF NOT EXISTS (
