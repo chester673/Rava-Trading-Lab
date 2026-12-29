@@ -31,14 +31,15 @@ Migration 0005 is rerunnable. Integration tests apply the migration set against
 a PostgreSQL service. Production deployments still need a migration ledger,
 backup/restore rehearsal, rollback policy and controlled migration identity.
 
-After migration 0008, a DBA must run `backend/ops/rni_translation_roles.sql`
-using a privileged deployment session. It creates three NOLOGIN groups, assigns
-table ownership to the offline schema-owner group, grants INSERT/SELECT only to
-the isolated translation-writer group, and grants the read API SELECT only on
-non-attestation columns. Create separate LOGIN roles for the writer and read API
-and grant each only its matching group; never reuse the migration or schema-owner
-identity for runtime traffic. The integration suite exercises these restrictions
-with PostgreSQL role switching.
+Historical PR #12 baseline note: the original deployment sequence
+used the translation-role bootstrap after migration 0008 and created three
+NOLOGIN groups. That sequence is superseded on the current PR #14 branch.
+For the current Rights Authority control plane, do not stop at migration 0008
+or run only the original role bootstrap. Apply migrations 0009–0015 and follow
+the two-script bootstrap plus dedicated LOGIN membership procedure in the
+RNI Rights Authority control-plane section below. That newer procedure is
+authoritative for this branch and includes separate Rights Authority,
+ingestion and canonical-source-reader identities.
 
 ## Read-only API
 
