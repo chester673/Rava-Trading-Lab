@@ -1,6 +1,7 @@
 """Integration tests for fail-closed RNI PostgreSQL role bootstrap."""
 
 import os
+import re
 import unittest
 from pathlib import Path
 
@@ -197,3 +198,42 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RniSecurityDefinerSearchPathTests(unittest.TestCase):
+    def test_security_definer_functions_exclude_writable_application_schemas(self):
+        migration_paths = [
+            ROOT / "backend" / "migrations" / f"{number:04d}_{suffix}.sql"
+            for number, suffix in (
+                (11, "rni_translation_permits"),
+                (12, "rni_translation_permit_finalization"),
+                (13, "rni_rights_authority_write_boundary"),
+                (14, "rni_translation_provider_operation_ledger"),
+                (15, "rni_translation_operation_kind"),
+            )
+        ]
+        for migration_path in migration_paths:
+            sql = migration_path.read_text(encoding="utf-8")
+            definitions = re.findall(r"SECURITY\\s+DEFINER", sql, re.IGNORECASE)
+            paths = re.findall(
+                r"SET\\s+search_path\\s*=\\s*([^\\n]+)",
+                sql,
+                re.IGNORECASE,
+            )
+            self.assertEqual(
+                len(definitions),
+                len(paths),
+                f"{migration_path.name} must pin search_path on every SECURITY DEFINER function",
+            )
+            for search_path in paths:
+                normalized = search_path.split(" AS ")[0].strip().lower()
+                self.assertNotIn(
+                    "public",
+                    normalized.split(","),
+                    f"{migration_path.name} exposes a writable application schema in SECURITY DEFINER search_path",
+                )
+                self.assertEqual(
+                    normalized,
+                    "pg_catalog, pg_temp",
+                    f"{migration_path.name} must use only trusted catalog and last-position temp schemas",
+                )
