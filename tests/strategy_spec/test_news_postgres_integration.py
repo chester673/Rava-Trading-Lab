@@ -288,6 +288,15 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 await connection.execute(
                     "DELETE FROM rni_news_translations WHERE FALSE"
                 )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "INSERT INTO rni_news_translations (translation_id) VALUES ($1)",
+                    uuid4(),
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchval(
+                    "SELECT permit_id FROM rni_translation_permits LIMIT 1"
+                )
 
 
     async def test_postgres_rejects_malformed_dsse_envelope_even_for_writer_role(self):
