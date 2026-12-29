@@ -53,11 +53,20 @@ Apply migrations in lexical order:
 - `0001_news_intelligence.sql` — source revisions, provider state and quarantine.
 - `0002_news_translations.sql` — append-only translation artifacts.
 
-The translation table preserves the exact source ID, source revision and source
-text hash alongside target language, engine/version, glossary version,
-integrity/review status and correction lineage. Translation artifacts cannot
-be updated in place; human corrections append a new revision. Deletion remains
-available for a separately authorized retention/takedown process.
+The legacy translation columns preserve the original single-text source
+hash and translated text for historical records. Migration
+`0008_translation_title_body_contract.sql` adds the versioned
+`rni-canonical-source-v1` contract: title and body are independent exact UTF-8
+fields, each with its own SHA-256 digest, translated output, and integrity/review
+statuses. New inserts default to the v1 marker and must provide a complete
+title/body pair; incomplete pairs fail closed. Historical rows retain NULL v1
+columns and are not rewritten, split, or assigned fabricated field hashes.
+The full contract is documented in
+`docs/research/rni-canonical-source-contract-v1.md`.
+
+Translation artifacts cannot be updated in place; human corrections append a
+new revision. Deletion remains available for a separately authorized
+retention/takedown process.
 
 The integrity gate protects numeric/date/currency tokens, explicit entity names
 and glossary-controlled economic event labels. Passing that gate is not proof
