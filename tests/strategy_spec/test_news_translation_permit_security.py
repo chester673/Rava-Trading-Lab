@@ -283,7 +283,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         bad = dict(self.envelope)
         bad["payload"] = "e30="
         with self.assertRaises(PermissionError):
-            await service.consume(permit, self.request, bad, operation_id=self.operation_id)
+            await service.consume(permit, self.request, bad, operation_id=self.operation_id, operation_kind="provider_translation")
         self.assertEqual(writer.acquire_calls, 0)
 
 
