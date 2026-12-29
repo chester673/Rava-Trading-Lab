@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 def create_app(
     decision_store,
+    attestation_issuer,
     permit_service,
     *,
     authenticate=None,
