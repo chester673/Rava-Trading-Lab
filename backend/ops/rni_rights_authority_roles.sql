@@ -1,4 +1,4 @@
--- Run as DBA after migrations 0013 and 0015 and backend/ops/rni_translation_roles.sql.
+-- Run as DBA after migrations 0013, 0014 and 0015 and backend/ops/rni_translation_roles.sql.
 -- The Rights Authority receives SELECT plus narrow SECURITY DEFINER write capabilities.
 DO $$
 BEGIN
@@ -47,7 +47,8 @@ REVOKE CREATE ON SCHEMA public FROM rni_schema_owner;
 
 GRANT USAGE ON SCHEMA public TO rni_rights_authority_writer;
 REVOKE ALL PRIVILEGES ON TABLE public.rni_rights_decisions,
-    public.rni_rights_decision_current, public.rni_rights_decision_events
+    public.rni_rights_decision_current, public.rni_rights_decision_events,
+    public.rni_translation_permits, public.rni_translation_provider_operations
     FROM PUBLIC, rni_rights_authority_writer;
 GRANT SELECT ON TABLE public.rni_rights_decisions,
     public.rni_rights_decision_current TO rni_rights_authority_writer;
