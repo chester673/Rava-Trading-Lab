@@ -348,5 +348,17 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertIsNone(result["lineages"][0]["candidate"])
 
 
+    def test_v2_translation_lineage_rejects_source_language_mismatch(self):
+        row = self._lineage_row(engine="engine-a", revision=1)
+        row["source_language"] = "de"
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [row])
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_state"], "suppressed")
+        self.assertEqual(lineage["suppression_reason"], "source_language_mismatch")
+        self.assertIsNone(lineage["candidate"])
+
+
 if __name__ == "__main__":
     unittest.main()
