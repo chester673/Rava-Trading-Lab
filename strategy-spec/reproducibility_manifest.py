@@ -28,6 +28,10 @@ _REQUIRED_EXECUTION_FIELDS = {
     "risk_sizing", "price_basis", "trade_start_time", "split_timestamp",
     "warmup_policy", "session_timezone", "session_calendar_id", "engine_behavior",
 }
+_REQUIRED_COST_FIELDS = {
+    "spread_price", "slippage_price_per_side", "commission_per_lot_per_side",
+    "price_value_per_unit_per_lot", "minimum_lot", "lot_step", "maximum_lot",
+}
 
 
 class ManifestCanonicalizationError(ValueError):
@@ -192,12 +196,63 @@ def classify_reproducibility(manifest: Mapping[str, Any]) -> str:
     if not _is_sha256(runtime.get("dependency_lock_sha256")) or not runtime.get("dependency_lock_ref"):
         return "incomplete"
     if not all(runtime.get(field) for field in (
-        "python_version", "implementation", "platform_system",
-        "machine_architecture", "randomness_policy",
+        "python_version", "implementation", "platform_system", "platform_release",
+        "machine_architecture", "locale", "timezone", "randomness_policy",
     )):
+        return "incomplete"
+    if not all(engine.get(field) for field in ("engine_name", "engine_version", "adapter_version")):
         return "incomplete"
     if not _REQUIRED_EXECUTION_FIELDS.issubset(execution):
         return "incomplete"
+
+    try:
+        _finite_number(execution["initial_balance"], "initial_balance", positive=True)
+        point_size = execution["point_size"]
+        if point_size is not None:
+            _finite_number(point_size, "point_size", positive=True)
+        currency = execution["account_currency"]
+        if currency is not None and (not isinstance(currency, str) or not currency.strip()):
+            return "incomplete"
+
+        cost_model = execution["cost_model"]
+        if not isinstance(cost_model, Mapping) or not _REQUIRED_COST_FIELDS.issubset(cost_model):
+            return "incomplete"
+        for field in ("spread_price", "slippage_price_per_side", "commission_per_lot_per_side"):
+            if _finite_number(cost_model[field], field) < 0:
+                return "incomplete"
+        for field in ("price_value_per_unit_per_lot", "minimum_lot", "lot_step", "maximum_lot"):
+            _finite_number(cost_model[field], field, positive=True)
+        directional = ("buy_slippage_price_per_side", "sell_slippage_price_per_side")
+        if (directional[0] in cost_model) != (directional[1] in cost_model):
+            return "incomplete"
+        for field in directional:
+            if field in cost_model and _finite_number(cost_model[field], field) < 0:
+                return "incomplete"
+
+        sizing = execution["risk_sizing"]
+        if not isinstance(sizing, Mapping):
+            return "incomplete"
+        if sizing.get("method") == "fixed_lot":
+            _finite_number(sizing.get("fixed_lot"), "risk_sizing.fixed_lot", positive=True)
+        elif sizing.get("method") == "risk_percent":
+            risk_percent = _finite_number(sizing.get("risk_percent"), "risk_sizing.risk_percent", positive=True)
+            if risk_percent > 100:
+                return "incomplete"
+        else:
+            return "incomplete"
+
+        if execution["price_basis"] not in {"mid", "broker_default"}:
+            return "incomplete"
+        if not isinstance(execution["warmup_policy"], str) or not execution["warmup_policy"].strip():
+            return "incomplete"
+        if not isinstance(execution["engine_behavior"], Mapping) or not execution["engine_behavior"]:
+            return "incomplete"
+        for field in ("trade_start_time", "split_timestamp"):
+            if execution[field] is not None:
+                _utc_timestamp(execution[field], field)
+    except (KeyError, TypeError, ValueError):
+        return "incomplete"
+
     if not validation.get("strategy_validator_version") or not validation.get("market_data_validator_version"):
         return "incomplete"
     if validation.get("strategy_valid") is not True or validation.get("bars_valid") is not True:
@@ -263,6 +318,30 @@ def build_manifest(
         raise ValueError("strategy_snapshot.identity must be an object")
     if not strategy_copy.get("schema_version"):
         raise ValueError("strategy_snapshot.schema_version is required")
+    strategy_market = strategy_copy.get("market")
+    if not isinstance(strategy_market, Mapping):
+        raise ValueError("strategy_snapshot.market must be an object")
+    if (
+        strategy_market.get("symbol") != metadata["symbol"]
+        or strategy_market.get("timeframe") != metadata["timeframe"]
+    ):
+        raise ValueError("strategy market symbol/timeframe must match dataset metadata")
+    strategy_basis = strategy_market.get("price_basis", "broker_default")
+    dataset_basis = metadata["price_basis"]
+    execution_basis = execution_copy.get("price_basis")
+    supported_bases = {"mid", "broker_default"}
+    if strategy_basis not in supported_bases or dataset_basis not in supported_bases:
+        raise ValueError("strategy market and dataset price_basis must be mid or broker_default")
+    if execution_basis not in supported_bases:
+        raise ValueError("execution price_basis must be mid or broker_default")
+    if len({("mid" if item == "broker_default" else item) for item in (
+        strategy_basis, dataset_basis, execution_basis
+    )}) != 1:
+        raise ValueError("strategy, dataset, and execution price_basis values must agree")
+
+    source_hash = metadata.get("source_artifact_sha256")
+    if source_hash is not None and not _is_sha256(source_hash):
+        raise ValueError("dataset_metadata.source_artifact_sha256 must be a lowercase SHA-256 digest")
 
     normalized = _normalized_bars(
         bars, symbol=metadata["symbol"], timeframe=metadata["timeframe"]
