@@ -31,13 +31,18 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
                 encoding="utf-8"
             )
         )
+        await self.admin.execute("DROP OWNED BY rni_rights_source_reader")
         await self.admin.execute("DROP ROLE IF EXISTS rni_rights_source_reader")
         await self.admin.execute("CREATE ROLE rni_rights_source_reader LOGIN")
 
     async def asyncTearDown(self):
-        await self.admin.execute("DROP ROLE IF EXISTS rni_test_login")
-        await self.admin.execute("DROP ROLE IF EXISTS rni_test_nested_group")
-        await self.admin.execute("DROP ROLE IF EXISTS rni_rights_source_reader")
+        for role_name in (
+            "rni_test_login",
+            "rni_test_nested_group",
+            "rni_rights_source_reader",
+        ):
+            await self.admin.execute(f"DROP OWNED BY {role_name}")
+            await self.admin.execute(f"DROP ROLE IF EXISTS {role_name}")
         await self.admin.close()
 
     async def _authority_script(self):
@@ -50,6 +55,19 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
     async def _assert_bootstrap_rejects(self):
         with self.assertRaises(asyncpg.PostgresError):
             await self._authority_script()
+
+    async def test_authority_bootstrap_accepts_safe_preexisting_group_roles(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN"
+        )
+        await self._authority_script()
+        role = await self.admin.fetchrow(
+            "SELECT rolcanlogin, rolsuper, rolbypassrls FROM pg_roles "
+            "WHERE rolname = 'rni_rights_source_reader'"
+        )
+        self.assertFalse(role["rolcanlogin"])
+        self.assertFalse(role["rolsuper"])
+        self.assertFalse(role["rolbypassrls"])
 
     async def test_authority_bootstrap_rejects_preexisting_login_group_role(self):
         await self._assert_bootstrap_rejects()
