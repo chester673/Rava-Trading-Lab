@@ -172,3 +172,86 @@ fresh two-field rights evidence and append a new lineage revision. Focused unit
 and PostgreSQL integration tests cover these boundaries. Current-head CI and
 database integration results remain the verification gate; these changes do not
 provision production rights adapters, signer keys, or translation providers.
+
+
+## RNI Rights Authority control plane (migrations 0009–0015)
+
+The current rights-authority branch extends the 0001–0008 baseline above. After
+migration 0008, apply migrations 0009 through 0015 in lexical order:
+
+- 0009_rni_rights_decision_ledger.sql — immutable decision versions, current-state projection and append-only decision events.
+- 0010_rni_canonical_source_view.sql — exact-revision security-barrier view and source immutability protections.
+- 0011_rni_translation_permits.sql and 0012_rni_translation_permit_finalization.sql — short-lived one-time permits and atomic revocation-aware finalization.
+- 0013_rni_rights_authority_write_boundary.sql — narrow SECURITY DEFINER decision/permit functions and least-privilege authority grants.
+- 0014_rni_translation_provider_operation_ledger.sql — durable claimed/dispatching/finalized operation metadata.
+- 0015_rni_translation_operation_kind.sql — signed v2 operation-kind binding and provider-versus-human-correction state rules.
+
+After migrations, run backend/ops/rni_translation_roles.sql first and
+backend/ops/rni_rights_authority_roles.sql second, using a controlled DBA
+session. Both scripts intentionally reject pre-existing memberships into the
+protected privilege groups. Only after both scripts succeed should the DBA
+create separate LOGIN roles and grant each exactly one corresponding NOLOGIN
+group role. Use PostgreSQL 16 membership options
+INHERIT TRUE, SET FALSE, ADMIN FALSE. The service mapping is:
+
+| Dedicated LOGIN purpose | One matching NOLOGIN group |
+|---|---|
+| Rights Authority API | rni_rights_authority_writer |
+| Translation Writer | rni_translation_writer |
+| Translation Reader | rni_translation_reader |
+| News Ingestion | rni_news_ingestion_writer |
+| Canonical Source Resolver | rni_rights_source_reader |
+| Controlled migration | rni_schema_owner |
+
+Do not reuse the migration LOGIN for runtime traffic. Do not make a runtime
+LOGIN a member of multiple service groups, another runtime role, or a
+superuser-capable role. The integration suite now tests real PostgreSQL LOGIN
+identities, their single intended membership, membership options, and failed
+SET ROLE attempts against protected roles.
+
+### Internal Rights Authority HTTP boundary
+
+news-intelligence/rights_authority_api.py exposes a separate FastAPI factory,
+create_app, which requires all of the following injected dependencies before
+the app can be constructed:
+
+- authenticate(request) — host authentication; returns a validated principal
+  with stable subject_id, service_id and permissions claims.
+- authorize_approver(principal) — checks the authenticated person's
+  approval/revocation entitlement.
+- authorize_permit_issuer(principal) — checks the service's permit issuance
+  entitlement.
+- A decision store, v2 attestation issuer and permit service.
+
+The current POST-only routes are:
+
+- POST /internal/v1/rights-decisions
+- POST /internal/v1/rights-decisions/{decision_id}/revocation
+- POST /internal/v1/translation-permits
+
+The route prefix is a naming convention, not a network security control. The
+host deployment must keep this app behind private ingress/service-to-service
+network policy, TLS, and the actual host identity provider. FastAPI docs and
+OpenAPI routes are disabled. The API does not select an identity provider,
+token format, tenant directory, KMS vendor or deployment region.
+
+Actor provenance is server-derived: approver_id comes from the authenticated
+subject_id; recorded_by and permit actor_id come from the authenticated
+service_id; revocation actor comes from subject_id. Caller-supplied actor fields
+are ignored. The permit route does not accept a DSSE envelope from the caller:
+it asks the injected Rights Attestation Issuer to resolve the exact approved
+revision, independently hash title/body and sign the v2 statement, then asks
+the permit service to independently verify and persist the one-time permit.
+
+Request bodies are JSON and capped at 64 KiB. Application logs contain only
+action/outcome/actor/correlation metadata; they must never contain source or
+translation text, authorization-document contents, DSSE payloads, signatures,
+private-key material or credentials. Successful decision/permit state changes
+also use the PostgreSQL append-only audit ledger. Host operators must ship
+redacted metadata logs to a restricted sink and add durable audit coverage for
+malformed/unauthenticated requests before production.
+
+The API implementation is an injected boundary only. It does not configure a
+real identity provider, KMS/HSM, production database, production approver
+directory or provider. The current CI tests use fakes and ephemeral test keys;
+they do not authorize deployment or production signing.
