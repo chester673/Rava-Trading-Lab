@@ -29,7 +29,7 @@ CREATE OR REPLACE FUNCTION public.rni_track_translation_provider_operation_v1()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF OLD.state = 'issued' AND NEW.state = 'consumed' THEN
@@ -71,7 +71,7 @@ CREATE OR REPLACE FUNCTION public.rni_mark_translation_provider_dispatch_v1(
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
     v_permit_id UUID;
@@ -157,7 +157,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF p_operation_id IS NULL OR p_operation_id !~ '^[0-9a-f]{64}$' THEN
