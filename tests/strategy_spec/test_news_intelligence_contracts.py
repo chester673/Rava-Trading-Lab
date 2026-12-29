@@ -166,8 +166,8 @@ class NewsIntelligenceContractTests(unittest.TestCase):
             validate_news_sources([source_record(), source_record()])
 
     def test_article_preserves_exact_title_and_body_whitespace(self):
-        title = "  CPI rose 3.2%\\n"
-        body = "  Inflation remained elevated.\\u00a0"
+        title = "  CPI rose 3.2%\n"
+        body = "  Inflation remained elevated.\u00a0"
         result = validate_news_article(article_record(headline=title, body=body))
         self.assertEqual(result["headline"], title)
         self.assertEqual(result["body"], body)
