@@ -79,6 +79,7 @@ from translation_permit_service import PostgresTranslationPermitService
 from translation_repository_v1 import PostgresTranslationV1Repository
 from read_api import PostgresNewsReadRepository
 from research import NewsResearchQuery, NewsResearchService, PostgresNewsResearchRepository
+from canonical_source_resolver import PostgresCanonicalSourceResolver
 
 
 
@@ -167,6 +168,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             DATABASE_URL, min_size=1, max_size=2,
             server_settings={"role": "rni_news_ingestion_writer"},
         )
+        self.source_reader_pool = await asyncpg.create_pool(
+            DATABASE_URL, min_size=1, max_size=2,
+            server_settings={"role": "rni_rights_source_reader"},
+        )
         self.provider_id = f"integration-{uuid4().hex}"
 
     async def asyncTearDown(self):
@@ -174,6 +179,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await self.writer_pool.close()
         await self.reader_pool.close()
         await self.ingestion_pool.close()
+        await self.source_reader_pool.close()
         async with self.pool.acquire() as connection:
             await connection.execute(
                 """
@@ -245,6 +251,33 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "last_error": None,
         }
 
+
+    async def test_canonical_source_resolver_reads_exact_revision_through_source_reader_role(self):
+        import asyncpg
+
+        item_id = "story-canonical-source-reader"
+        await PostgresNewsRepository(self.ingestion_pool).commit_batch(
+            self.provider_id, [self.record(item_id)], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        resolver = PostgresCanonicalSourceResolver(self.source_reader_pool)
+        resolved = await resolver.get_exact_source_revision(
+            self.provider_id, item_id, "rev-1"
+        )
+        self.assertIsNotNone(resolved)
+        self.assertEqual(resolved.revision_id, "rev-1")
+        self.assertEqual(resolved.title_text, f"Headline {item_id}")
+        self.assertEqual(resolved.body_text, f"Body {item_id}")
+        self.assertEqual(
+            await resolver.get_exact_source_revision(self.provider_id, item_id, "rev-missing"),
+            None,
+        )
+        async with self.source_reader_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchval("SELECT COUNT(*) FROM rni_news_revisions")
+        async with self.authority_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchval("SELECT COUNT(*) FROM rni_rights_canonical_source_v1")
 
     async def test_ingestion_role_can_append_but_cannot_mutate_source_history(self):
         import asyncpg
