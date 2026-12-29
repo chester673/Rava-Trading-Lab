@@ -30,7 +30,7 @@ REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations
     FROM PUBLIC, rni_translation_writer, rni_translation_reader;
 REVOKE ALL PRIVILEGES ON TABLE public.rni_translation_permits,
     public.rni_translation_provider_operations
-    FROM PUBLIC, rni_translation_writer;
+    FROM PUBLIC, rni_translation_writer, rni_translation_reader;
 GRANT USAGE ON SCHEMA public TO rni_translation_writer, rni_translation_reader;
 
 -- Only the isolated translation-writer service receives this role.
