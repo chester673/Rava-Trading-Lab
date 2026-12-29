@@ -129,9 +129,17 @@ class RightsAuthorityApiTests(unittest.TestCase):
         def authenticate(request):
             return self.principal
 
-        def authorize_approver(principal):
-            self.authz_calls.append(("approver", principal["subject_id"]))
-            return principal["subject_id"] == "person:alice"
+        def authorize_approver(principal, action, resource):
+            self.authz_calls.append(
+                ("approver", principal["subject_id"], action, dict(resource))
+            )
+            if principal["subject_id"] != "person:alice":
+                return False
+            if action == "approve":
+                return resource.get("provider_id") == "provider-a"
+            if action == "revoke":
+                return resource.get("decision_id") == "decision-v1"
+            return False
 
         def authorize_permit_issuer(principal):
             self.authz_calls.append(("permit", principal["service_id"]))
@@ -154,7 +162,7 @@ class RightsAuthorityApiTests(unittest.TestCase):
             create_app(
                 self.store, self.issuer, self.permits,
                 authenticate=lambda request: self.principal,
-                authorize_approver=lambda principal: True,
+                authorize_approver=lambda *args: True,
             )
 
     def test_routes_are_internal_post_only_and_do_not_expose_read_endpoints(self):
@@ -178,7 +186,7 @@ class RightsAuthorityApiTests(unittest.TestCase):
             self.issuer,
             self.permits,
             authenticate=lambda request: None,
-            authorize_approver=lambda principal: True,
+            authorize_approver=lambda *args: True,
             authorize_permit_issuer=lambda principal: True,
         )
         response = TestClient(app).post(
@@ -195,6 +203,18 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self.authz_calls, [])
         self.assertEqual(self.store.appended, [])
+
+    def test_approver_must_be_authorized_for_the_exact_source_scope(self):
+        payload = decision_payload()
+        payload["provider_id"] = "provider-outside-approval-scope"
+        response = self.client.post("/internal/v1/rights-decisions", json=payload)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.store.appended, [])
+        self.assertEqual(self.authz_calls[-1][2], "approve")
+        self.assertEqual(
+            self.authz_calls[-1][3]["provider_id"],
+            "provider-outside-approval-scope",
+        )
 
     def test_unapproved_principal_cannot_create_rights_decision(self):
         self.principal["subject_id"] = "person:unapproved"
@@ -215,6 +235,9 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertNotEqual(record.approver_id, "attacker-controlled-approver")
         self.assertNotEqual(record.recorded_by, "attacker-controlled-service")
         self.assertEqual(response.json()["decision_version"], 1)
+        self.assertEqual(self.authz_calls[-1][2], "approve")
+        self.assertEqual(self.authz_calls[-1][3]["provider_id"], "provider-a")
+        self.assertEqual(self.authz_calls[-1][3]["source_revision"], "revision-1")
 
     def test_revocation_actor_is_derived_from_authenticated_principal(self):
         response = self.client.post(
@@ -231,6 +254,8 @@ class RightsAuthorityApiTests(unittest.TestCase):
             self.store.revocations,
             [("decision-v1", 1, "person:alice", "license_withdrawn", "corr-revoke-1")],
         )
+        self.assertEqual(self.authz_calls[-1][2], "revoke")
+        self.assertEqual(self.authz_calls[-1][3], {"decision_id": "decision-v1", "version": 1})
 
     def test_permit_issue_actor_is_derived_from_authenticated_service_identity(self):
         response = self.client.post(
