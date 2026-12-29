@@ -15,14 +15,15 @@
 
 ## 2. Current read API boundary
 
-The current read service exposes separate operations:
+The current authenticated HTTP API exposes separate GET-only operations:
 
-- Article read: returns the canonical article projection and rights_classification. It permits API distribution only when collection, storage, display, and redistribution are all explicitly permitted.
-- Translation read: is separately gated by explicit translation == permitted and an exact source_revision. Returned artifacts preserve title/body integrity and review statuses independently.
-- Unknown or unsupported translation source-contract versions are omitted rather than interpreted as a known format.
+- Article: GET /v1/news/{provider_id}/{provider_item_id}, with optional revision_id. It returns the canonical article projection and rights_classification. API distribution is permitted only when collection, storage, display, and redistribution are all explicitly permitted.
+- Translations: GET /v1/news/{provider_id}/{provider_item_id}/translations?source_revision=..., separately gated by explicit translation == permitted and an exact source_revision. Returned v1 artifacts preserve title/body integrity and review statuses independently.
+- Both routes require an injected authentication integration with rni:read permission and a separate per-source authorization callback. The API deliberately provides no built-in token/password scheme.
+- Unknown or unsupported translation source-contract versions are omitted rather than interpreted as a known format. Legacy rows without a source-contract version may still appear in the raw response and are not eligible for client display under this contract.
 - Private rights attestations and internal storage fields are not client response fields.
 
-The current service does not return a single computed translation_state, does not expose a provider-job status, and does not implement a client UI. The state model below is therefore a consumer-side contract proposal, not a claim about existing API fields.
+The current service does not return a single computed translation_state, does not expose a provider-job status, and does not implement a client UI. The translation route returns a list without an authoritative marker for the newest stored translation revision. The state model below is therefore a consumer-side contract proposal, not a claim about existing API fields.
 
 ## 3. Identity and provenance binding
 
