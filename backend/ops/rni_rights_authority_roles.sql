@@ -20,6 +20,9 @@ BEGIN
 END;
 $$;
 
+-- PostgreSQL requires CREATE on the containing schema while transferring function ownership.
+-- Grant it only for this bootstrap window; no runtime connection receives this role.
+GRANT CREATE ON SCHEMA public TO rni_schema_owner;
 -- The schema-owner function role executes the narrowly scoped SECURITY DEFINER routines.
 GRANT SELECT, INSERT ON TABLE public.rni_rights_decisions,
     public.rni_rights_decision_events, public.rni_translation_permits,
@@ -40,6 +43,7 @@ ALTER FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TE
     OWNER TO rni_schema_owner;
 ALTER FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
     OWNER TO rni_schema_owner;
+REVOKE CREATE ON SCHEMA public FROM rni_schema_owner;
 
 GRANT USAGE ON SCHEMA public TO rni_rights_authority_writer;
 REVOKE ALL PRIVILEGES ON TABLE public.rni_rights_decisions,
