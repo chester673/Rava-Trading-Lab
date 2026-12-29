@@ -40,8 +40,8 @@ class PermitService:
         self.calls = []
         self.dispatch_calls = []
 
-    async def consume(self, permit, request, envelope, *, operation_id, correlation_id=None):
-        self.calls.append((permit, request, envelope, correlation_id))
+    async def consume(self, permit, request, envelope, *, operation_id, operation_kind, correlation_id=None):
+        self.calls.append((permit, request, envelope, operation_kind, correlation_id))
         return True
 
     async def begin_provider_dispatch(self, operation_id):
@@ -76,6 +76,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             decision_id=decision_id,
             decision_version=1,
             expires_at=self.now + timedelta(minutes=5),
+            operation_kind="provider_translation",
         )
 
     def permit_for_correction(self, previous, corrected_title, corrected_body, reviewer_id, decision_id="decision-43"):
@@ -86,9 +87,10 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             decision_id=decision_id,
             decision_version=1,
             expires_at=self.now + timedelta(minutes=5),
+            operation_kind="human_correction",
         )
 
-    def attestation(self, decision_id="decision-42", issued_at=None):
+    def attestation(self, decision_id="decision-42", issued_at=None, operation_kind="provider_translation"):
         token = base64.urlsafe_b64encode(json.dumps(
             ["provider", "story", "rev-1"], separators=(",", ":")
         ).encode()).decode().rstrip("=")
@@ -99,11 +101,11 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
                 {"name": f"rni://source/{token}/title", "digest":{"sha256":self.request.source_title_hash}},
                 {"name": f"rni://source/{token}/body", "digest":{"sha256":self.request.source_body_hash}},
             ],
-            "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
+            "predicateType": "https://ravatronix.dev/attestations/news-rights/v2",
             "predicate": {
                 "source_contract_version":"rni-canonical-source-v1",
                 "decision_id":decision_id,"authorization_document_ref":"urn:license:1",
-                "scope":{"action":"translate","target_language":"fa"},"target_language":"fa",
+                "scope":{"action":"translate","target_language":"fa","operation_kind":operation_kind},"target_language":"fa",
                 "approver_id":"reviewer",
                 "issued_at":(issued_at or (now-timedelta(minutes=1))).isoformat().replace("+00:00","Z"),
                 "expires_at":(now+timedelta(hours=1)).isoformat().replace("+00:00","Z"),
@@ -221,7 +223,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             corrected_body="USD inflation remained at 3.2%.",
             reviewer_id="reviewer-1",now=self.now+timedelta(seconds=2),
             rights_attestation=self.attestation(
-                "decision-43", self.now+timedelta(seconds=1)
+                "decision-43", self.now+timedelta(seconds=1), operation_kind="human_correction"
             ),
             trusted_public_keys=self.trusted, glossary=self.glossary,
             permit_service=self.permit_service,
