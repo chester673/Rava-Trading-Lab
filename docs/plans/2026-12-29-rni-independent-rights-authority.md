@@ -83,7 +83,7 @@
 
 - [ ] **Step 1: Add failing tests.** Test valid PAE signature; unexpected key version; malformed signature; wrong signature; timeout/unavailable signer; disabled key; and no signer call when source/rights validation fails. Ensure production adapter does not accept raw private-key bytes.
 - [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_kms_signer_adapter -v. Expected: adapter contract absent; correct scaffolding failures before behavioral classification.
-- [ ] **Step 3: Implement.** KMS client accepts signing bytes and returns signature plus key-version ID. Resolve pinned public key and independently verify Ed25519 before returning RightsSignature. No private-key export API or raw private-key config. Fake KMS exists only in tests.
+- [ ] **Step 3: Implement.** KMS client accepts signing bytes and returns signature plus key-version ID. Resolve pinned public key, verify Ed25519 independently, and re-check the active key registry after the remote signing call so a mid-call revocation discards the signature. The KMS provider must itself reject disabled key versions; a registry recheck cannot eliminate every race. No private-key export API or raw private-key config. Fake KMS exists only in tests.
 - [ ] **Step 4: Verify pass.** Run focused unittest. Expected: signature, key identity, timeout and fail-closed tests pass with ephemeral test keys.
 - [ ] **Step 5: Integration.** Run existing authority and DSSE tests. Expected: valid v1 envelopes remain valid; invalid signer output is rejected before issuance.
 - [ ] **Step 6: Commit.** git add the four task files; git commit -m "feat(rni): add pinned KMS rights signer adapter".
