@@ -1439,6 +1439,49 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(operation_kind, "provider_translation")
 
+    async def test_database_permit_issuer_rejects_operation_kind_mismatch_in_signed_payload(self):
+        import asyncpg
+
+        item_id = "story-db-signed-kind-mismatch"
+        source = self.record(item_id)
+        await self.repository.commit_batch(
+            self.provider_id, [source], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        fields = canonical_source_fields(source["headline"], source["body"])
+        decision_id = f"db-kind-{uuid4().hex}"
+        envelope = _test_rights_attestation_v1(
+            self.provider_id, item_id, "rev-1",
+            fields.title_sha256, fields.body_sha256, decision_id=decision_id,
+            operation_kind="provider_translation",
+        )
+        envelope_json = json.dumps(envelope, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha256(envelope_json.encode("utf-8")).hexdigest()
+        operation_id = hashlib.sha256(uuid4().bytes).hexdigest()
+        async with self.authority_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchrow(
+                    """
+                    SELECT * FROM public.rni_issue_translation_permit(
+                        $1::uuid, $2::text, $3::text, $4::text, $5::text,
+                        $6::text, $7::text, $8::text, $9::text, $10::text,
+                        $11::text, $12::text, $13::jsonb, $14::integer, $15::text, $16::text
+                    )
+                    """,
+                    uuid4(), decision_id, operation_id, self.provider_id, item_id,
+                    "rev-1", fields.title_sha256, fields.body_sha256, "fa",
+                    "human_correction", digest, "integration-test-rights-key",
+                    envelope_json, 120, "integration-test", f"corr-{uuid4().hex}",
+                )
+        async with self.pool.acquire() as connection:
+            self.assertEqual(
+                await connection.fetchval(
+                    "SELECT COUNT(*) FROM public.rni_translation_permits WHERE operation_id = $1",
+                    operation_id,
+                ),
+                0,
+            )
+
     async def test_provider_finalization_requires_dispatching_state(self):
         import asyncpg
 
