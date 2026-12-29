@@ -163,7 +163,10 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(authority.acquire_calls, 0)
 
     async def test_noncanonical_operation_id_and_invalid_ttl_are_rejected(self):
-        service, authority, _ = self._service(ttl=0)
+        authority = _Pool(row={})
+        with self.assertRaises(ValueError):
+            self._service(authority=authority, ttl=0)
+        service, _, _ = self._service(authority=authority)
         with self.assertRaises(ValueError):
             await service.issue(
                 "decision-1", "not-an-idempotency-key", self.request, self.envelope,
