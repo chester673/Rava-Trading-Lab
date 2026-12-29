@@ -138,6 +138,24 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
         )
         await self._assert_bootstrap_rejects()
 
+    async def test_authority_bootstrap_rejects_elevated_login_member(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN"
+        )
+        await self.admin.execute(
+            "CREATE ROLE rni_test_login LOGIN CREATEROLE"
+        )
+        await self.admin.execute(
+            "GRANT rni_rights_source_reader TO rni_test_login"
+        )
+        await self._assert_bootstrap_rejects()
+        role = await self.admin.fetchrow(
+            "SELECT rolcanlogin, rolcreaterole FROM pg_roles "
+            "WHERE rolname = 'rni_test_login'"
+        )
+        self.assertTrue(role["rolcanlogin"])
+        self.assertTrue(role["rolcreaterole"])
+
     async def test_authority_bootstrap_rejects_membership_admin_option(self):
         await self.admin.execute(
             "ALTER ROLE rni_rights_source_reader NOLOGIN"
