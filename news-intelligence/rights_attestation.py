@@ -207,6 +207,12 @@ def verify_translation_rights_attestation_v1(
         or statement.get("predicateType") != PREDICATE_TYPE
     ):
         raise PermissionError("unsupported v1 in-toto statement")
+    if _canonical(statement) != payload:
+        raise PermissionError("v1 in-toto payload must use canonical JSON encoding")
+    for field in ("provider_id", "provider_item_id", "source_revision", "target_language"):
+        value = getattr(request, field, None)
+        if not isinstance(value, str) or not value.strip():
+            raise PermissionError(f"{field} must be a non-empty string")
     identity_token = base64.urlsafe_b64encode(_canonical([
         request.provider_id, request.provider_item_id, request.source_revision
     ])).decode("ascii").rstrip("=")
