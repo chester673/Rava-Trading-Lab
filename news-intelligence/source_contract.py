@@ -20,8 +20,8 @@ class CanonicalSourceFields:
 def _required_exact_text(value: object, field: str) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field} must be a string")
-    if value == "":
-        raise ValueError(f"{field} must be non-empty")
+    if not value.strip():
+        raise ValueError(f"{field} must contain non-whitespace text")
     # Deliberately do not strip, normalize Unicode, or rewrite whitespace.
     return value
 
