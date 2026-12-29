@@ -115,3 +115,86 @@ class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as connection:
             with self.assertRaises(self.asyncpg.PostgresError):
                 await connection.execute("TRUNCATE TABLE rni_rights_decision_events")
+
+
+class _Gate:
+    def __init__(self):
+        import asyncio
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+
+class _FakeTransaction:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+class _FakeConnection:
+    def __init__(self):
+        self.calls = []
+
+    def transaction(self):
+        return _FakeTransaction()
+
+    async def execute(self, query, *args):
+        self.calls.append((query, args))
+        return "INSERT 0 1"
+
+    async def fetchrow(self, query, *args):
+        return None
+
+
+class _BlockingAcquire:
+    def __init__(self, gate, connection):
+        self.gate = gate
+        self.connection = connection
+
+    async def __aenter__(self):
+        self.gate.entered.set()
+        await self.gate.release.wait()
+        return self.connection
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+class _BlockingPool:
+    def __init__(self, gate, connection):
+        self.gate = gate
+        self.connection = connection
+
+    def acquire(self):
+        return _BlockingAcquire(self.gate, self.connection)
+
+
+class RightsDecisionSnapshotTests(unittest.IsolatedAsyncioTestCase):
+    async def test_mutating_input_mappings_after_call_cannot_change_persisted_approval(self):
+        import asyncio
+        import json
+        from rights_decision_store import PostgresRightsDecisionStore
+
+        rights = dict(valid_record().rights_classification)
+        scope = dict(valid_record().scope)
+        record = valid_record(rights_classification=rights, scope=scope)
+        gate = _Gate()
+        connection = _FakeConnection()
+        store = PostgresRightsDecisionStore(_BlockingPool(gate, connection))
+
+        pending = asyncio.create_task(store.append_decision_version(record))
+        await gate.entered.wait()
+        rights["translation"] = "prohibited"
+        scope["target_language"] = "ru"
+        gate.release.set()
+        self.assertEqual(await pending, 1)
+
+        insert_args = next(
+            args for query, args in connection.calls
+            if "INSERT INTO rni_rights_decisions" in query
+        )
+        persisted_rights = json.loads(insert_args[9])
+        persisted_scope = json.loads(insert_args[10])
+        self.assertEqual(persisted_rights["translation"], "permitted")
+        self.assertEqual(persisted_scope["target_language"], "fa")
