@@ -299,6 +299,8 @@ class NewsReadService:
                 row.get(field) == predecessor.get(field)
                 for field in ("engine_id", "engine_version", "glossary_version")
             )
+            # The reader role intentionally cannot SELECT reviewer_id.
+            # The DB constraint requires it whenever either field is human_reviewed.
             human_correction = (
                 row.get("engine_id") == "human-review"
                 and row.get("title_quality_status") == "integrity_passed"
