@@ -257,9 +257,10 @@ private-key material or credentials. Successful decision/permit state changes
 also use the PostgreSQL append-only audit ledger. Rejected HTTP requests are
 now recorded by the metadata-only `rni_security_audit_events` ledger introduced
 in migration 0016. The middleware stores only an allowlisted route template,
-method, status, standardized reason code, validated actor identifier and safe
-correlation ID; it never stores request bodies, query strings, raw paths or
-headers. The API uses `PostgresRejectionAuditSink`, which calls the restricted
+method, status, standardized reason code, validated actor identifier and a
+server-generated correlation UUID; caller-controlled body/header values are
+never copied into the security ledger. It never stores request bodies, query
+strings, raw paths or headers. The API uses `PostgresRejectionAuditSink`, which calls the restricted
 append function; runtime authority credentials have no direct table read/write
 privileges. A failed audit append replaces the rejection response with a
 generic 503. Production retention, monitoring, alerting, external immutable
