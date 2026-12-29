@@ -180,7 +180,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await service.issue(
                 "decision-1", "not-an-idempotency-key", self.request, self.envelope,
-                actor_id="rights-authority", correlation_id="corr-4",
+                operation_kind="provider_translation", actor_id="rights-authority", correlation_id="corr-4",
             )
         self.assertEqual(authority.acquire_calls, 0)
 
