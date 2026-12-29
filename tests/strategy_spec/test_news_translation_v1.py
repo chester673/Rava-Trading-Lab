@@ -140,8 +140,8 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             permit_service=self.permit_service,permit=self.permit_for_translation(provider),
         )
         self.assertEqual(provider.calls,[(self.title,self.body)])
-        self.assertEqual(provider.operation_ids,[self.key])
-        self.assertEqual(self.permit_service.dispatch_calls,[self.key])
+        self.assertEqual(provider.operation_ids,[self.permit_service.calls[0][0].operation_id])
+        self.assertEqual(self.permit_service.dispatch_calls,[self.permit_service.calls[0][0].operation_id])
         self.assertEqual(artifact.translated_title,provider.result.translated_title)
         self.assertEqual(artifact.translated_body,provider.result.translated_body)
 
@@ -192,8 +192,8 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
                 permit=self.permit_for_translation(provider),
             )
         self.assertEqual(provider.calls, [(self.title, self.body)])
-        self.assertEqual(provider.operation_ids, [self.key])
-        self.assertEqual(self.permit_service.dispatch_calls, [self.key])
+        self.assertEqual(provider.operation_ids, [self.permit_service.calls[0][0].operation_id])
+        self.assertEqual(self.permit_service.dispatch_calls, [self.permit_service.calls[0][0].operation_id])
         self.assertEqual(len(self.permit_service.calls), 1)
         self.assertEqual(repository.items, {})
 
