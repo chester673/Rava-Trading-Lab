@@ -12,6 +12,7 @@ import logging
 import re
 from collections.abc import Mapping
 from datetime import datetime
+from uuid import uuid4
 from typing import Any, Callable
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -122,6 +123,66 @@ def _timestamp(payload: Mapping, name: str) -> datetime:
         raise ValueError(f"{name} must be an ISO-8601 timestamp") from exc
 
 
+def _rejection_reason(status_code: int) -> str:
+    return {
+        400: "bad_request",
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not_found",
+        405: "method_not_allowed",
+        409: "conflict",
+        413: "payload_too_large",
+        415: "unsupported_media_type",
+        422: "invalid_request",
+        429: "rate_limited",
+        503: "service_unavailable",
+    }.get(status_code, "internal_error" if status_code >= 500 else "client_error")
+
+
+def _route_template(request: Request) -> str:
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    allowed = {
+        "/internal/v1/rights-decisions",
+        "/internal/v1/rights-decisions/{decision_id}/revocation",
+        "/internal/v1/translation-permits",
+    }
+    return path if path in allowed else "unmatched"
+
+
+def _rejection_event(request: Request, status_code: int) -> dict:
+    state = request.scope.setdefault("state", {})
+    correlation_id = state.get("rni_audit_correlation_id")
+    if not isinstance(correlation_id, str) or not _SAFE_METADATA.fullmatch(correlation_id):
+        correlation_id = _safe_metadata(request.headers.get("x-correlation-id"))
+    if correlation_id == "-":
+        correlation_id = str(uuid4())
+
+    actor_id = state.get("rni_audit_actor_id")
+    if not isinstance(actor_id, str) or not _SAFE_METADATA.fullmatch(actor_id):
+        actor_id = None
+
+    method = request.method
+    if not isinstance(method, str) or not re.fullmatch(r"[A-Z]{1,10}", method, re.ASCII):
+        method = "UNKNOWN"
+
+    return {
+        "event_id": str(uuid4()),
+        "route_template": _route_template(request),
+        "http_method": method,
+        "http_status": int(status_code),
+        "reason_code": _rejection_reason(int(status_code)),
+        "actor_id": actor_id,
+        "correlation_id": correlation_id,
+    }
+
+
+async def _remember_correlation(request: Request, correlation_id: str) -> None:
+    safe = _safe_metadata(correlation_id)
+    if safe != "-":
+        request.state.rni_audit_correlation_id = safe
+
+
 def _validation_response(exc: Exception, *, action: str, actor_id: str, correlation_id: str):
     _audit(action, "rejected", actor_id=actor_id, correlation_id=correlation_id)
     if isinstance(exc, PermissionError):
@@ -171,6 +232,39 @@ def create_app(
     if not callable(getattr(permit_service, "issue", None)):
         raise ValueError("Rights Authority API requires a permit service")
 
+
+    @app.middleware("http")
+    async def durable_rejection_audit(request: Request, call_next):
+        try:
+            response = await call_next(request)
+        except Exception:
+            try:
+                await _call(audit_sink.append_rejection, _rejection_event(request, 500))
+            except Exception:
+                _LOG.error("durable rejection audit persistence failed")
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "request could not be safely recorded"},
+                )
+            return JSONResponse(
+                status_code=500,
+                content={"detail": "internal server error"},
+            )
+
+        if response.status_code >= 400:
+            try:
+                await _call(
+                    audit_sink.append_rejection,
+                    _rejection_event(request, response.status_code),
+                )
+            except Exception:
+                _LOG.error("durable rejection audit persistence failed")
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "request could not be safely recorded"},
+                )
+        return response
+
     app = FastAPI(
         title="RNI Internal Rights Authority API",
         version="1.0.0",
@@ -188,6 +282,12 @@ def create_app(
         if principal is None:
             _audit("authenticate", "denied")
             raise HTTPException(status_code=401, detail="authentication required")
+        actor_id = _field(principal, "subject_id")
+        if not isinstance(actor_id, str) or not _SAFE_METADATA.fullmatch(actor_id):
+            actor_id = _field(principal, "service_id")
+        request.state.rni_audit_actor_id = (
+            actor_id if isinstance(actor_id, str) and _SAFE_METADATA.fullmatch(actor_id) else None
+        )
         return principal
 
     async def require_permission(principal, permission: str, action: str):
@@ -214,6 +314,7 @@ def create_app(
         correlation_id = None
         try:
             correlation_id = _required_string(payload, "correlation_id", max_length=128)
+            await _remember_correlation(request, correlation_id)
             record = RightsDecisionRecord(
                 decision_id=_required_string(payload, "decision_id"),
                 decision_series_id=_required_string(payload, "decision_series_id"),
