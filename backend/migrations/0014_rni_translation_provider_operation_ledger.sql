@@ -73,17 +73,60 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $fn$
+DECLARE
+    v_permit_id UUID;
+    v_permit public.rni_translation_permits%ROWTYPE;
+    v_current RECORD;
 BEGIN
     IF p_operation_id IS NULL OR p_operation_id !~ '^[0-9a-f]{64}$' THEN
         RAISE EXCEPTION 'invalid provider operation identity' USING ERRCODE = '22023';
     END IF;
+
+    SELECT o.permit_id INTO v_permit_id
+      FROM public.rni_translation_provider_operations AS o
+     WHERE o.operation_id = p_operation_id;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    -- Keep the global lock order: current decision, then permit, then operation.
+    SELECT c.state AS current_state, d.expires_at, d.decision_version
+      INTO v_current
+      FROM public.rni_translation_permits AS p
+      JOIN public.rni_rights_decision_current AS c
+        ON c.decision_id = p.decision_id
+      JOIN public.rni_rights_decisions AS d
+        ON d.decision_id = c.decision_id
+     WHERE p.permit_id = v_permit_id
+     FOR UPDATE OF c;
+    IF NOT FOUND OR v_current.current_state <> 'approved'
+       OR v_current.decision_version IS NULL
+       OR v_current.expires_at <= clock_timestamp() THEN
+        RAISE EXCEPTION 'rights decision revoked, superseded or expired before provider dispatch'
+            USING ERRCODE = '42501';
+    END IF;
+
+    SELECT * INTO v_permit
+      FROM public.rni_translation_permits
+     WHERE permit_id = v_permit_id
+     FOR UPDATE;
+    IF NOT FOUND OR v_permit.state <> 'consumed'
+       OR v_permit.operation_id <> p_operation_id
+       OR v_permit.expires_at <= clock_timestamp() THEN
+        RAISE EXCEPTION 'consumed translation permit is unavailable for provider dispatch'
+            USING ERRCODE = '42501';
+    END IF;
+
     UPDATE public.rni_translation_provider_operations
        SET state = 'dispatching', updated_at = clock_timestamp()
      WHERE operation_id = p_operation_id
+       AND permit_id = v_permit_id
        AND state = 'claimed';
     RETURN FOUND;
 END;
 $fn$;
+
+REVOKE ALL ON FUNCTION public.rni_mark_translation_provider_dispatch_v1(TEXT) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION public.rni_get_translation_provider_operation_v1(
     p_operation_id TEXT
