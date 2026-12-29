@@ -1,4 +1,4 @@
--- Run as DBA after migration 0010.
+-- Run as DBA after migration 0012.
 -- This NOLOGIN group is granted access only to the narrow canonical source view.
 DO $$
 BEGIN
@@ -12,8 +12,39 @@ BEGIN
     ) THEN
         CREATE ROLE rni_news_ingestion_writer NOLOGIN;
     END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles WHERE rolname = 'rni_rights_authority_writer'
+    ) THEN
+        CREATE ROLE rni_rights_authority_writer NOLOGIN;
+    END IF;
 END;
 $$;
+
+-- The schema-owner function role executes the narrowly scoped SECURITY DEFINER routines.
+GRANT SELECT, INSERT ON TABLE public.rni_rights_decisions,
+    public.rni_rights_decision_events, public.rni_translation_permits,
+    public.rni_rights_authority_policy TO rni_schema_owner;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.rni_rights_decision_current,
+    public.rni_translation_permits TO rni_schema_owner;
+GRANT USAGE, SELECT ON SEQUENCE public.rni_rights_decision_events_event_id_seq
+    TO rni_schema_owner;
+
+ALTER FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
+    OWNER TO rni_schema_owner;
+ALTER FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
+    OWNER TO rni_schema_owner;
+ALTER FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
+    OWNER TO rni_schema_owner;
+
+GRANT USAGE ON SCHEMA public TO rni_rights_authority_writer;
+GRANT SELECT, INSERT ON TABLE public.rni_rights_decisions,
+    public.rni_rights_decision_events TO rni_rights_authority_writer;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.rni_rights_decision_current
+    TO rni_rights_authority_writer;
+GRANT USAGE, SELECT ON SEQUENCE public.rni_rights_decision_events_event_id_seq
+    TO rni_rights_authority_writer;
+GRANT EXECUTE ON FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
+    TO rni_rights_authority_writer;
 
 GRANT USAGE ON SCHEMA public TO rni_news_ingestion_writer;
 
