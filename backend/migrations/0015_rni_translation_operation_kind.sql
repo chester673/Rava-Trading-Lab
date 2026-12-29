@@ -107,6 +107,7 @@ BEGIN
        OR (SELECT count(*) FROM jsonb_object_keys(p_scope)) <> 3
        OR NOT (p_scope ?& ARRAY['action','target_language','operation_kind'])
        OR p_scope->>'action' IS DISTINCT FROM 'translate'
+       OR p_scope->>'operation_kind' IS NULL
        OR p_scope->>'operation_kind' NOT IN ('provider_translation','human_correction')
        OR p_scope->>'target_language' IS NULL
        OR btrim(p_scope->>'target_language') = '' THEN
@@ -180,7 +181,7 @@ BEGIN
        OR p_source_title_hash IS NULL OR p_source_title_hash !~ '^[0-9a-f]{64}$'
        OR p_source_body_hash IS NULL OR p_source_body_hash !~ '^[0-9a-f]{64}$'
        OR p_target_language IS NULL OR btrim(p_target_language) = ''
-       OR p_operation_kind NOT IN ('provider_translation','human_correction')
+       OR p_operation_kind IS NULL OR p_operation_kind NOT IN ('provider_translation','human_correction')
        OR p_attestation_sha256 IS NULL OR p_attestation_sha256 !~ '^[0-9a-f]{64}$'
        OR p_signer_key_id IS NULL OR btrim(p_signer_key_id) = ''
        OR p_attestation_envelope IS NULL OR jsonb_typeof(p_attestation_envelope) <> 'object'
