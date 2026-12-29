@@ -75,7 +75,7 @@ The rni_rights_source_reader NOLOGIN group receives SELECT only on the security-
 ## 5. Cryptographic key lifecycle
 
 - Private Ed25519 keys are generated and retained in KMS/HSM; no export into application memory or environment variables.
-- Every signing response includes a stable key-version ID. Authority checks it against an active allowlist and independently verifies the signature before release.
+- Every signing response includes a stable key-version ID. Authority checks it against the active key registry, compares the registry public key to an independently configured SHA-256 fingerprint pin, and independently verifies the Ed25519 signature before release. Key status and fingerprint are rechecked for every signing operation.
 - Writer pins public keys by key ID and lifecycle status. Unknown, disabled, revoked or unexpected key IDs fail closed.
 - Rotation is overlap-based: distribute and verify the new public-key fingerprint, activate it for new attestations, then retire the old key only after maximum attestation/permit lifetime and audit retention. Historical signatures remain verifiable but cannot authorize new work.
 - Compromise disables the signer version, revokes its writer trust entry, rejects outstanding permits and requires re-authorization under a new key. Historical envelopes are never rewritten.
