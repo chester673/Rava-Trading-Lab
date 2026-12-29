@@ -187,3 +187,10 @@ Implemented on `feat/rni-rights-authority-design`:
 - Runtime role signatures and integration fixtures were updated. Regression tests cover legacy rejection, provider finalization without dispatch, human dispatch denial and successful human-correction finalization.
 
 **Verification remains outstanding:** GitHub Actions runs on the recent branch heads have remained queued without a runner. No Red result, Green result, PostgreSQL migration execution or full-suite pass is claimed. Do not mark Task 4A complete until focused unit tests, real PostgreSQL integration tests and the full strategy-spec workflow execute on the exact final SHA. If Actions remains unavailable, use the project's approved local Termux test path; no production migration or service activation is authorized.
+
+
+**Additional security review incorporated after the first implementation pass:**
+- SQL issuance now compares the decoded v2 predicate's decision ID, action, target language, operation kind, source-contract version, authorization document, approver, issued/expiry timestamps and rights classification against the locked approved decision. PostgreSQL checks payload metadata; DSSE cryptographic verification remains in the Authority and Writer services.
+- SQL comparisons use null-safe `IS DISTINCT FROM` for legacy/missing values. Legacy permits with NULL operation kind cannot be consumed, dispatched or finalized.
+- Both runtime roles and the read-only role explicitly lose direct access to permit and operation-ledger tables; the Rights Authority role also loses direct access to translation artifacts.
+- Added PostgreSQL integration cases for signed-kind substitution, provider finalization without dispatch, human-correction dispatch denial and a successful human-correction lifecycle from `claimed` to `finalized`.
