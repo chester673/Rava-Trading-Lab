@@ -122,6 +122,8 @@ class PostgresTranslationV1Repository:
             envelope, request, self._trusted_public_keys,
             operation_kind=operation_kind,
         )
+        if permit.operation_kind != operation_kind:
+            raise PermissionError("translation permit kind does not match signed artifact scope")
         try:
             translation_id = UUID(artifact.translation_id)
             supersedes_id = (
