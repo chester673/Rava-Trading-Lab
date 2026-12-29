@@ -157,8 +157,11 @@ class NewsReadService:
             # Explicit response projection: never leak DB internals or source text.
             result.append({
                 key: row.get(key) for key in (
-                    "translation_id", "source_revision", "source_text_hash",
-                    "source_language", "target_language", "translated_text",
+                    "translation_id", "source_revision", "source_contract_version",
+                    "source_text_hash", "source_title_hash", "source_body_hash",
+                    "source_language", "target_language", "translated_title",
+                    "translated_body", "title_quality_status", "body_quality_status",
+                    "title_review_status", "body_review_status", "translated_text",
                     "engine_id", "engine_version", "glossary_version",
                     "translated_at", "quality_status", "review_status",
                     "revision", "supersedes_translation_id",
@@ -236,7 +239,10 @@ class PostgresNewsReadRepository:
             rows = await connection.fetch(
                 """
                 SELECT translation_id, provider_id, provider_item_id, source_revision,
+                       source_contract_version, source_title_hash, source_body_hash,
                        source_text_hash, source_language, target_language,
+                       translated_title, translated_body, title_quality_status,
+                       body_quality_status, title_review_status, body_review_status,
                        translated_text, engine_id, engine_version, glossary_version,
                        translated_at, quality_status, review_status, revision,
                        supersedes_translation_id
