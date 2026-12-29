@@ -29,6 +29,11 @@ GRANT SELECT, INSERT, UPDATE ON TABLE public.rni_rights_decision_current,
 GRANT USAGE, SELECT ON SEQUENCE public.rni_rights_decision_events_event_id_seq
     TO rni_schema_owner;
 
+ALTER FUNCTION public.rni_append_rights_decision_v1(
+    TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,JSONB,TEXT,TEXT,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT
+) OWNER TO rni_schema_owner;
+ALTER FUNCTION public.rni_revoke_rights_decision_v1(TEXT,INTEGER,TEXT,TEXT,TEXT)
+    OWNER TO rni_schema_owner;
 ALTER FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
     OWNER TO rni_schema_owner;
 ALTER FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
