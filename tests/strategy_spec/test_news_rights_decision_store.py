@@ -26,7 +26,11 @@ def valid_record(**overrides):
             "internal_research": "permitted", "translation": "permitted",
             "display": "unknown", "redistribution": "prohibited",
         },
-        scope={"action": "translate", "target_language": "fa"},
+        scope={
+            "action": "translate",
+            "target_language": "fa",
+            "operation_kind": "provider_translation",
+        },
         authorization_document_ref="urn:license:approved-1",
         approver_id="approver-1",
         issued_at=now,
@@ -56,7 +60,11 @@ class RightsDecisionValidationTests(unittest.TestCase):
     def test_rejects_translation_decision_without_operation_kind(self):
         with self.assertRaises(ValueError):
             validate_rights_decision(valid_record(
-                scope={"action": "translate", "target_language": "fa"}
+                scope={
+                    "action": "translate",
+                    "target_language": "fa",
+                    "operation_kind": "provider_translation",
+                }
             ))
 
     def test_rejects_unknown_operation_kind(self):
