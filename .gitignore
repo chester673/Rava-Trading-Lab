@@ -18,3 +18,5 @@ local.properties
 *.aab
 *.log
 .DS_Store
+
+rava_backend.sqlite3
