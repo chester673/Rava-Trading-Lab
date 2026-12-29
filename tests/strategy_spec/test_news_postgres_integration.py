@@ -1419,6 +1419,21 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await service.consume(permit, request, envelope, operation_id=operation_id)
         return artifact, permit, decision_id, request, envelope, service, decision
 
+    async def test_provider_operation_ledger_persists_operation_kind(self):
+        artifact, permit, _, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
+            "story-operation-kind-ledger"
+        )
+        async with self.pool.acquire() as connection:
+            operation_kind = await connection.fetchval(
+                """
+                SELECT operation_kind
+                  FROM public.rni_translation_provider_operations
+                 WHERE operation_id = $1
+                """,
+                artifact.idempotency_key,
+            )
+        self.assertEqual(operation_kind, "provider_translation")
+
     async def test_revocation_after_consume_blocks_translation_finalization(self):
         import asyncpg
 
