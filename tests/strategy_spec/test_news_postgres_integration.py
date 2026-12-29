@@ -1349,6 +1349,26 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(row["translation_id"])
         self.assertEqual(row["decision_state"], "revoked")
 
+    async def test_translation_permit_identity_and_history_are_immutable(self):
+        import asyncpg
+
+        _, permit, _, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
+            "story-permit-immutable"
+        )
+        async with self.pool.acquire() as connection:
+            with self.assertRaises(asyncpg.PostgresError):
+                await connection.execute(
+                    "UPDATE rni_translation_permits SET target_language = 'ru' WHERE permit_id = $1",
+                    UUID(permit.permit_id),
+                )
+            with self.assertRaises(asyncpg.PostgresError):
+                await connection.execute(
+                    "DELETE FROM rni_translation_permits WHERE permit_id = $1",
+                    UUID(permit.permit_id),
+                )
+            with self.assertRaises(asyncpg.PostgresError):
+                await connection.execute("TRUNCATE TABLE rni_translation_permits")
+
     async def test_v1_database_rejects_field_review_without_reviewer_identity(self):
         import asyncpg
 
