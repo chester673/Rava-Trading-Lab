@@ -174,6 +174,9 @@ class NewsReadService:
                     or not row.get("translated_body", "").strip()
                 ):
                     continue
+            elif row.get("source_contract_version") is not None:
+                # Unknown future contracts are never silently interpreted as legacy.
+                continue
             # Explicit response projection: never leak DB internals or source text.
             result.append({
                 key: row.get(key) for key in (
