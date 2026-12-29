@@ -793,6 +793,8 @@ BEGIN
 END;
 $fn$;
 
+DROP FUNCTION IF EXISTS public.rni_get_translation_provider_operation_v1(TEXT);
+
 CREATE OR REPLACE FUNCTION public.rni_get_translation_provider_operation_v1(
     p_operation_id TEXT
 )
