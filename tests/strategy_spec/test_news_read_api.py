@@ -23,6 +23,7 @@ def source_record(**rights):
         "provider_item_id": "story-1",
         "revision_id": "rev-2",
         "revision_sequence": 2,
+        "source_language": "en",
         "headline": "Fixture headline",
         "body": "Fixture body",
         "rights_classification": classification,
@@ -149,6 +150,21 @@ class NewsReadServiceTests(unittest.TestCase):
             },
         )
 
+    def test_original_article_remains_readable_when_translation_is_not_permitted(self):
+        # Translation denial must not suppress a source article whose own
+        # collection, storage, display and redistribution rights are permitted.
+        repository = FakeReadRepository(source_record(translation="prohibited"))
+        service = NewsReadService(repository)
+
+        article = asyncio.run(service.get_article("licensed-fixture", "story-1"))
+        self.assertEqual(article["headline"], "Fixture headline")
+        self.assertEqual(article["rights_classification"]["translation"], "prohibited")
+
+        with self.assertRaises(NewsReadAccessError):
+            asyncio.run(service.get_translations(
+                "licensed-fixture", "story-1", "rev-2"
+            ))
+
     def test_translation_requires_separate_translation_permission(self):
         service = NewsReadService(FakeReadRepository(source_record(translation="unknown")))
         with self.assertRaises(NewsReadAccessError):
@@ -201,6 +217,11 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertEqual(result[0]["translated_title"], "عنوان ترجمه")
         self.assertEqual(result[0]["translated_body"], "متن ترجمه")
         self.assertEqual(result[0]["source_contract_version"], "rni-canonical-source-v1")
+        # Integrity success is not semantic approval; pending review must remain explicit.
+        self.assertEqual(result[0]["title_quality_status"], "integrity_passed")
+        self.assertEqual(result[0]["body_quality_status"], "integrity_passed")
+        self.assertEqual(result[0]["title_review_status"], "pending")
+        self.assertEqual(result[0]["body_review_status"], "pending")
         self.assertNotIn("rights_attestation", result[0])
         self.assertNotIn("translation_signer_private_metadata", result[0])
 
@@ -209,6 +230,155 @@ class NewsReadServiceTests(unittest.TestCase):
             FakeReadRepository(source_record(), [row])
         ).get_translations("licensed-fixture", "story-1", "rev-2"))
         self.assertEqual(unsupported, [])
+
+
+    def _lineage_row(self, *, engine="engine-a", revision=1, contract="rni-canonical-source-v1",
+                     title_hash=None, supersedes=None, translation_id=None):
+        fields = canonical_source_fields("Fixture headline", "Fixture body")
+        return {
+            "translation_id": translation_id or f"{engine}-translation-{revision}",
+            "provider_id": "licensed-fixture",
+            "provider_item_id": "story-1",
+            "source_revision": "rev-2",
+            "source_contract_version": contract,
+            "source_language": "en",
+            "source_title_hash": title_hash or fields.title_sha256,
+            "source_body_hash": fields.body_sha256,
+            "translated_title": f"عنوان {engine} {revision}",
+            "translated_body": f"متن {engine} {revision}",
+            "title_quality_status": "integrity_passed",
+            "body_quality_status": "integrity_passed",
+            "title_review_status": "human_reviewed",
+            "body_review_status": "human_reviewed",
+            "reviewer_id": "reviewer-1",
+            "engine_id": engine,
+            "engine_version": "1",
+            "glossary_version": "fa-1",
+            "target_language": "fa",
+            "translated_at": f"2026-12-29T0{revision}:00:00Z",
+            "revision": revision,
+            "supersedes_translation_id": supersedes,
+        }
+
+    def test_v2_translation_lineages_keep_engine_revisions_separate(self):
+        rows = [
+            self._lineage_row(engine="engine-a", revision=1),
+            self._lineage_row(engine="engine-a", revision=2, supersedes="engine-a-translation-1"),
+            self._lineage_row(engine="engine-b", revision=1),
+        ]
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), rows)
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        self.assertEqual(result["schema_version"], "rni-translation-lineages-v1")
+        self.assertEqual(len(result["lineages"]), 2)
+        heads = {(lineage["engine_id"], lineage["head_revision"]) for lineage in result["lineages"]}
+        self.assertEqual(heads, {("engine-a", 2), ("engine-b", 1)})
+        self.assertTrue(all(lineage["head_state"] == "eligible" for lineage in result["lineages"]))
+        self.assertNotIn("selected_translation_id", result)
+
+    def test_v2_translation_lineage_does_not_downgrade_past_unsupported_newer_head(self):
+        rows = [
+            self._lineage_row(engine="engine-a", revision=1),
+            self._lineage_row(engine="engine-a", revision=2, contract="rni-canonical-source-v2",
+                              supersedes="engine-a-translation-1"),
+        ]
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), rows)
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_revision"], 2)
+        self.assertEqual(lineage["head_state"], "suppressed")
+        self.assertEqual(lineage["suppression_reason"], "unsupported_source_contract")
+        self.assertIsNone(lineage["candidate"])
+    
+    def test_v2_translation_lineage_does_not_downgrade_past_invalid_newer_source_hash(self):
+        rows = [
+            self._lineage_row(engine="engine-a", revision=1),
+            self._lineage_row(engine="engine-a", revision=2, title_hash="0" * 64,
+                              supersedes="engine-a-translation-1"),
+        ]
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), rows)
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_revision"], 2)
+        self.assertEqual(lineage["head_state"], "suppressed")
+        self.assertEqual(lineage["suppression_reason"], "source_hash_mismatch")
+        self.assertIsNone(lineage["candidate"])
+
+
+    def test_v2_translation_lineage_pending_review_is_not_display_eligible(self):
+        row = self._lineage_row(engine="engine-a", revision=1)
+        row["body_review_status"] = "pending"
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [row])
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_state"], "pending_review")
+        self.assertEqual(lineage["suppression_reason"], "human_review_required")
+        self.assertIsNone(lineage["candidate"])
+
+    def test_v2_translation_lineage_rejects_cross_revision_predecessor(self):
+        rows = [
+            self._lineage_row(engine="engine-a", revision=1),
+            self._lineage_row(engine="engine-a", revision=2,
+                              supersedes="translation-from-another-lineage"),
+        ]
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), rows)
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_state"], "suppressed")
+        self.assertEqual(lineage["suppression_reason"], "unattributed_artifact_present")
+        self.assertIsNone(lineage["candidate"])
+
+
+    def test_v2_unattributed_artifact_blocks_all_lineage_candidates(self):
+        valid = self._lineage_row(engine="engine-a", revision=1)
+        malformed = self._lineage_row(engine="engine-a", revision=2,
+                                      supersedes="engine-a-translation-1")
+        malformed["engine_id"] = ""
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [valid, malformed])
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        self.assertTrue(result["selection_blocked"])
+        self.assertEqual(result["unattributed_suppressed_count"], 1)
+        self.assertEqual(result["lineages"][0]["head_state"], "suppressed")
+        self.assertEqual(
+            result["lineages"][0]["suppression_reason"],
+            "unattributed_artifact_present",
+        )
+        self.assertIsNone(result["lineages"][0]["candidate"])
+
+
+    def test_v2_translation_lineage_rejects_source_language_mismatch(self):
+        row = self._lineage_row(engine="engine-a", revision=1)
+        row["source_language"] = "de"
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [row])
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_state"], "suppressed")
+        self.assertEqual(lineage["suppression_reason"], "source_language_mismatch")
+        self.assertIsNone(lineage["candidate"])
+
+
+    def test_v2_human_correction_stays_in_predecessor_translation_lineage(self):
+        original = self._lineage_row(engine="engine-a", revision=1)
+        correction = self._lineage_row(
+            engine="human-review", revision=2,
+            supersedes="engine-a-translation-1",
+        )
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [original, correction])
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        self.assertEqual(len(result["lineages"]), 1)
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_translation_id"], "human-review-translation-2")
+        self.assertEqual(lineage["head_revision"], 2)
+        self.assertEqual(lineage["head_state"], "eligible")
+        self.assertEqual(lineage["candidate"]["engine_id"], "human-review")
+        self.assertNotIn("reviewer_id", lineage["candidate"])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ import json
 from typing import Protocol
 from uuid import uuid4
 
-from rights_attestation import verify_translation_rights_attestation_v1
+from rights_attestation import verify_translation_rights_attestation_v2
 from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
 from translation import validate_translation_integrity, _utc_iso
 
@@ -83,13 +83,28 @@ class TranslationFieldsProvider(Protocol):
 
     async def translate_fields(
         self, request: TranslationFieldsRequest, title_text: str,
-        body_text: str, glossary,
+        body_text: str, glossary, *, operation_id: str,
     ) -> TranslationPair: ...
 
 
 class TranslationFieldsRepository(Protocol):
     async def get_translation_v1(self, idempotency_key: str) -> TranslationFieldsArtifact | None: ...
-    async def append_translation_v1(self, artifact: TranslationFieldsArtifact) -> TranslationFieldsArtifact: ...
+    async def append_translation_v1(self, artifact: TranslationFieldsArtifact, *, permit=None) -> TranslationFieldsArtifact: ...
+
+
+def _correction_key(previous, corrected_title, corrected_body, reviewer_id):
+    material = {
+        "contract": SOURCE_CONTRACT_VERSION,
+        "previous_translation_id": previous.translation_id,
+        "source_title_hash": previous.source_title_hash,
+        "source_body_hash": previous.source_body_hash,
+        "translated_title_sha256": hashlib.sha256(corrected_title.encode("utf-8")).hexdigest(),
+        "translated_body_sha256": hashlib.sha256(corrected_body.encode("utf-8")).hexdigest(),
+        "reviewer_id": reviewer_id,
+    }
+    return hashlib.sha256(json.dumps(
+        material, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")).hexdigest()
 
 
 def _key(request, engine_id, engine_version, glossary_version):
@@ -125,12 +140,15 @@ async def translate_fields(
     title_protected_entities=(),
     body_protected_entities=(),
     now: datetime | None = None,
+    permit_service=None,
+    permit=None,
 ) -> TranslationFieldsArtifact:
     """Translate both exact fields or record a whole-pair unavailable result."""
     if translation_permitted is not True:
         raise PermissionError("v1 translation requires explicit permitted rights")
-    attestation_json = verify_translation_rights_attestation_v1(
-        rights_attestation, request, trusted_public_keys, now=now
+    attestation_json = verify_translation_rights_attestation_v2(
+        rights_attestation, request, trusted_public_keys,
+        operation_kind="provider_translation", now=now
     )
     fields = canonical_source_fields(title_text, body_text)
     if (
@@ -151,13 +169,29 @@ async def translate_fields(
     if existing is not None:
         return existing
 
+    if permit_service is None or permit is None:
+        raise PermissionError("translation requires a one-time rights permit")
+    if getattr(permit, "operation_id", None) != key:
+        raise PermissionError("translation permit is bound to a different operation")
+    if getattr(permit, "operation_kind", None) != "provider_translation":
+        raise PermissionError("translation permit is not authorized for provider translation")
+    await permit_service.consume(
+        permit, request, rights_attestation, operation_id=key,
+        operation_kind="provider_translation", correlation_id=key
+    )
+    # This durable one-time transition distinguishes a consumed permit from
+    # an actual provider dispatch. A retry cannot claim dispatch a second time.
+    await permit_service.begin_provider_dispatch(key)
+
     translated_title = translated_body = None
     title_quality = body_quality = "unavailable"
     title_review = body_review = "pending"
-    try:
-        result = await provider.translate_fields(request, title_text, body_text, glossary)
-    except Exception:
-        result = None
+    # A provider exception may occur after dispatch. Treat its outcome as
+    # ambiguous: preserve the consumed permit and require reconciliation rather
+    # than persisting a misleading "unavailable" result or inviting a replay.
+    result = await provider.translate_fields(
+        request, title_text, body_text, glossary, operation_id=key
+    )
 
     if (
         isinstance(result, TranslationPair)
@@ -202,7 +236,7 @@ async def translate_fields(
         body_review_status=body_review,
         rights_attestation_json=attestation_json,
     )
-    return await repository.append_translation_v1(artifact)
+    return await repository.append_translation_v1(artifact, permit=permit)
 
 
 async def append_human_correction_fields(
@@ -220,6 +254,8 @@ async def append_human_correction_fields(
     glossary=None,
     title_protected_entities=(),
     body_protected_entities=(),
+    permit_service=None,
+    permit=None,
 ) -> TranslationFieldsArtifact:
     """Append a two-field human correction with fresh rights evidence and lineage."""
     if previous.source_contract_version != SOURCE_CONTRACT_VERSION:
@@ -242,8 +278,9 @@ async def append_human_correction_fields(
         source_language=previous.source_language,
         target_language=previous.target_language,
     )
-    attestation_json = verify_translation_rights_attestation_v1(
-        rights_attestation, request, trusted_public_keys, now=now
+    attestation_json = verify_translation_rights_attestation_v2(
+        rights_attestation, request, trusted_public_keys,
+        operation_kind="human_correction", now=now
     )
     if not isinstance(previous.rights_attestation_json, str):
         raise PermissionError("previous artifact has no auditable rights attestation")
@@ -291,21 +328,30 @@ async def append_human_correction_fields(
     )
     if not title_report.valid or not body_report.valid:
         raise ValueError("human correction must preserve protected tokens in both fields")
-    material = {
-        "contract": SOURCE_CONTRACT_VERSION,
-        "previous_translation_id": previous.translation_id,
-        "source_title_hash": previous.source_title_hash,
-        "source_body_hash": previous.source_body_hash,
-        "translated_title_sha256": hashlib.sha256(corrected_title.encode("utf-8")).hexdigest(),
-        "translated_body_sha256": hashlib.sha256(corrected_body.encode("utf-8")).hexdigest(),
-        "reviewer_id": reviewer_id,
-    }
-    key = hashlib.sha256(json.dumps(
-        material, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")).hexdigest()
+    key = _correction_key(previous, corrected_title, corrected_body, reviewer_id)
     existing = await repository.get_translation_v1(key)
     if existing is not None:
         return existing
+    if permit_service is None or permit is None:
+        raise PermissionError("human correction requires a fresh one-time rights permit")
+    if getattr(permit, "operation_id", None) != key:
+        raise PermissionError("correction permit is bound to a different operation")
+    if getattr(permit, "operation_kind", None) != "human_correction":
+        raise PermissionError("correction permit is not authorized for human correction")
+    permit_request = TranslationFieldsRequest(
+        source_id=previous.source_id,
+        provider_id=previous.provider_id,
+        provider_item_id=previous.provider_item_id,
+        source_revision=previous.source_revision,
+        source_title_hash=previous.source_title_hash,
+        source_body_hash=previous.source_body_hash,
+        source_language=previous.source_language,
+        target_language=previous.target_language,
+    )
+    await permit_service.consume(
+        permit, permit_request, rights_attestation, operation_id=key,
+        operation_kind="human_correction", correlation_id=key
+    )
     artifact = TranslationFieldsArtifact(
         translation_id=str(uuid4()),
         idempotency_key=key,
@@ -333,4 +379,4 @@ async def append_human_correction_fields(
         reviewer_id=reviewer_id,
         rights_attestation_json=attestation_json,
     )
-    return await repository.append_translation_v1(artifact)
+    return await repository.append_translation_v1(artifact, permit=permit)

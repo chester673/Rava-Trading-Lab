@@ -224,10 +224,16 @@ def validate_news_article(record: Mapping[str, Any]) -> dict[str, Any]:
     if rights["collection"] != "permitted":
         raise NewsContractError("article collection is not explicitly permitted")
     headline, body = article["headline"], article["body"]
-    if headline is not None:
-        headline = _text(headline, "headline")
-    if body is not None:
-        body = _text(body, "body")
+    # Source title/body are hashed as exact UTF-8 fields downstream. Validate
+    # non-whitespace content without trimming or Unicode normalization.
+    if headline is not None and (
+        not isinstance(headline, str) or not headline.strip()
+    ):
+        raise NewsContractError("headline must be a non-empty string")
+    if body is not None and (
+        not isinstance(body, str) or not body.strip()
+    ):
+        raise NewsContractError("body must be a non-empty string")
     has_content = headline is not None or body is not None
     # The canonical record currently carries a rights state but no machine-
     # verifiable storage scope. Therefore only an explicit 'permitted' state

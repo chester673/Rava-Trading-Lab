@@ -87,4 +87,20 @@ def create_app(repository, *, authenticate=None, authorize_source=None) -> FastA
         except NewsReadAccessError as exc:
             raise HTTPException(status_code=404, detail="news item not found") from exc
 
+
+    @app.get("/v2/news/{provider_id}/{provider_item_id}/translation-lineages")
+    async def get_translation_lineages(
+        provider_id: str,
+        provider_item_id: str,
+        source_revision: str = Query(min_length=1),
+        principal=Depends(require_reader),
+    ):
+        await require_source_access(principal, provider_id, provider_item_id)
+        try:
+            return await service.get_translation_lineages(
+                provider_id, provider_item_id, source_revision
+            )
+        except NewsReadAccessError as exc:
+            raise HTTPException(status_code=404, detail="news item not found") from exc
+
     return app

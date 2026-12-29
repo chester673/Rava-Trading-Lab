@@ -6,6 +6,7 @@ permission for the exact source revision.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -191,6 +192,248 @@ class NewsReadService:
                 )
             })
         return result
+
+
+    async def get_translation_lineages(
+        self, provider_id: str, provider_item_id: str, source_revision: str
+    ) -> dict[str, Any]:
+        """Return predecessor-linked translation chains without cross-chain ranking.
+
+        A human correction remains in the chain it supersedes even though its
+        engine_id changes to "human-review". Invalid heads stay visible as
+        suppression metadata so older artifacts cannot silently reappear.
+        """
+        provider_id = _identity(provider_id, "provider_id")
+        provider_item_id = _identity(provider_item_id, "provider_item_id")
+        source_revision = _identity(source_revision, "source_revision")
+        record = await self._repository.get_revision(
+            provider_id, provider_item_id, source_revision
+        )
+        rights = _require_source(record, provider_id, provider_item_id)
+        if record.get("revision_id") != source_revision:
+            raise NewsReadAccessError("source revision not found")
+        if rights["translation"] != "permitted":
+            raise NewsReadAccessError("source is not licensed for translation display")
+
+        rows = await self._repository.list_translations(
+            provider_id, provider_item_id, source_revision
+        )
+        try:
+            source_fields = canonical_source_fields(
+                record.get("headline", record.get("title_text")),
+                record.get("body", record.get("body_text")),
+            )
+        except (TypeError, ValueError):
+            source_fields = None
+
+        rows_by_id: dict[str, dict[str, Any]] = {}
+        unattributed_suppressed_count = 0
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or row.get("provider_id") != provider_id
+                or row.get("provider_item_id") != provider_item_id
+                or row.get("source_revision") != source_revision
+            ):
+                unattributed_suppressed_count += 1
+                continue
+            translation_id = row.get("translation_id")
+            identity_fields = (
+                row.get("target_language"), row.get("engine_id"),
+                row.get("engine_version"), row.get("glossary_version"),
+            )
+            if (
+                not isinstance(translation_id, str) or not translation_id.strip()
+                or any(not isinstance(value, str) or not value.strip() for value in identity_fields)
+                or type(row.get("revision")) is not int or row["revision"] < 1
+            ):
+                unattributed_suppressed_count += 1
+                continue
+            if translation_id in rows_by_id:
+                unattributed_suppressed_count += 1
+                continue
+            rows_by_id[translation_id] = row
+
+        root_cache: dict[str, tuple[str, bool]] = {}
+        unattributed_chain_ids: set[str] = set()
+
+        def resolve_root(translation_id: str, visiting: frozenset[str] = frozenset()):
+            cached = root_cache.get(translation_id)
+            if cached is not None:
+                return cached
+            row = rows_by_id[translation_id]
+            if translation_id in visiting:
+                unattributed_chain_ids.add(translation_id)
+                result = (f"broken:{translation_id}", False)
+                root_cache[translation_id] = result
+                return result
+
+            revision = row["revision"]
+            predecessor_id = row.get("supersedes_translation_id")
+            if revision == 1 and predecessor_id is None:
+                valid_root = row.get("engine_id") != "human-review"
+                if not valid_root:
+                    unattributed_chain_ids.add(translation_id)
+                result = (translation_id if valid_root else f"broken:{translation_id}", valid_root)
+                root_cache[translation_id] = result
+                return result
+            if not isinstance(predecessor_id, str) or predecessor_id not in rows_by_id:
+                unattributed_chain_ids.add(translation_id)
+                result = (f"broken:{translation_id}", False)
+                root_cache[translation_id] = result
+                return result
+
+            predecessor = rows_by_id[predecessor_id]
+            root_id, parent_valid = resolve_root(
+                predecessor_id, visiting | {translation_id}
+            )
+            same_source = all(
+                row.get(field) == predecessor.get(field)
+                for field in (
+                    "provider_id", "provider_item_id", "source_revision",
+                    "source_language", "target_language",
+                    "source_title_hash", "source_body_hash",
+                )
+            )
+            same_engine = all(
+                row.get(field) == predecessor.get(field)
+                for field in ("engine_id", "engine_version", "glossary_version")
+            )
+            # The reader role intentionally cannot SELECT reviewer_id.
+            # The DB constraint requires it whenever either field is human_reviewed.
+            human_correction = (
+                row.get("engine_id") == "human-review"
+                and row.get("title_quality_status") == "integrity_passed"
+                and row.get("body_quality_status") == "integrity_passed"
+                and row.get("title_review_status") == "human_reviewed"
+                and row.get("body_review_status") == "human_reviewed"
+            )
+            engine_transition_valid = (
+                (same_engine and (
+                    row.get("engine_id") != "human-review" or human_correction
+                ))
+                or (not same_engine and human_correction)
+            )
+            chain_valid = (
+                predecessor["revision"] == revision - 1
+                and same_source
+                and engine_transition_valid
+                and parent_valid
+            )
+            # Keep a malformed child attached to its known predecessor root
+            # and invalidate that root; never expose the predecessor as a
+            # fallback candidate when a linked newer artifact is corrupt.
+            result = (root_id, chain_valid)
+            root_cache[translation_id] = result
+            return result
+
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        group_valid: dict[str, bool] = {}
+        for translation_id, row in rows_by_id.items():
+            root_id, chain_valid = resolve_root(translation_id)
+            grouped.setdefault(root_id, []).append(row)
+            group_valid[root_id] = group_valid.get(root_id, True) and chain_valid
+        unattributed_suppressed_count += len(unattributed_chain_ids)
+
+        lineages = []
+        for root_id, lineage_rows in sorted(grouped.items()):
+            lineage_rows.sort(key=lambda row: row["revision"])
+            head = lineage_rows[-1]
+            head_revision = head["revision"]
+            duplicate_revisions = len({
+                row["revision"] for row in lineage_rows
+            }) != len(lineage_rows)
+            chain_valid = group_valid[root_id] and not duplicate_revisions
+            lineage_material = json.dumps(
+                [provider_id, provider_item_id, source_revision, root_id],
+                ensure_ascii=False, separators=(",", ":"),
+            ).encode("utf-8")
+            lineage_id = hashlib.sha256(lineage_material).hexdigest()
+
+            state = "suppressed"
+            reason = None
+            candidate = None
+            if head.get("source_contract_version") != SOURCE_CONTRACT_VERSION:
+                reason = "unsupported_source_contract"
+            elif source_fields is None:
+                reason = "source_fields_unavailable"
+            elif (
+                head.get("source_title_hash") != source_fields.title_sha256
+                or head.get("source_body_hash") != source_fields.body_sha256
+            ):
+                reason = "source_hash_mismatch"
+            elif (
+                not isinstance(record.get("source_language"), str)
+                or not record["source_language"].strip()
+                or head.get("source_language") != record["source_language"]
+            ):
+                reason = "source_language_mismatch"
+            elif not chain_valid:
+                reason = "broken_lineage"
+            elif (
+                not isinstance(head.get("translated_title"), str)
+                or not head["translated_title"].strip()
+                or not isinstance(head.get("translated_body"), str)
+                or not head["translated_body"].strip()
+            ):
+                reason = "translation_fields_unavailable"
+            elif (
+                head.get("title_quality_status") == "integrity_failed"
+                or head.get("body_quality_status") == "integrity_failed"
+            ):
+                state, reason = "integrity_failed", "field_integrity_failed"
+            elif (
+                head.get("title_quality_status") != "integrity_passed"
+                or head.get("body_quality_status") != "integrity_passed"
+                or head.get("title_review_status") not in {"pending", "needs_review", "human_reviewed"}
+                or head.get("body_review_status") not in {"pending", "needs_review", "human_reviewed"}
+            ):
+                reason = "unknown_quality_or_review_state"
+            elif (
+                head.get("title_review_status") != "human_reviewed"
+                or head.get("body_review_status") != "human_reviewed"
+            ):
+                state, reason = "pending_review", "human_review_required"
+            else:
+                state = "eligible"
+                candidate = {
+                    key: head.get(key) for key in (
+                        "translation_id", "source_revision", "source_contract_version",
+                        "source_title_hash", "source_body_hash", "source_language",
+                        "target_language", "translated_title", "translated_body",
+                        "title_quality_status", "body_quality_status",
+                        "title_review_status", "body_review_status", "engine_id",
+                        "engine_version", "glossary_version", "translated_at",
+                        "revision", "supersedes_translation_id",
+                    )
+                }
+
+            lineages.append({
+                "lineage_id": lineage_id, "root_translation_id": root_id,
+                "target_language": head.get("target_language"),
+                "engine_id": head.get("engine_id"),
+                "engine_version": head.get("engine_version"),
+                "glossary_version": head.get("glossary_version"),
+                "head_translation_id": str(head.get("translation_id")),
+                "head_revision": head_revision, "head_state": state,
+                "suppression_reason": reason, "candidate": candidate,
+            })
+
+        if unattributed_suppressed_count:
+            # An artifact that cannot be assigned to a trustworthy chain may
+            # be a newer/corrupt head. Block every candidate for this revision.
+            for lineage in lineages:
+                lineage["head_state"] = "suppressed"
+                lineage["suppression_reason"] = "unattributed_artifact_present"
+                lineage["candidate"] = None
+
+        return {
+            "schema_version": "rni-translation-lineages-v1",
+            "source_revision": source_revision,
+            "lineages": lineages,
+            "unattributed_suppressed_count": unattributed_suppressed_count,
+            "selection_blocked": bool(unattributed_suppressed_count),
+        }
 
 
 class PostgresNewsReadRepository:

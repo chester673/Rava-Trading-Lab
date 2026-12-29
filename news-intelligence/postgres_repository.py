@@ -10,6 +10,8 @@ from datetime import datetime
 import json
 from typing import Any, Mapping, Sequence
 
+from source_contract import SOURCE_CONTRACT_VERSION
+
 
 class StaleCheckpointError(RuntimeError):
     """Raised when a provider checkpoint changed since the batch was fetched."""
@@ -223,11 +225,12 @@ class PostgresNewsRepository:
                         INSERT INTO rni_news_revisions
                             (provider_id, provider_item_id, revision_id,
                              revision_sequence, supersedes_revision_id,
-                             content_hash, record)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+                             content_hash, source_contract_version, record)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
                         """,
                         provider_id, item_id, revision_id, sequence,
-                        supersedes, content_hash, json.dumps(dict(record), ensure_ascii=False, separators=(",", ":")),
+                        supersedes, content_hash, SOURCE_CONTRACT_VERSION,
+                        json.dumps(dict(record), ensure_ascii=False, separators=(",", ":")),
                     )
                     inserted.append(True)
 

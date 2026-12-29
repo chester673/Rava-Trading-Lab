@@ -87,3 +87,80 @@ Research snapshots may consume title/body derivatives only when both field ident
 ## 8. Explicit non-goals
 
 This contract does not enable a production news provider, production rights decision store, production signing key, KMS/HSM adapter, translation vendor, ingestion schedule, redistribution, or trading action. Those remain separate gated integrations.
+
+
+## 9. Rights-decision authority and signed operation scope
+
+This section defines the control plane that authorizes use of this source
+contract. It does not change the identifier or exact-byte rules of
+rni-canonical-source-v1.
+
+A logical approval series uses decision_series_id, while each immutable
+approval version has its own globally unique decision_id. Every new approval
+or revision appends a row; it does not rewrite a historical decision. The
+current-state projection points to the exact current decision_id. Revocation
+is serialized against permit issuance and finalization and is represented by
+append-only audit events. A decision binds provider/item/revision, this
+source-contract version, both independent field hashes, the six rights states,
+exact scope, authorization-document reference, approver identity and a
+bounded validity interval.
+
+The Rights Authority HTTP adapter must derive approver_id and recorded_by
+from validated host authentication claims. It must not accept those identities
+as authoritative request-body fields. Revocation actor identity is also
+derived from the authenticated principal. The actual identity provider and
+approver policy are injected by the host; this contract does not choose either
+one.
+
+### Signed operation-kind v2
+
+New permits require the versioned DSSE predicate v2. Its exact scope binds:
+
+- action=translate
+- the exact approved target_language
+- operation_kind=provider_translation or operation_kind=human_correction
+
+The operation kind is immutable in the approved decision, signed DSSE
+predicate, one-time permit and durable provider-operation ledger. It is not
+inferred from a caller default or from a database-only flag. Legacy v1
+attestations remain historical evidence and cannot authorize new permits.
+Unknown, missing or mismatched operation kinds fail closed.
+
+The Rights Authority issuer obtains the exact approved decision and canonical
+source revision through injected trusted stores, recomputes both field hashes,
+checks rights/scope/expiry and signs DSSE PAE through an injected signer. The
+Translation Writer independently verifies the signature and trusted key
+lifecycle. PostgreSQL verifies decoded signed-payload metadata against the
+locked decision and permit; PostgreSQL itself does not perform Ed25519
+verification.
+
+### One-time permit and operation lifecycle
+
+The authority issues a short-lived permit bound to one operation ID, decision
+version, exact provider/item/revision, both source hashes, target language,
+operation kind, envelope digest and signer key ID. The writer consumes it once.
+The corresponding metadata-only operation row moves through:
+
+1. claimed — permit consumed; no provider dispatch authorization yet.
+2. dispatching — one-time database transition immediately before an
+   external provider call; current approval and expiry are rechecked.
+3. finalized — artifact persistence and ledger transition commit atomically.
+
+Provider translations may finalize only from dispatching. Human corrections
+cannot claim provider dispatch and may finalize from claimed only with fresh
+decision evidence, reviewer identity, integrity/review state and exact
+predecessor lineage. A dispatching operation is not a retry grant: ambiguous
+provider outcomes require reconciliation by the same operation ID, never
+automatic redispatch.
+
+Runtime PostgreSQL LOGINs are distinct from NOLOGIN privilege groups and each
+receives only its one matching group with INHERIT TRUE, SET FALSE, ADMIN FALSE.
+Rights Authority, Writer, Reader, Ingestion and Source Resolver identities are
+separate. Runtime roles do not receive direct access to permit or operation
+ledger tables; narrow SECURITY DEFINER functions provide the approved
+transitions. The schema-owner role is NOLOGIN and its functions use a pinned
+trusted search path with application objects schema-qualified.
+
+These are non-production contracts. They do not provision KMS/HSM keys,
+activate a provider or translator, create production rights decisions, run
+production migrations or authorize any live external operation.

@@ -1,4 +1,64 @@
--- Run once as a PostgreSQL DBA after migration 0008.
+-- Fail closed on pre-existing role attributes and all existing memberships.
+-- Bootstrap must run before any deployment LOGIN is granted membership in these
+-- NOLOGIN privilege groups. Membership grants are a separate post-bootstrap DBA step.
+DO $$
+DECLARE
+    v_role_name TEXT;
+    v_role RECORD;
+BEGIN
+    FOR v_role_name IN
+        SELECT role_name
+        FROM (VALUES
+            ('rni_schema_owner'),
+            ('rni_translation_writer'),
+            ('rni_translation_reader'),
+            ('rni_rights_source_reader'),
+            ('rni_news_ingestion_writer'),
+            ('rni_rights_authority_writer')
+        ) AS expected(role_name)
+    LOOP
+        SELECT oid, rolcanlogin, rolsuper, rolbypassrls,
+               rolcreaterole, rolcreatedb, rolreplication
+        INTO v_role
+        FROM pg_roles
+        WHERE rolname = v_role_name;
+
+        IF FOUND THEN
+            IF v_role.rolcanlogin OR v_role.rolsuper OR v_role.rolbypassrls
+               OR v_role.rolcreaterole OR v_role.rolcreatedb OR v_role.rolreplication THEN
+                RAISE EXCEPTION
+                    'unsafe pre-existing RNI privilege role %: elevated role attributes are forbidden',
+                    v_role_name
+                    USING ERRCODE = '42501';
+            END IF;
+
+            IF EXISTS (
+                SELECT 1
+                FROM pg_auth_members membership
+                WHERE membership.roleid = v_role.oid
+            ) THEN
+                RAISE EXCEPTION
+                    'pre-existing membership in RNI privilege role % is forbidden during bootstrap',
+                    v_role_name
+                    USING ERRCODE = '42501';
+            END IF;
+
+            IF EXISTS (
+                SELECT 1
+                FROM pg_auth_members membership
+                WHERE membership.member = v_role.oid
+            ) THEN
+                RAISE EXCEPTION
+                    'RNI privilege role % must not be a member of another role',
+                    v_role_name
+                    USING ERRCODE = '42501';
+            END IF;
+        END IF;
+    END LOOP;
+END;
+$$;
+
+-- Run once as a PostgreSQL DBA after migrations 0013, 0014 and 0015.
 -- This is deployment bootstrap, not an application migration.
 -- Keep all LOGIN credentials separate; these are NOLOGIN privilege groups.
 
@@ -16,15 +76,34 @@ BEGIN
 END;
 $$;
 
+-- PostgreSQL requires CREATE on the containing schema during ownership transfer.
+-- Keep the privilege limited to this bootstrap statement and revoke it immediately.
 GRANT USAGE, CREATE ON SCHEMA public TO rni_schema_owner;
 ALTER TABLE public.rni_news_translations OWNER TO rni_schema_owner;
+ALTER TABLE public.rni_translation_provider_operations OWNER TO rni_schema_owner;
+ALTER FUNCTION public.rni_track_translation_provider_operation_v1() OWNER TO rni_schema_owner;
+ALTER FUNCTION public.rni_get_translation_provider_operation_v1(TEXT) OWNER TO rni_schema_owner;
+ALTER FUNCTION public.rni_mark_translation_provider_dispatch_v1(TEXT) OWNER TO rni_schema_owner;
+REVOKE CREATE ON SCHEMA public FROM rni_schema_owner;
 
-REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations
+    FROM PUBLIC, rni_translation_writer, rni_translation_reader;
+REVOKE ALL PRIVILEGES ON TABLE public.rni_translation_permits,
+    public.rni_translation_provider_operations
+    FROM PUBLIC, rni_translation_writer, rni_translation_reader;
 GRANT USAGE ON SCHEMA public TO rni_translation_writer, rni_translation_reader;
 
 -- Only the isolated translation-writer service receives this role.
 -- Its repository verifies the DSSE signature and exact revision scope before INSERT.
-GRANT SELECT, INSERT ON TABLE public.rni_news_translations TO rni_translation_writer;
+GRANT SELECT ON TABLE public.rni_news_translations TO rni_translation_writer;
+GRANT EXECUTE ON FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
+    TO rni_translation_writer;
+GRANT EXECUTE ON FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
+    TO rni_translation_writer;
+GRANT EXECUTE ON FUNCTION public.rni_get_translation_provider_operation_v1(TEXT)
+    TO rni_translation_writer;
+GRANT EXECUTE ON FUNCTION public.rni_mark_translation_provider_dispatch_v1(TEXT)
+    TO rni_translation_writer;
 
 -- The read-only API cannot select the private attestation column.
 GRANT SELECT (
@@ -59,10 +138,14 @@ GRANT SELECT (
 -- to either runtime role. Do not make either runtime login a table owner,
 -- schema owner, superuser, or member of the other runtime role.
 --
--- After creating separate deployment LOGIN roles, a DBA may grant membership:
+-- Only after BOTH backend/ops/rni_translation_roles.sql and
+-- backend/ops/rni_rights_authority_roles.sql have completed successfully may a DBA
+-- create dedicated deployment LOGIN roles and grant the required memberships:
 -- GRANT rni_translation_writer TO <dedicated_writer_login>;
 -- GRANT rni_translation_reader TO <read_api_login>;
 --
--- The migration login may be granted this role and must SET ROLE before schema changes:
+-- A dedicated migration login may be granted this role for ownership/DDL maintenance:
 -- GRANT rni_schema_owner TO <dedicated_migration_login>;
--- Keep migration credentials separate and offline from both runtime services.
+-- For future object creation in public, grant CREATE only for the specific bootstrap
+-- window and revoke it immediately afterward. Keep migration credentials separate
+-- and offline from both runtime services.
