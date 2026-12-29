@@ -35,6 +35,16 @@ A changed approval, scope, right or source digest creates a new version; it neve
 
 Append-only events currently emitted by the database boundary: approved, revised, revoked, permit_issued, permit_consumed and permit_finalized. Store actor/service identity, decision/version, permit ID, timestamps, correlation ID and reason code. A separate metadata-only audit path for rejected/expired attempts remains a production gate; failed transactions must not silently claim to have recorded a rejection event. Never store source text, translated text, private keys, raw provider payloads or authorization-document contents.
 
+### rni_translation_provider_operations
+
+A metadata-only operation ledger is created atomically by the database transition from permit state issued to consumed. Its operation_id is the primary key and its permit_id is unique. It records exact provider/item/revision, independent title/body hashes, target language, timestamps and state; it never stores source text, translated text, credentials or raw provider payloads.
+
+States:
+- dispatching: the one-time provider dispatch was claimed. If the process crashes or the provider call times out, this state is deliberately retained and means the upstream outcome may be unknown.
+- finalized: the translation artifact was committed and the same database transaction marked the operation finalized with its translation ID.
+
+The translation writer reads operation status only through a narrow SECURITY DEFINER function; it has no direct table SELECT or write privilege. A dispatching operation is not a retry grant. The provider adapter must reconcile the upstream operation by the same operation_id (using upstream idempotency/status APIs where supported). If the provider cannot prove the outcome, the operation remains ambiguous for controlled manual reconciliation; it must never be dispatched again automatically.
+
 ### rni_translation_permits
 
 Each single-use permit binds a unique permit ID and operation/idempotency ID to:
@@ -57,8 +67,8 @@ A simple status check followed later by INSERT has a revocation race. Use a shor
 4. KMS/HSM signs DSSE PAE. Authority independently verifies the returned signature against the pinned public key before releasing the envelope.
 5. Writer verifies the envelope and permit binding before invoking a translation engine.
 6. Writer atomically consumes the permit only if the exact decision version remains current, approved and unexpired. The database returns success only for the first issued-to-consumed transition; a repeated consume is denied and must never be treated as fresh permission to call the provider.
-7. Writer invokes the provider only after that first successful consume and always passes the operation idempotency key through the provider interface. Provider adapters must map it to an upstream idempotency facility where supported and retain it for reconciliation. If the provider outcome is ambiguous (for example, a timeout after dispatch), the caller must reconcile provider state rather than repeat the call merely because the same permit can be re-issued idempotently; an exception must not be silently converted into an unavailable translation.
-8. After translation and field-level integrity checks, Writer finalizes through a database function in the same transaction that inserts the artifact. Finalization may return the already stored artifact for an exact idempotent persistence retry, but that path does not re-authorize provider execution. The function locks the decision/current-status row, checks permit state and expiry, rechecks current approval and source binding, and inserts the translation.
+7. The issued-to-consumed database transition atomically creates a metadata-only provider-operation ledger row in state dispatching. Writer invokes the provider only after that first successful consume and always passes the operation idempotency key through the provider interface. Provider adapters must map it to an upstream idempotency facility where supported and retain it for reconciliation. If the provider outcome is ambiguous (for example, a timeout after dispatch), the caller must reconcile provider state rather than repeat the call merely because the same permit can be re-issued idempotently; an exception must not be silently converted into an unavailable translation.
+8. After translation and field-level integrity checks, Writer finalizes through a database function in the same transaction that inserts the artifact and changes the provider-operation ledger from dispatching to finalized. Finalization may return the already stored artifact for an exact idempotent persistence retry, but that path does not re-authorize provider execution. The function locks the decision/current-status row, checks permit state and expiry, rechecks current approval and source binding, and inserts the translation.
 8. Revocation serializes against finalization on the same decision row. If revocation commits first, finalization fails. If finalization commits first, the artifact was authorized at its database commit linearization point; read/display rights remain independently enforced.
 
 The writer must not have direct table INSERT permission if the finalization function performs the insert. Grant only EXECUTE on narrowly scoped SECURITY DEFINER functions. Pin the function owner to a NOLOGIN role, use `search_path = pg_catalog, public, pg_temp` (temporary schema explicitly last), fully qualify objects, revoke PUBLIC execution and test role escalation/search_path attacks. No dynamic SQL or caller-supplied identifiers.
@@ -112,6 +122,7 @@ Runtime LOGIN principals are separate and receive one matching group only. Never
 | Logs leak content/secrets | Metadata-only structured audit and redaction | No raw content logged |
 | Clock skew extends authorization | Database clock and bounded permit lifetime | Expired permit rejected |
 | Retry duplicates output | Unique permit/operation and idempotency constraints | Exact retry returns same artifact; conflict rejected |
+| Provider timeout/crash leaves outcome unknown | Durable dispatching operation ledger and upstream reconciliation by operation_id | No automatic redispatch; unresolved outcome remains quarantined |
 
 ## 8. Observability and incident handling
 
