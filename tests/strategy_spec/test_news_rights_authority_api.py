@@ -1,0 +1,256 @@
+"""Authenticated write-boundary tests for the isolated RNI Rights Authority API."""
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "news-intelligence"))
+
+from rights_authority_api import create_app
+
+
+def decision_payload():
+    return {
+        "decision_id": "decision-v1",
+        "decision_series_id": "series-1",
+        "provider_id": "provider-a",
+        "provider_item_id": "item-1",
+        "source_revision": "revision-1",
+        "source_contract_version": "rni-canonical-source-v1",
+        "source_title_hash": "a" * 64,
+        "source_body_hash": "b" * 64,
+        "rights_classification": {
+            "collection": "permitted",
+            "storage": "permitted",
+            "internal_research": "permitted",
+            "translation": "permitted",
+            "display": "unknown",
+            "redistribution": "prohibited",
+        },
+        "scope": {
+            "action": "translate",
+            "target_language": "fa",
+            "operation_kind": "provider_translation",
+        },
+        "authorization_document_ref": "urn:license:fixture",
+        "issued_at": "2026-12-29T10:00:00Z",
+        "expires_at": "2027-01-01T10:00:00Z",
+        "correlation_id": "corr-1",
+        # These must never override authenticated identity claims.
+        "approver_id": "attacker-controlled-approver",
+        "recorded_by": "attacker-controlled-service",
+    }
+
+
+def permit_payload():
+    return {
+        "decision_id": "decision-v1",
+        "operation_id": "c" * 64,
+        "request": {
+            "source_id": "source-1",
+            "provider_id": "provider-a",
+            "provider_item_id": "item-1",
+            "source_revision": "revision-1",
+            "source_title_hash": "a" * 64,
+            "source_body_hash": "b" * 64,
+            "source_language": "en",
+            "target_language": "fa",
+        },
+        "envelope": {"payloadType": "fixture", "payload": "", "signatures": []},
+        "operation_kind": "provider_translation",
+        "correlation_id": "corr-permit-1",
+    }
+
+
+class DecisionStore:
+    def __init__(self):
+        self.appended = []
+        self.revocations = []
+
+    async def append_decision_version(self, record):
+        self.appended.append(record)
+        return 1
+
+    async def revoke_decision(self, decision_id, version, actor_id, reason_code, correlation_id):
+        self.revocations.append((decision_id, version, actor_id, reason_code, correlation_id))
+        return True
+
+
+class PermitService:
+    def __init__(self):
+        self.issued = []
+
+    async def issue(self, *args, **kwargs):
+        self.issued.append((args, kwargs))
+        return SimpleNamespace(
+            permit_id="permit-1",
+            operation_id=kwargs.get("operation_id", args[1] if len(args) > 1 else "c" * 64),
+            decision_id=args[0],
+            decision_version=1,
+            expires_at=datetime(2026, 12, 29, 10, 5, tzinfo=timezone.utc),
+            operation_kind=kwargs["operation_kind"],
+        )
+
+
+class RightsAuthorityApiTests(unittest.TestCase):
+    def setUp(self):
+        self.store = DecisionStore()
+        self.permits = PermitService()
+        self.principal = {
+            "subject_id": "person:alice",
+            "service_id": "service:rni-authority",
+            "permissions": [
+                "rni:rights:approve",
+                "rni:rights:revoke",
+                "rni:permit:issue",
+            ],
+        }
+        self.authz_calls = []
+
+        def authenticate(request):
+            return self.principal
+
+        def authorize_approver(principal):
+            self.authz_calls.append(("approver", principal["subject_id"]))
+            return principal["subject_id"] == "person:alice"
+
+        def authorize_permit_issuer(principal):
+            self.authz_calls.append(("permit", principal["service_id"]))
+            return principal["service_id"] == "service:rni-authority"
+
+        self.app = create_app(
+            self.store,
+            self.permits,
+            authenticate=authenticate,
+            authorize_approver=authorize_approver,
+            authorize_permit_issuer=authorize_permit_issuer,
+        )
+        self.client = TestClient(self.app)
+
+    def test_api_refuses_to_start_without_all_trusted_authorization_dependencies(self):
+        with self.assertRaises(ValueError):
+            create_app(self.store, self.permits)
+        with self.assertRaises(ValueError):
+            create_app(
+                self.store, self.permits,
+                authenticate=lambda request: self.principal,
+                authorize_approver=lambda principal: True,
+            )
+
+    def test_routes_are_internal_post_only_and_do_not_expose_read_endpoints(self):
+        routes = [
+            route for route in self.app.routes
+            if getattr(route, "path", "").startswith("/internal/v1/")
+        ]
+        self.assertEqual(
+            {route.path for route in routes},
+            {
+                "/internal/v1/rights-decisions",
+                "/internal/v1/rights-decisions/{decision_id}/revocation",
+                "/internal/v1/translation-permits",
+            },
+        )
+        self.assertTrue(all(route.methods == {"POST"} for route in routes))
+
+    def test_unauthenticated_decision_write_is_rejected(self):
+        app = create_app(
+            self.store,
+            self.permits,
+            authenticate=lambda request: None,
+            authorize_approver=lambda principal: True,
+            authorize_permit_issuer=lambda principal: True,
+        )
+        response = TestClient(app).post(
+            "/internal/v1/rights-decisions", json=decision_payload()
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.store.appended, [])
+
+    def test_missing_approval_permission_is_rejected_before_authorizer_or_store(self):
+        self.principal["permissions"] = ["rni:permit:issue"]
+        response = self.client.post(
+            "/internal/v1/rights-decisions", json=decision_payload()
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.authz_calls, [])
+        self.assertEqual(self.store.appended, [])
+
+    def test_unapproved_principal_cannot_create_rights_decision(self):
+        self.principal["subject_id"] = "person:unapproved"
+        response = self.client.post(
+            "/internal/v1/rights-decisions", json=decision_payload()
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.store.appended, [])
+
+    def test_decision_actor_and_recorder_come_only_from_trusted_principal(self):
+        response = self.client.post(
+            "/internal/v1/rights-decisions", json=decision_payload()
+        )
+        self.assertEqual(response.status_code, 201)
+        record = self.store.appended[0]
+        self.assertEqual(record.approver_id, "person:alice")
+        self.assertEqual(record.recorded_by, "service:rni-authority")
+        self.assertNotEqual(record.approver_id, "attacker-controlled-approver")
+        self.assertNotEqual(record.recorded_by, "attacker-controlled-service")
+        self.assertEqual(response.json()["decision_version"], 1)
+
+    def test_revocation_actor_is_derived_from_authenticated_principal(self):
+        response = self.client.post(
+            "/internal/v1/rights-decisions/decision-v1/revocation",
+            json={
+                "version": 1,
+                "reason_code": "license_withdrawn",
+                "correlation_id": "corr-revoke-1",
+                "actor_id": "attacker-controlled-actor",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.store.revocations,
+            [("decision-v1", 1, "person:alice", "license_withdrawn", "corr-revoke-1")],
+        )
+
+    def test_permit_issue_actor_is_derived_from_authenticated_service_identity(self):
+        response = self.client.post(
+            "/internal/v1/translation-permits", json=permit_payload()
+        )
+        self.assertEqual(response.status_code, 201)
+        args, kwargs = self.permits.issued[0]
+        self.assertEqual(args[0], "decision-v1")
+        self.assertEqual(kwargs["actor_id"], "service:rni-authority")
+        self.assertEqual(kwargs["operation_kind"], "provider_translation")
+        self.assertEqual(response.json()["permit_id"], "permit-1")
+
+    def test_missing_permit_permission_is_rejected_before_permit_authorizer(self):
+        self.principal["permissions"] = ["rni:rights:approve"]
+        response = self.client.post(
+            "/internal/v1/translation-permits", json=permit_payload()
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.authz_calls, [])
+        self.assertEqual(self.permits.issued, [])
+
+    def test_oversized_request_body_is_rejected_before_persistence(self):
+        response = self.client.post(
+            "/internal/v1/rights-decisions",
+            content=b'{"padding":"' + b"x" * (70 * 1024) + b'"}',
+            headers={"content-type": "application/json"},
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(self.store.appended, [])
+
+    def test_invalid_decision_payload_is_rejected_without_store_write(self):
+        payload = decision_payload()
+        payload["source_title_hash"] = "not-a-hash"
+        response = self.client.post("/internal/v1/rights-decisions", json=payload)
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.store.appended, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
