@@ -1,7 +1,7 @@
 """Append-only PostgreSQL storage for versioned RNI rights decisions."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 import re
@@ -86,6 +86,15 @@ class PostgresRightsDecisionStore:
         self._pool = pool
 
     async def append_decision_version(self, record: RightsDecisionRecord) -> int:
+        validate_rights_decision(record)
+        # Snapshot mutable mappings before the first await, then validate the
+        # exact values that will be persisted. The caller may retain references
+        # to the original dicts and mutate them while pool acquisition waits.
+        record = replace(
+            record,
+            rights_classification=dict(record.rights_classification),
+            scope=dict(record.scope),
+        )
         validate_rights_decision(record)
         async with self._pool.acquire() as connection:
             async with connection.transaction():
