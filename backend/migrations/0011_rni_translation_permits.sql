@@ -280,8 +280,10 @@ BEGIN
     IF v_permit.expires_at <= clock_timestamp() THEN
         RAISE EXCEPTION 'translation permit expired' USING ERRCODE = '42501';
     END IF;
+    -- TRUE means this call performed the one-time transition. A replay must
+    -- never be interpreted by the caller as fresh permission to invoke a provider.
     IF v_permit.state IN ('consumed','finalized') THEN
-        RETURN TRUE;
+        RETURN FALSE;
     END IF;
     IF v_permit.state <> 'issued' THEN
         RAISE EXCEPTION 'translation permit is not consumable' USING ERRCODE = '42501';
