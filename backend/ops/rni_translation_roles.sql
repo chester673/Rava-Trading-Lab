@@ -25,7 +25,7 @@ GRANT USAGE ON SCHEMA public TO rni_translation_writer, rni_translation_reader;
 -- Only the isolated translation-writer service receives this role.
 -- Its repository verifies the DSSE signature and exact revision scope before INSERT.
 GRANT SELECT ON TABLE public.rni_news_translations TO rni_translation_writer;
-REVOKE INSERT ON TABLE public.rni_news_translations FROM rni_translation_writer;
+REVOKE INSERT ON TABLE public.rni_news_translations FROM PUBLIC, rni_translation_writer;
 GRANT EXECUTE ON FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
     TO rni_translation_writer;
 GRANT EXECUTE ON FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
