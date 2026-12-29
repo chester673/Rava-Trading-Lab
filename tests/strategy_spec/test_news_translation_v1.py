@@ -168,6 +168,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
                 permit=self.permit_for_translation(provider),
             )
         self.assertEqual(provider.calls, [(self.title, self.body)])
+        self.assertEqual(provider.operation_ids, [self.key])
         self.assertEqual(len(self.permit_service.calls), 1)
         self.assertEqual(repository.items, {})
 
