@@ -1694,6 +1694,26 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 UUID(permit.permit_id),
             )
         self.assertEqual(state, "consumed")
+        operation = await service.get_provider_operation_status(artifact.idempotency_key)
+        self.assertIsNotNone(operation)
+        self.assertEqual(operation.state, "dispatching")
+        self.assertEqual(operation.permit_id, permit.permit_id)
+        self.assertIsNone(operation.finalized_translation_id)
+
+    async def test_translation_writer_uses_status_function_without_table_read_access(self):
+        import asyncpg
+
+        artifact, permit, _, request, envelope, service, _ = await self._build_consumed_v1_permit_fixture(
+            "story-provider-operation-status"
+        )
+        status = await service.get_provider_operation_status(artifact.idempotency_key)
+        self.assertEqual(status.state, "dispatching")
+        async with self.writer_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchrow(
+                    "SELECT * FROM public.rni_translation_provider_operations WHERE operation_id = $1",
+                    artifact.idempotency_key,
+                )
 
     async def test_same_operation_retry_is_idempotent_but_conflicting_artifact_is_rejected(self):
         import asyncpg
@@ -1720,6 +1740,9 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
         )
         await repository.append_translation_v1(artifact, permit=permit)
+        operation = await service.get_provider_operation_status(artifact.idempotency_key)
+        self.assertEqual(operation.state, "finalized")
+        self.assertEqual(operation.finalized_translation_id, artifact.translation_id)
         conflicting = replace(artifact, translated_body="محتوای متفاوت")
         with self.assertRaises(asyncpg.UniqueViolationError):
             await repository.append_translation_v1(conflicting, permit=permit)
