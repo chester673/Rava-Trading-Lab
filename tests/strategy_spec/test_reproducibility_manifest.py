@@ -245,3 +245,26 @@ def test_finalize_manifest_is_immutable_and_hashes_the_final_result():
     assert finalized["artifacts"]["result_sha256"] == result_digest
     assert len(finalized["artifacts"]["manifest_sha256"]) == 64
     assert finalized["artifacts"]["manifest_sha256"] != result_digest
+
+
+def test_build_manifest_rejects_strategy_dataset_and_execution_price_basis_mismatch():
+    inputs = _manifest_inputs()
+    inputs["strategy_snapshot"]["market"]["symbol"] = "EURUSD"
+
+    with pytest.raises(ValueError, match="strategy market"):
+        _builder()(**inputs)
+
+    inputs = _manifest_inputs()
+    inputs["execution"]["price_basis"] = "bid"
+
+    with pytest.raises(ValueError, match="price_basis"):
+        _builder()(**inputs)
+
+
+def test_replayability_is_incomplete_when_effective_cost_inputs_are_partial():
+    inputs = _manifest_inputs()
+    del inputs["execution"]["cost_model"]["commission_per_lot_per_side"]
+
+    manifest = _builder()(**inputs)
+
+    assert manifest["reproducibility"]["status"] == "incomplete"
