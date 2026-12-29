@@ -1,8 +1,18 @@
 """One-time, operation-bound translation permits for RNI."""
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
+import json
+import re
+from uuid import UUID, uuid4
+
+from rights_attestation import verify_translation_rights_attestation_v1
+
+
+_OPERATION_ID = re.compile(r"^[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
@@ -14,18 +24,136 @@ class TranslationPermit:
     expires_at: datetime
 
 
+def _verified_envelope(envelope, request, trusted_public_keys, expected_decision_id=None):
+    canonical = verify_translation_rights_attestation_v1(
+        envelope, request, trusted_public_keys
+    )
+    try:
+        parsed = json.loads(canonical)
+        payload = base64.b64decode(parsed["payload"], validate=True)
+        statement = json.loads(payload)
+        decision_id = statement["predicate"]["decision_id"]
+        signer_key_id = parsed["signatures"][0]["keyid"]
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise PermissionError("could not extract verified rights decision identity") from exc
+    if expected_decision_id is not None and decision_id != expected_decision_id:
+        raise PermissionError("permit decision_id does not match signed rights evidence")
+    return (
+        canonical,
+        json.loads(canonical),
+        hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        decision_id,
+        signer_key_id,
+    )
+
+
 class PostgresTranslationPermitService:
+    """Separate authority-side issuance and writer-side consumption capabilities.
+
+    The authority deployment supplies only authority_pool. The translation
+    writer deployment supplies only writer_pool. Neither service receives
+    credentials for the other's database capability.
+    """
+
     def __init__(
         self, *, authority_pool=None, writer_pool=None,
         trusted_public_keys=None, max_permit_lifetime_seconds=None,
     ):
+        if trusted_public_keys is not None and not isinstance(trusted_public_keys, dict):
+            raise TypeError("trusted_public_keys must be a mapping")
+        if max_permit_lifetime_seconds is not None and (
+            isinstance(max_permit_lifetime_seconds, bool)
+            or not isinstance(max_permit_lifetime_seconds, int)
+            or not 1 <= max_permit_lifetime_seconds <= 3600
+        ):
+            raise ValueError("max_permit_lifetime_seconds must be between 1 and 3600")
         self._authority_pool = authority_pool
         self._writer_pool = writer_pool
         self._trusted_public_keys = trusted_public_keys
         self._max_permit_lifetime_seconds = max_permit_lifetime_seconds
 
-    async def issue(self, *args, **kwargs):
-        raise NotImplementedError("permit issuance is not implemented yet")
+    async def issue(
+        self, decision_id: str, operation_id: str, request, envelope,
+        *, actor_id: str, correlation_id: str,
+    ) -> TranslationPermit:
+        if self._authority_pool is None:
+            raise PermissionError("permit issuance capability is unavailable")
+        if not isinstance(decision_id, str) or not decision_id.strip():
+            raise ValueError("decision_id must be a non-empty string")
+        if not isinstance(operation_id, str) or not _OPERATION_ID.fullmatch(operation_id):
+            raise ValueError("operation_id must be a lowercase SHA-256 idempotency key")
+        if self._max_permit_lifetime_seconds is None:
+            raise ValueError("permit lifetime policy is not configured")
+        for name, value in (("actor_id", actor_id), ("correlation_id", correlation_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
 
-    async def consume(self, *args, **kwargs):
-        raise NotImplementedError("permit consumption is not implemented yet")
+        canonical, envelope_json, digest, signed_decision_id, key_id = _verified_envelope(
+            envelope, request, self._trusted_public_keys, decision_id
+        )
+        async with self._authority_pool.acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                SELECT * FROM public.rni_issue_translation_permit(
+                    $1::uuid, $2::text, $3::text, $4::text, $5::text,
+                    $6::text, $7::text, $8::text, $9::text, $10::text,
+                    $11::text, $12::jsonb, $13::integer, $14::text, $15::text
+                )
+                """,
+                uuid4(), signed_decision_id, operation_id,
+                request.provider_id, request.provider_item_id, request.source_revision,
+                request.source_title_hash, request.source_body_hash,
+                request.target_language, digest, key_id,
+                json.dumps(envelope_json, ensure_ascii=False, separators=(",", ":")),
+                self._max_permit_lifetime_seconds, actor_id, correlation_id,
+            )
+        if row is None:
+            raise RuntimeError("permit issuance did not return a permit")
+        expires_at = row["expires_at"]
+        if not isinstance(expires_at, datetime) or expires_at.tzinfo is None:
+            raise RuntimeError("permit database returned an invalid expiry timestamp")
+        return TranslationPermit(
+            permit_id=str(row["permit_id"]),
+            operation_id=operation_id,
+            decision_id=signed_decision_id,
+            decision_version=int(row["decision_version"]),
+            expires_at=expires_at,
+        )
+
+    async def consume(
+        self, permit: TranslationPermit, request, envelope,
+        *, actor_id: str = "translation-writer", correlation_id: str | None = None,
+    ) -> bool:
+        if self._writer_pool is None:
+            raise PermissionError("permit consumption capability is unavailable")
+        if not isinstance(permit, TranslationPermit):
+            raise TypeError("permit must be a TranslationPermit")
+        if not _OPERATION_ID.fullmatch(permit.operation_id):
+            raise PermissionError("permit operation identity is invalid")
+        correlation_id = correlation_id or permit.operation_id
+        for name, value in (("actor_id", actor_id), ("correlation_id", correlation_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+
+        canonical, envelope_json, digest, _, _ = _verified_envelope(
+            envelope, request, self._trusted_public_keys, permit.decision_id
+        )
+        async with self._writer_pool.acquire() as connection:
+            result = await connection.fetchval(
+                """
+                SELECT public.rni_consume_translation_permit(
+                    $1::uuid, $2::text, $3::text, $4::text, $5::text,
+                    $6::text, $7::text, $8::text, $9::text, $10::jsonb,
+                    $11::text, $12::text
+                )
+                """,
+                UUID(permit.permit_id), permit.operation_id,
+                request.provider_id, request.provider_item_id, request.source_revision,
+                request.source_title_hash, request.source_body_hash,
+                request.target_language, digest,
+                json.dumps(envelope_json, ensure_ascii=False, separators=(",", ":")),
+                actor_id, correlation_id,
+            )
+        if result is not True:
+            raise PermissionError("translation permit was not consumed")
+        return True
