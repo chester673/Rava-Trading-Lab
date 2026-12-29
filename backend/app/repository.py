@@ -15,8 +15,9 @@ def utc_now() -> str:
 class Repository:
     def __init__(self, path: str | Path):
         self.path = str(path)
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        if self.path == ":memory:":
+            raise ValueError("file-backed SQLite is required; ':memory:' is unsupported")
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self.init_schema()
 
     def connect(self) -> sqlite3.Connection:

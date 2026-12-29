@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.repository import Repository
 from backend.app.main import create_app
 
 
@@ -125,3 +127,57 @@ def test_backtest_requires_explicit_costs_and_records_failure(tmp_path):
     failed = api.get(f"/api/v1/backtests/{backtest_id}")
     assert failed.json()["status"] == "failed"
     assert "missing" in failed.json()["error"]
+
+
+def test_unexpected_engine_exception_is_safely_recorded(monkeypatch, tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("database password=super-secret")
+
+    monkeypatch.setattr("backend.app.main.run_report", explode)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+
+    assert response.status_code == 500
+    body = response.json()
+    assert "super-secret" not in response.text
+    assert body["detail"]["message"] == "backtest execution failed"
+    failed = api.get(f"/api/v1/backtests/{body['detail']['backtest_id']}")
+    assert failed.json()["status"] == "failed"
+    assert failed.json()["error"] == "backtest execution failed"
+
+
+def test_memory_sqlite_configuration_is_rejected():
+    with pytest.raises(ValueError, match="file-backed SQLite"):
+        Repository(":memory:")
+
+
+def test_historical_bar_limit_rejects_before_engine(monkeypatch, tmp_path):
+    api = TestClient(create_app(str(tmp_path / "backend.sqlite3"), max_bars=2))
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+
+    def should_not_run(*args, **kwargs):
+        raise AssertionError("engine must not run for oversized history")
+
+    monkeypatch.setattr("backend.app.main.run_report", should_not_run)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 413
+    assert response.json()["detail"] == "historical bar limit exceeded"
+
+
+def test_request_size_limit_rejects_before_parsing(tmp_path):
+    api = TestClient(create_app(str(tmp_path / "backend.sqlite3"), max_request_bytes=100))
+    response = api.post("/api/v1/strategies", json=strategy_payload())
+    assert response.status_code == 413
+    assert response.json()["detail"] == "request body too large"

@@ -4,16 +4,22 @@ on:
   push:
     paths:
       - "strategy-spec/**"
+      - "backend/**"
       - "contracts/**"
       - "tests/strategy_spec/**"
+      - "tests/backend/**"
       - "requirements-dev.txt"
+      - "pytest.ini"
       - ".github/workflows/strategy-spec.yml"
   pull_request:
     paths:
       - "strategy-spec/**"
+      - "backend/**"
       - "contracts/**"
       - "tests/strategy_spec/**"
+      - "tests/backend/**"
       - "requirements-dev.txt"
+      - ".github/workflows/strategy-spec.yml"
       - ".github/workflows/strategy-spec.yml"
 
 jobs:
@@ -25,5 +31,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m unittest discover -s tests/strategy_spec -v
+      - run: pytest -q
       - run: python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
