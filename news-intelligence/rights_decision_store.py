@@ -163,7 +163,6 @@ class PostgresRightsDecisionStore:
                 FROM rni_rights_decisions AS d
                 JOIN rni_rights_decision_current AS c
                   ON c.decision_id = d.decision_id
-                 AND c.decision_version = d.decision_version
                 WHERE d.decision_id = $1
                   AND c.state = 'approved'
                   AND d.expires_at > clock_timestamp()
