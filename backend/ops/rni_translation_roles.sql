@@ -23,6 +23,7 @@ ALTER TABLE public.rni_news_translations OWNER TO rni_schema_owner;
 ALTER TABLE public.rni_translation_provider_operations OWNER TO rni_schema_owner;
 ALTER FUNCTION public.rni_track_translation_provider_operation_v1() OWNER TO rni_schema_owner;
 ALTER FUNCTION public.rni_get_translation_provider_operation_v1(TEXT) OWNER TO rni_schema_owner;
+ALTER FUNCTION public.rni_mark_translation_provider_dispatch_v1(TEXT) OWNER TO rni_schema_owner;
 REVOKE CREATE ON SCHEMA public FROM rni_schema_owner;
 
 REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations FROM PUBLIC;
@@ -37,6 +38,8 @@ GRANT EXECUTE ON FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,T
 GRANT EXECUTE ON FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
     TO rni_translation_writer;
 GRANT EXECUTE ON FUNCTION public.rni_get_translation_provider_operation_v1(TEXT)
+    TO rni_translation_writer;
+GRANT EXECUTE ON FUNCTION public.rni_mark_translation_provider_dispatch_v1(TEXT)
     TO rni_translation_writer;
 
 -- The read-only API cannot select the private attestation column.
