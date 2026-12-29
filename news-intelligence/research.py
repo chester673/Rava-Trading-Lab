@@ -346,11 +346,14 @@ def build_research_snapshot(
                     or row.get("body_quality_status") != "integrity_passed"
                 ):
                     continue
-            else:
+            elif row.get("source_contract_version") is None:
                 # A legacy single-text derivative cannot satisfy a source
                 # revision that has the two canonical fields required by v1.
                 if source_fields is not None or source_has_both_fields:
                     continue
+            else:
+                # Unknown future contracts are excluded until explicitly supported.
+                continue
             eligible_translations.append(row)
         if eligible_translations:
             translation = _project_research_translation(max(
