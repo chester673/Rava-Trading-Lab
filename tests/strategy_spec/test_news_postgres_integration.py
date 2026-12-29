@@ -232,6 +232,26 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
         await self.pool.close()
 
+    async def test_runtime_connections_use_independent_login_identities(self):
+        # A runtime connection must authenticate as its dedicated LOGIN role.
+        # SET ROLE from the shared DBA account is not an equivalent identity boundary.
+        for pool in (
+            self.authority_pool,
+            self.writer_pool,
+            self.reader_pool,
+            self.ingestion_pool,
+            self.source_reader_pool,
+        ):
+            async with pool.acquire() as connection:
+                identity = await connection.fetchrow(
+                    "SELECT session_user::text AS session_user, current_user::text AS current_user"
+                )
+            self.assertEqual(
+                identity["session_user"],
+                identity["current_user"],
+                "runtime pool must authenticate directly as its dedicated LOGIN role",
+            )
+
     def record(self, item_id, revision_id="rev-1", sequence=1, supersedes=None):
         return {
             "provider_id": self.provider_id,
