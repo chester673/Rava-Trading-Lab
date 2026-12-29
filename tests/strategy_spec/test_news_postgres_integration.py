@@ -67,6 +67,7 @@ def _test_rights_attestation(provider_id, item_id, revision_id, source_hash, tar
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
+from rights_attestation import source_subject_name
 from postgres_repository import PostgresNewsRepository, StaleCheckpointError
 from translation import TranslationArtifact
 from translation_repository import PostgresTranslationRepository
