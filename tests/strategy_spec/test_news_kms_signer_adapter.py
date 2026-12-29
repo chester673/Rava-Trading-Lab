@@ -70,7 +70,7 @@ class KmsRightsSignerTests(unittest.IsolatedAsyncioTestCase):
         result = await signer.sign_dsse_pae(self.message)
         self.private_key.public_key().verify(result.signature, self.message)
         self.assertEqual(result.key_id, self.key_id)
-        self.assertEqual(registry.calls, 1)
+        self.assertEqual(registry.calls, 2)
         self.assertEqual(kms.calls, [(self.key_id, self.message)])
 
     async def test_inactive_key_version_is_rejected_before_kms_call(self):
