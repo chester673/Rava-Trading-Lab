@@ -24,6 +24,8 @@ BEGIN
                 AND scope->>'action' = 'translate'
                 AND jsonb_typeof(scope->'target_language') = 'string'
                 AND btrim(scope->>'target_language') <> ''
+                AND jsonb_typeof(scope->'operation_kind') = 'string'
+                AND btrim(scope->>'operation_kind') <> ''
                 AND scope->>'operation_kind' IN ('provider_translation','human_correction')
             );
     END IF;
