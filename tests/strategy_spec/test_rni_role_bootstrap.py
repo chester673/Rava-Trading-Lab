@@ -84,6 +84,9 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(role["rolbypassrls"])
 
     async def test_translation_bootstrap_rejects_unapproved_login_member(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN"
+        )
         await self.admin.execute("CREATE ROLE rni_test_login LOGIN")
         await self.admin.execute(
             "GRANT rni_translation_writer TO rni_test_login"
