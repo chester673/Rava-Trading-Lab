@@ -86,6 +86,11 @@ BEGIN
                         OR (body_quality_status = 'integrity_passed' AND body_review_status IN ('pending', 'human_reviewed'))
                     )
                     AND (
+                        (title_review_status <> 'human_reviewed'
+                         AND body_review_status <> 'human_reviewed')
+                        OR reviewer_id IS NOT NULL
+                    )
+                    AND (
                         (
                             translated_title IS NULL
                             AND translated_body IS NULL
