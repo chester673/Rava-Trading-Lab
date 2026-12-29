@@ -259,6 +259,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_database_decision_source_resolver_and_kms_signer_issue_verified_attestation(self):
         item_id = "story-full-rights-authority-chain"
         source_record = self.record(item_id)
+        source_record["schema_version"] = "1.0.0"
         await PostgresNewsRepository(self.ingestion_pool).commit_batch(
             self.provider_id, [source_record], [], next_cursor=None,
             health=self.health(), expected_cursor=None,
@@ -331,8 +332,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         import asyncpg
 
         item_id = "story-canonical-source-reader"
+        source_record = self.record(item_id)
+        source_record["schema_version"] = "1.0.0"
         await PostgresNewsRepository(self.ingestion_pool).commit_batch(
-            self.provider_id, [self.record(item_id)], [], next_cursor=None,
+            self.provider_id, [source_record], [], next_cursor=None,
             health=self.health(), expected_cursor=None,
         )
         resolver = PostgresCanonicalSourceResolver(self.source_reader_pool)
