@@ -286,3 +286,13 @@ def test_request_size_limit_stops_reading_after_first_oversized_chunk(tmp_path):
     response, receive_count = asyncio.run(_asgi_request(app, [b"x" * 51, b"never read" * 100]))
     assert response["status"] == 413
     assert receive_count == 1
+
+
+def test_request_size_limit_does_not_log_sensitive_body(tmp_path, caplog):
+    import asyncio
+
+    secret = b"password=super-secret-token"
+    app = create_app(str(tmp_path / "backend.sqlite3"), max_request_bytes=8)
+    response, _ = asyncio.run(_asgi_request(app, [secret]))
+    assert response["status"] == 413
+    assert secret.decode() not in caplog.text
