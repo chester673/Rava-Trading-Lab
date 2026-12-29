@@ -114,6 +114,20 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(role["rolcanlogin"])
         self.assertTrue(role["rolbypassrls"])
 
+    async def test_authority_bootstrap_rejects_preexisting_administrative_attributes(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN "
+            "CREATEROLE CREATEDB REPLICATION"
+        )
+        await self._assert_bootstrap_rejects()
+        role = await self.admin.fetchrow(
+            "SELECT rolcreaterole, rolcreatedb, rolreplication FROM pg_roles "
+            "WHERE rolname = 'rni_rights_source_reader'"
+        )
+        self.assertTrue(role["rolcreaterole"])
+        self.assertTrue(role["rolcreatedb"])
+        self.assertTrue(role["rolreplication"])
+
     async def test_authority_bootstrap_rejects_nested_group_membership(self):
         await self.admin.execute(
             "ALTER ROLE rni_rights_source_reader NOLOGIN"
