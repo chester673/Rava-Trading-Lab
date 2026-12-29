@@ -27,9 +27,12 @@ Retries with the same source revision, text hash, language pair, engine version
 and glossary version use the same idempotency key. A changed source revision,
 engine version or glossary version creates a distinct artifact.
 
-Provider failures return an explicit unavailable artifact. They are not
-cached as successful translations, so retry remains possible. The original
-source content stays available through its immutable source record.
+Provider failures return an explicit unavailable artifact when the failure is
+known. They are not cached as successful translations, so a safe retry remains
+possible. A timeout or connection loss after provider dispatch is ambiguous:
+reconcile the provider operation before retrying and never reuse a consumed
+one-time permit. The original source content stays available through its
+immutable source record.
 
 ## Untranslated-source fallback
 
@@ -42,6 +45,9 @@ it solely because translation failed. The client/read layer should:
 - show the detected/declared source language and a clear `translation
   unavailable` state;
 - keep translation retry independent from source ingestion and source display;
+- distinguish a definite pre-dispatch failure from an ambiguous post-dispatch
+  timeout: the latter must be reconciled before another provider dispatch, and
+  must not reuse a consumed one-time permit;
 - switch to a translation only after a valid artifact for the exact source
   revision is available and passes the applicable integrity/review policy;
 - never label source text as Persian translation or synthesize missing text.
