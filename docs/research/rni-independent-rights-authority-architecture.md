@@ -66,11 +66,11 @@ A consumed permit that expires or is revoked before finalization cannot be final
 
 ## 4. Source revision integrity
 
-The source key is (provider_id, provider_item_id, revision_id). Resolver performs exact-key lookup, compares returned identity columns, maps stored headline/body byte-for-byte and computes independent UTF-8 SHA-256 digests.
+The source key is (provider_id, provider_item_id, revision_id). Migration 0010 adds a nullable source_contract_version column. The ingestion repository writes rni-canonical-source-v1 only for revisions persisted after exact-field preservation is enforced. The read-only view rni_rights_canonical_source_v1 exposes only the composite identity, schema/record identity checks, exact title/body fields and source-contract marker. It filters out legacy rows with a NULL marker; no old row is silently reinterpreted or attested.
 
-Add a migration with a database trigger rejecting UPDATE and DELETE on rni_news_revisions for runtime roles. Any DBA break-glass path must be separate, audited, time-limited and unavailable to service logins. Ingestion uses a dedicated role with only required INSERT/provider-state permissions and is not table owner.
+Migration 0010 also rejects UPDATE, DELETE and TRUNCATE on rni_news_revisions. Any DBA break-glass path must be separate, audited, time-limited and unavailable to service logins. Ingestion uses a dedicated role with only required INSERT/provider-state permissions and is not table owner.
 
-The resolver role receives SELECT only on provider_id, provider_item_id, revision_id and record (plus exact metadata needed for integrity checks). It receives no source, translation or ledger write, DDL or signer access.
+The rni_rights_source_reader NOLOGIN group receives SELECT only on the security-barrier canonical source view and no direct privileges on rni_news_revisions, translations or the rights ledger. It receives no write, DDL or signer access. The resolver queries the view by the full composite identity, compares the stored record identity with the indexed columns, requires schema 1.0.0 and source contract v1, maps headline/body without trimming or normalization, then recomputes independent UTF-8 SHA-256 digests.
 
 ## 5. Cryptographic key lifecycle
 
@@ -85,7 +85,7 @@ The resolver role receives SELECT only on provider_id, provider_item_id, revisio
 
 Introduce separate NOLOGIN groups:
 - rni_rights_authority: decision/permit ledger operations and read-only source resolution; no translation writes or signer secrets.
-- rni_source_resolver: SELECT on exact source columns only.
+- rni_rights_source_reader: SELECT on exact source columns only.
 - rni_translation_writer: required metadata reads and EXECUTE on consume/finalize functions; no direct ledger/source writes or direct translation INSERT if the function owns insertion.
 - rni_translation_reader: existing public column allowlist only; no attestation or ledger access.
 - rni_schema_owner: NOLOGIN owner for controlled migrations/functions; no runtime login.
