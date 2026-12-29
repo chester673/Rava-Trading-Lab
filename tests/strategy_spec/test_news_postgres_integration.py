@@ -1702,7 +1702,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         results = await asyncio.gather(
             service.consume(permit, request, envelope, operation_id=artifact.idempotency_key, operation_kind="provider_translation"),
-            service.consume(permit, request, envelope, operation_id=artifact.idempotency_key),
+            service.consume(permit, request, envelope, operation_id=artifact.idempotency_key, operation_kind="provider_translation"),
             return_exceptions=True,
         )
         self.assertEqual(sum(result is True for result in results), 1)
@@ -1776,7 +1776,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         retry_permit = await service.issue(
             decision_id, artifact.idempotency_key, request, envelope,
-            actor_id="integration-rights-authority",
+            operation_kind="provider_translation", actor_id="integration-rights-authority",
             correlation_id=f"retry-{uuid4().hex}",
         )
         self.assertEqual(retry_permit.permit_id, permit.permit_id)
@@ -1784,7 +1784,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         # must not look like a fresh authorization to call the provider.
         with self.assertRaises(PermissionError):
             await service.consume(
-                retry_permit, request, envelope, operation_id=artifact.idempotency_key
+                retry_permit, request, envelope, operation_id=artifact.idempotency_key, operation_kind="provider_translation"
             )
 
         repository = PostgresTranslationV1Repository(
