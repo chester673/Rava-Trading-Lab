@@ -23,7 +23,7 @@ CREATE OR REPLACE FUNCTION public.rni_append_rights_decision_v1(
 RETURNS INTEGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $fn$
 DECLARE
     v_version INTEGER;
@@ -123,7 +123,7 @@ CREATE OR REPLACE FUNCTION public.rni_revoke_rights_decision_v1(
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $fn$
 BEGIN
     IF p_decision_id IS NULL OR btrim(p_decision_id) = ''
