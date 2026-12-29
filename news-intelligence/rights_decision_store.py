@@ -97,64 +97,24 @@ class PostgresRightsDecisionStore:
         )
         validate_rights_decision(record)
         async with self._pool.acquire() as connection:
-            async with connection.transaction():
-                await connection.execute(
-                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                    record.decision_series_id,
+            version = await connection.fetchval(
+                """
+                SELECT public.rni_append_rights_decision_v1(
+                    $1::text, $2::text, $3::text, $4::text, $5::text, $6::text,
+                    $7::text, $8::text, $9::jsonb, $10::jsonb, $11::text,
+                    $12::text, $13::timestamptz, $14::timestamptz,
+                    $15::text, $16::text
                 )
-                current = await connection.fetchrow(
-                    "SELECT d.decision_version, c.state FROM public.rni_rights_decision_current AS c "
-                    "JOIN public.rni_rights_decisions AS d ON d.decision_id = c.decision_id "
-                    "WHERE c.decision_series_id = $1 FOR UPDATE OF c",
-                    record.decision_series_id,
-                )
-                version = (int(current["decision_version"]) + 1) if current else 1
-                await connection.execute(
-                    """
-                    INSERT INTO public.rni_rights_decisions (
-                        decision_id, decision_series_id, decision_version, provider_id, provider_item_id,
-                        source_revision, source_contract_version, source_title_hash,
-                        source_body_hash, rights_classification, scope,
-                        authorization_document_ref, approver_id, issued_at, expires_at,
-                        recorded_by, correlation_id
-                    ) VALUES (
-                        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,
-                        $12,$13,$14,$15,$16,$17
-                    )
-                    """,
-                    record.decision_id, record.decision_series_id, version,
-                    record.provider_id, record.provider_item_id, record.source_revision,
-                    record.source_contract_version, record.source_title_hash,
-                    record.source_body_hash, json.dumps(dict(record.rights_classification)),
-                    json.dumps(dict(record.scope)), record.authorization_document_ref,
-                    record.approver_id, record.issued_at, record.expires_at,
-                    record.recorded_by, record.correlation_id,
-                )
-                await connection.execute(
-                    """
-                    INSERT INTO public.rni_rights_decision_current
-                        (decision_series_id, decision_id, state)
-                    VALUES ($1,$2,'approved')
-                    ON CONFLICT (decision_series_id) DO UPDATE SET
-                        decision_id = EXCLUDED.decision_id,
-                        state = 'approved',
-                        updated_at = clock_timestamp()
-                    """,
-                    record.decision_series_id, record.decision_id,
-                )
-                await connection.execute(
-                    """
-                    INSERT INTO public.rni_rights_decision_events
-                        (decision_id, decision_version, event_type, actor_id,
-                         reason_code, correlation_id)
-                    VALUES ($1,$2,$3,$4,$5,$6)
-                    """,
-                    record.decision_id, version,
-                    "approved" if version == 1 else "revised",
-                    record.recorded_by, "decision_version_recorded",
-                    record.correlation_id,
-                )
-                return version
+                """,
+                record.decision_id, record.decision_series_id,
+                record.provider_id, record.provider_item_id, record.source_revision,
+                record.source_contract_version, record.source_title_hash,
+                record.source_body_hash, json.dumps(dict(record.rights_classification)),
+                json.dumps(dict(record.scope)), record.authorization_document_ref,
+                record.approver_id, record.issued_at, record.expires_at,
+                record.recorded_by, record.correlation_id,
+            )
+        return int(version)
 
     async def get_approved_decision(self, decision_id: str):
         if not isinstance(decision_id, str) or not decision_id.strip():
@@ -200,30 +160,12 @@ class PostgresRightsDecisionStore:
         if isinstance(version, bool) or not isinstance(version, int) or version < 1:
             raise ValueError("version must be a positive integer")
         async with self._pool.acquire() as connection:
-            async with connection.transaction():
-                row = await connection.fetchrow(
-                    """
-                    UPDATE public.rni_rights_decision_current AS c
-                       SET state = 'revoked', updated_at = clock_timestamp()
-                     WHERE c.decision_id = $1 AND c.state = 'approved'
-                       AND EXISTS (
-                           SELECT 1 FROM public.rni_rights_decisions AS d
-                            WHERE d.decision_id = c.decision_id
-                              AND d.decision_version = $2
-                       )
-                    RETURNING decision_id
-                    """,
-                    decision_id, version,
+            result = await connection.fetchval(
+                """
+                SELECT public.rni_revoke_rights_decision_v1(
+                    $1::text, $2::integer, $3::text, $4::text, $5::text
                 )
-                if row is None:
-                    return False
-                await connection.execute(
-                    """
-                    INSERT INTO public.rni_rights_decision_events
-                        (decision_id, decision_version, event_type, actor_id,
-                         reason_code, correlation_id)
-                    VALUES ($1,$2,'revoked',$3,$4,$5)
-                    """,
-                    decision_id, version, actor_id, reason_code, correlation_id,
-                )
-                return True
+                """,
+                decision_id, version, actor_id, reason_code, correlation_id,
+            )
+        return result is True
