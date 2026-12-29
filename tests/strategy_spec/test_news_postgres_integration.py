@@ -71,8 +71,51 @@ from rights_attestation import source_subject_name
 from postgres_repository import PostgresNewsRepository, StaleCheckpointError
 from translation import TranslationArtifact
 from translation_repository import PostgresTranslationRepository
+from source_contract import canonical_source_fields
+from translation_v1 import TranslationFieldsArtifact, TranslationFieldsRequest
+from translation_repository_v1 import PostgresTranslationV1Repository
 from read_api import PostgresNewsReadRepository
 from research import NewsResearchQuery, NewsResearchService, PostgresNewsResearchRepository
+
+
+
+def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash):
+    payload_type = b"application/vnd.in-toto+json"
+    identity = source_subject_name(provider_id, item_id, revision_id)
+    statement = {
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [
+            {"name": identity + "/title", "digest": {"sha256": title_hash}},
+            {"name": identity + "/body", "digest": {"sha256": body_hash}},
+        ],
+        "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
+        "predicate": {
+            "source_contract_version": "rni-canonical-source-v1",
+            "decision_id": "integration-v1-decision",
+            "authorization_document_ref": "urn:test:license:title-body",
+            "scope": {"action": "translate", "target_language": "fa"},
+            "target_language": "fa",
+            "approver_id": "integration-v1-approver",
+            "issued_at": "2020-01-01T00:00:00Z",
+            "expires_at": "2099-01-01T00:00:00Z",
+            "rights_classification": {
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": "unknown", "redistribution": "prohibited",
+            },
+        },
+    }
+    payload = json.dumps(statement, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    pae = (b"DSSEv1 " + str(len(payload_type)).encode("ascii") + b" "
+           + payload_type + b" " + str(len(payload)).encode("ascii") + b" " + payload)
+    return {
+        "payloadType": payload_type.decode("ascii"),
+        "payload": base64.b64encode(payload).decode("ascii"),
+        "signatures": [{
+            "keyid": "integration-test-rights-key",
+            "sig": base64.b64encode(_TEST_RIGHTS_SIGNING_KEY.sign(pae)).decode("ascii"),
+        }],
+    }
 
 
 DATABASE_URL = os.environ.get("RNI_TEST_DATABASE_URL")
@@ -814,6 +857,70 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.provider_id, item_id, source_hash,
                     datetime(2026, 12, 29, 1, 0, tzinfo=timezone.utc),
                     attestation, "e" * 64,
+                )
+
+
+    async def test_v1_writer_persists_independent_fields_and_reader_cannot_read_attestation(self):
+        item_id = "story-title-body-v1"
+        source = self.record(item_id)
+        await self.repository.commit_batch(
+            self.provider_id, [source], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        fields = canonical_source_fields(source["headline"], source["body"])
+        request = TranslationFieldsRequest(
+            source_id=f"{self.provider_id}:{item_id}",
+            provider_id=self.provider_id, provider_item_id=item_id,
+            source_revision="rev-1",
+            source_title_hash=fields.title_sha256,
+            source_body_hash=fields.body_sha256,
+            source_language="en", target_language="fa",
+        )
+        envelope = _test_rights_attestation_v1(
+            self.provider_id, item_id, "rev-1",
+            fields.title_sha256, fields.body_sha256,
+        )
+        artifact = TranslationFieldsArtifact(
+            translation_id=str(uuid4()), idempotency_key="f" * 64,
+            source_id=request.source_id, provider_id=request.provider_id,
+            provider_item_id=request.provider_item_id, source_revision=request.source_revision,
+            source_contract_version="rni-canonical-source-v1",
+            source_title_hash=fields.title_sha256, source_body_hash=fields.body_sha256,
+            source_language="en", target_language="fa",
+            translated_title="عنوان ترجمه", translated_body="متن ترجمه",
+            engine_id="fixture-v1", engine_version="1", glossary_version="fa-v1",
+            translated_at="2026-12-29T04:00:00Z",
+            title_quality_status="integrity_passed", body_quality_status="integrity_passed",
+            title_review_status="pending", body_review_status="pending",
+            rights_attestation_json=json.dumps(envelope, sort_keys=True, ensure_ascii=False),
+        )
+        repository = PostgresTranslationV1Repository(
+            self.writer_pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+        )
+        stored = await repository.append_translation_v1(artifact)
+        self.assertEqual(stored.source_title_hash, fields.title_sha256)
+        self.assertEqual(stored.source_body_hash, fields.body_sha256)
+        self.assertEqual(stored.translated_title, "عنوان ترجمه")
+        self.assertEqual(stored.translated_body, "متن ترجمه")
+
+        async with self.reader_pool.acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                SELECT source_contract_version, translated_title, translated_body,
+                       title_quality_status, body_quality_status
+                FROM rni_news_translations
+                WHERE idempotency_key = $1
+                """,
+                artifact.idempotency_key,
+            )
+            self.assertEqual(row["source_contract_version"], "rni-canonical-source-v1")
+            self.assertEqual(row["translated_title"], "عنوان ترجمه")
+            self.assertEqual(row["translated_body"], "متن ترجمه")
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchval(
+                    "SELECT rights_attestation FROM rni_news_translations WHERE idempotency_key = $1",
+                    artifact.idempotency_key,
                 )
 
 
