@@ -224,6 +224,20 @@ BEGIN
         RAISE EXCEPTION 'rights decision is not currently approved' USING ERRCODE = '42501';
     END IF;
 
+    IF v_attestation_statement->'predicate'->>'authorization_document_ref'
+           IS DISTINCT FROM v_decision.authorization_document_ref
+       OR v_attestation_statement->'predicate'->>'approver_id'
+           IS DISTINCT FROM v_decision.approver_id
+       OR (v_attestation_statement->'predicate'->>'issued_at')::TIMESTAMPTZ
+           IS DISTINCT FROM v_decision.issued_at
+       OR (v_attestation_statement->'predicate'->>'expires_at')::TIMESTAMPTZ
+           IS DISTINCT FROM v_decision.expires_at
+       OR v_attestation_statement->'predicate'->'rights_classification'
+           IS DISTINCT FROM v_decision.rights_classification THEN
+        RAISE EXCEPTION 'signed v2 predicate does not match approved decision evidence'
+            USING ERRCODE = '42501';
+    END IF;
+
     IF v_decision.provider_id <> p_provider_id
        OR v_decision.provider_item_id <> p_provider_item_id
        OR v_decision.source_revision <> p_source_revision
