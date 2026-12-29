@@ -102,8 +102,11 @@ simulation.
 
 - Establish an independent rights-decision/signing authority and production
   public-key registry (prefer KMS/HSM-backed Ed25519 signing); keep private keys
-  outside Git and PostgreSQL. No production signer or key is configured by this
-  PR, so translation remains unavailable until a trusted registry is supplied.
+  outside Git and PostgreSQL. The signer must resolve the canonical provider/item/
+  revision from the trusted source store and compute the exact source-text digest
+  itself; it must never sign a caller-supplied hash without independently checking
+  the underlying revision. No production signer or key is configured by this PR,
+  so translation remains unavailable until a trusted registry is supplied.
 - Deploy the writer as an isolated service with its own database LOGIN role and
   only the trusted public-key registry; keep its credentials out of the read API.
   The database role split reduces accidental/direct writes from other services,
