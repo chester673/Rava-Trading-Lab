@@ -314,6 +314,85 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         login_role,
                     )
 
+
+    async def test_authority_login_appends_metadata_only_rejections_through_restricted_function(self):
+        import asyncpg
+
+        event_id = uuid4()
+        route_template = "/internal/v1/rights-decisions"
+        correlation_id = f"audit-{uuid4().hex}"
+        async with self.authority_pool.acquire() as connection:
+            identity = await connection.fetchval("SELECT current_user::text")
+            self.assertEqual(identity, self.runtime_login_roles[0][0])
+            await connection.execute(
+                """
+                SELECT public.rni_append_security_audit_rejection_v1(
+                    $1::uuid, $2::text, $3::text, $4::integer,
+                    $5::text, $6::text, $7::text
+                )
+                """,
+                event_id, route_template, "POST", 413,
+                "payload_too_large", "person:integration", correlation_id,
+            )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchrow(
+                    "SELECT * FROM public.rni_security_audit_events WHERE event_id = $1",
+                    event_id,
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "INSERT INTO public.rni_security_audit_events "
+                    "(event_id, route_template, http_method, http_status, reason_code, "
+                    "actor_id, correlation_id) VALUES ($1,$2,'POST',413,'payload_too_large',"
+                    "'person:integration',$3)",
+                    uuid4(), route_template, correlation_id,
+                )
+
+        async with self.pool.acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                SELECT event_id, route_template, http_method, http_status,
+                       reason_code, actor_id, correlation_id
+                  FROM public.rni_security_audit_events
+                 WHERE event_id = $1
+                """,
+                event_id,
+            )
+            self.assertIsNotNone(row)
+            self.assertEqual(str(row["event_id"]), str(event_id))
+            self.assertEqual(row["route_template"], route_template)
+            self.assertEqual(row["http_method"], "POST")
+            self.assertEqual(row["http_status"], 413)
+            self.assertEqual(row["reason_code"], "payload_too_large")
+            self.assertEqual(row["actor_id"], "person:integration")
+            self.assertEqual(row["correlation_id"], correlation_id)
+            with self.assertRaises(asyncpg.ObjectNotInPrerequisiteStateError):
+                await connection.execute(
+                    "UPDATE public.rni_security_audit_events "
+                    "SET reason_code = 'internal_error' WHERE event_id = $1",
+                    event_id,
+                )
+            with self.assertRaises(asyncpg.ObjectNotInPrerequisiteStateError):
+                await connection.execute(
+                    "DELETE FROM public.rni_security_audit_events WHERE event_id = $1",
+                    event_id,
+                )
+            with self.assertRaises(asyncpg.ObjectNotInPrerequisiteStateError):
+                await connection.execute("TRUNCATE public.rni_security_audit_events")
+
+        async with self.authority_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.CheckViolationError):
+                await connection.execute(
+                    """
+                    SELECT public.rni_append_security_audit_rejection_v1(
+                        $1::uuid, $2::text, $3::text, $4::integer,
+                        $5::text, $6::text, $7::text
+                    )
+                    """,
+                    uuid4(), "/internal/v1/rights-decisions/" + "secret",
+                    "POST", 413, "payload_too_large", None, correlation_id,
+                )
+
     def record(self, item_id, revision_id="rev-1", sequence=1, supersedes=None):
         return {
             "provider_id": self.provider_id,
