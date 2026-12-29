@@ -16,9 +16,11 @@ BEGIN
 END;
 $$;
 
--- The SECURITY DEFINER owner needs name resolution, not schema object creation.
-GRANT USAGE ON SCHEMA public TO rni_schema_owner;
+-- PostgreSQL requires CREATE on the containing schema during ownership transfer.
+-- Keep the privilege limited to this bootstrap statement and revoke it immediately.
+GRANT USAGE, CREATE ON SCHEMA public TO rni_schema_owner;
 ALTER TABLE public.rni_news_translations OWNER TO rni_schema_owner;
+REVOKE CREATE ON SCHEMA public FROM rni_schema_owner;
 
 REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO rni_translation_writer, rni_translation_reader;
