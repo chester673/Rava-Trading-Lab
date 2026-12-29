@@ -58,7 +58,7 @@ GRANT EXECUTE ON FUNCTION public.rni_append_rights_decision_v1(
 ) TO rni_rights_authority_writer;
 GRANT EXECUTE ON FUNCTION public.rni_revoke_rights_decision_v1(TEXT,INTEGER,TEXT,TEXT,TEXT)
     TO rni_rights_authority_writer;
-GRANT EXECUTE ON FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
+GRANT EXECUTE ON FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
     TO rni_rights_authority_writer;
 
 GRANT USAGE ON SCHEMA public TO rni_news_ingestion_writer;
