@@ -58,7 +58,7 @@ class KmsRightsSignerTests(unittest.IsolatedAsyncioTestCase):
         kms = FakeKmsClient(
             response if response is not None else KmsSignatureResponse(self.key_id, self.signature)
         )
-        return KmsRightsSigner(kms, registry, self.key_id), registry, kms
+        return KmsRightsSigner(\n            kms, registry, self.key_id, hashlib.sha256(\n                (self.public_key if public_key is None else public_key)\n            ).hexdigest()\n        ), registry, kms
 
     async def test_valid_kms_signature_is_independently_verified(self):
         signer, registry, kms = self._signer()
@@ -128,6 +128,38 @@ class KmsRightsSignerTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(RightsSigningError):
                     await signer.sign_dsse_pae(message)
         self.assertEqual(kms.calls, [])
+
+
+    async def test_registry_key_substitution_fails_pinned_fingerprint_check(self):
+        other_private = Ed25519PrivateKey.generate()
+        other_public = other_private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        registry = FakeKeyRegistry(TrustedKeyVersion(
+            self.key_id, other_public, "active", "Ed25519"
+        ))
+        kms = FakeKmsClient(KmsSignatureResponse(
+            self.key_id, other_private.sign(self.message)
+        ))
+        signer = KmsRightsSigner(
+            kms, registry, self.key_id, hashlib.sha256(self.public_key).hexdigest()
+        )
+        with self.assertRaises(RightsSigningError):
+            await signer.sign_dsse_pae(self.message)
+        self.assertEqual(kms.calls, [])
+
+    async def test_key_registry_revocation_takes_effect_without_restarting_signer(self):
+        signer, registry, kms = self._signer()
+        await signer.sign_dsse_pae(self.message)
+        registry.record = TrustedKeyVersion(
+            self.key_id, self.public_key, "revoked", "Ed25519"
+        )
+        with self.assertRaises(RightsSigningError):
+            await signer.sign_dsse_pae(self.message)
+        self.assertEqual(len(kms.calls), 1)
+
+    async def test_unexpected_kms_response_type_is_rejected(self):
+        signer, _, _ = self._signer(response={"key_version_id": self.key_id, "signature": self.signature})
+        with self.assertRaises(RightsSigningError):
+            await signer.sign_dsse_pae(self.message)
 
     async def test_kms_unavailability_fails_closed(self):
         signer, _, _ = self._signer(response=TimeoutError("kms unavailable"))
