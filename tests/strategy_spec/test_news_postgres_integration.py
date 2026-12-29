@@ -87,7 +87,7 @@ from rights_attestation import verify_translation_rights_attestation_v1, verify_
 
 
 
-def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision", operation_kind="provider_translation", issued_at="2020-01-01T00:00:00Z", expires_at="2099-01-01T00:00:00Z", approver_id="integration-v1-approver"):
+def _test_rights_attestation_v2(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision", operation_kind="provider_translation", issued_at="2020-01-01T00:00:00Z", expires_at="2099-01-01T00:00:00Z", approver_id="integration-v1-approver"):
     payload_type = b"application/vnd.in-toto+json"
     identity = source_subject_name(provider_id, item_id, revision_id)
     statement = {
@@ -1032,7 +1032,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             health=self.health(), expected_cursor=None,
         )
         fields = canonical_source_fields(source["headline"], source["body"])
-        attestation = _test_rights_attestation_v1(
+        attestation = _test_rights_attestation_v2(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256,
         )
@@ -1266,7 +1266,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         now = datetime.now(timezone.utc)
         issued_at = now - timedelta(minutes=1)
         expires_at = now + timedelta(hours=1)
-        envelope = _test_rights_attestation_v1(
+        envelope = _test_rights_attestation_v2(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256, decision_id=decision_id,
             operation_kind="provider_translation",
@@ -1376,7 +1376,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         now = datetime.now(timezone.utc)
         issued_at = now - timedelta(minutes=1)
         expires_at = now + timedelta(hours=1)
-        envelope = _test_rights_attestation_v1(
+        envelope = _test_rights_attestation_v2(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256, decision_id=decision_id,
             operation_kind=operation_kind,
@@ -1462,7 +1462,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         fields = canonical_source_fields(source["headline"], source["body"])
         decision_id = f"db-kind-{uuid4().hex}"
-        envelope = _test_rights_attestation_v1(
+        envelope = _test_rights_attestation_v2(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256, decision_id=decision_id,
             operation_kind="provider_translation",
@@ -1561,7 +1561,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await PostgresRightsDecisionStore(self.authority_pool).append_decision_version(
             correction_decision
         )
-        correction_envelope = _test_rights_attestation_v1(
+        correction_envelope = _test_rights_attestation_v2(
             self.provider_id, item_id, "rev-1",
             request.source_title_hash, request.source_body_hash,
             decision_id=correction_decision.decision_id,
@@ -2002,7 +2002,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             health=self.health(), expected_cursor=None,
         )
         fields = canonical_source_fields(source["headline"], source["body"])
-        attestation = _test_rights_attestation_v1(
+        attestation = _test_rights_attestation_v2(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256,
         )
