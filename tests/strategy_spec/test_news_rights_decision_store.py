@@ -251,6 +251,10 @@ class _FakeConnection:
     async def fetchrow(self, query, *args):
         return None
 
+    async def fetchval(self, query, *args):
+        self.calls.append((query, args))
+        return 1
+
 
 class _BlockingAcquire:
     def __init__(self, gate, connection):
@@ -295,12 +299,12 @@ class RightsDecisionSnapshotTests(unittest.IsolatedAsyncioTestCase):
         gate.release.set()
         self.assertEqual(await pending, 1)
 
-        insert_args = next(
+        function_args = next(
             args for query, args in connection.calls
-            if "INSERT INTO rni_rights_decisions" in query
+            if "rni_append_rights_decision_v1" in query
         )
-        persisted_rights = json.loads(insert_args[9])
-        persisted_scope = json.loads(insert_args[10])
+        persisted_rights = json.loads(function_args[8])
+        persisted_scope = json.loads(function_args[9])
         self.assertEqual(persisted_rights["translation"], "permitted")
         self.assertEqual(persisted_scope["target_language"], "fa")
 
