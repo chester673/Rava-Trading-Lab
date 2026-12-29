@@ -87,7 +87,7 @@ from rights_attestation import verify_translation_rights_attestation_v1, verify_
 
 
 
-def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision", operation_kind="provider_translation", issued_at="2020-01-01T00:00:00Z", expires_at="2099-01-01T00:00:00Z"):
+def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision", operation_kind="provider_translation", issued_at="2020-01-01T00:00:00Z", expires_at="2099-01-01T00:00:00Z", approver_id="integration-v1-approver"):
     payload_type = b"application/vnd.in-toto+json"
     identity = source_subject_name(provider_id, item_id, revision_id)
     statement = {
@@ -103,7 +103,7 @@ def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, b
             "authorization_document_ref": "urn:test:license:title-body",
             "scope": {"action": "translate", "target_language": "fa", "operation_kind": operation_kind},
             "target_language": "fa",
-            "approver_id": "integration-v1-approver",
+            "approver_id": approver_id,
             "issued_at": issued_at,
             "expires_at": expires_at,
             "rights_classification": {
@@ -1568,6 +1568,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             operation_kind="human_correction",
             issued_at=issued_at.isoformat().replace("+00:00", "Z"),
             expires_at=expires_at.isoformat().replace("+00:00", "Z"),
+            approver_id="human-correction-approver",
         )
         correction_permit = await service.issue(
             correction_decision.decision_id,
