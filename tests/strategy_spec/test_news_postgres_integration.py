@@ -780,5 +780,42 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
+    async def test_v1_translation_rejects_incomplete_title_body_pair(self):
+        import asyncpg
+
+        item_id = "story-incomplete-title-body"
+        source_hash = "c" * 64
+        await self.repository.commit_batch(
+            self.provider_id, [self.record(item_id)], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        attestation = _test_rights_attestation(
+            self.provider_id, item_id, "rev-1", source_hash
+        )
+        async with self.writer_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.CheckViolationError):
+                await connection.execute(
+                    """
+                    INSERT INTO rni_news_translations (
+                        translation_id, idempotency_key, source_id, provider_id,
+                        provider_item_id, source_revision, source_text_hash,
+                        source_language, target_language, translated_text,
+                        engine_id, engine_version, glossary_version, translated_at,
+                        quality_status, review_status, revision, rights_attestation,
+                        source_contract_version, source_title_hash
+                    )
+                    VALUES (
+                        $1, $2, $3, $4, $5, 'rev-1', $6, 'en', 'fa', 'ترجمه',
+                        'fixture', '1', 'fa-1', $7, 'integrity_passed',
+                        'pending', 1, $8::jsonb, 'rni-canonical-source-v1', $9
+                    )
+                    """,
+                    uuid4(), "d" * 64, f"{self.provider_id}:{item_id}",
+                    self.provider_id, item_id, source_hash,
+                    datetime(2026, 12, 29, 1, 0, tzinfo=timezone.utc),
+                    attestation, "e" * 64,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
