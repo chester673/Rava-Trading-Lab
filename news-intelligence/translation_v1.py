@@ -256,11 +256,24 @@ async def append_human_correction_fields(
         new_predicate = new_statement["predicate"]
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise PermissionError("could not establish prior and current rights decision lineage") from exc
-    if (
-        new_predicate.get("decision_id") == previous_predicate.get("decision_id")
-        or new_predicate.get("issued_at") == previous_predicate.get("issued_at")
-    ):
+    if new_predicate.get("decision_id") == previous_predicate.get("decision_id"):
         raise PermissionError("human correction requires a new rights decision and attestation")
+    try:
+        new_issued = datetime.fromisoformat(
+            new_predicate["issued_at"].replace("Z", "+00:00")
+        )
+        previous_translation_time = datetime.fromisoformat(
+            previous.translated_at.replace("Z", "+00:00")
+        )
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise PermissionError("human correction rights timestamps are invalid") from exc
+    if (
+        new_issued.tzinfo is None or new_issued.utcoffset() is None
+        or previous_translation_time.tzinfo is None
+        or previous_translation_time.utcoffset() is None
+        or new_issued <= previous_translation_time
+    ):
+        raise PermissionError("human correction rights must be issued after the prior translation");
     if (
         not isinstance(corrected_title, str) or not corrected_title.strip()
         or not isinstance(corrected_body, str) or not corrected_body.strip()
