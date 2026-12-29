@@ -7,6 +7,11 @@ ALTER TABLE public.rni_translation_provider_operations
     ADD COLUMN IF NOT EXISTS operation_kind TEXT
     CHECK (operation_kind IS NULL OR operation_kind IN ('provider_translation','human_correction'));
 
+COMMENT ON COLUMN public.rni_translation_permits.operation_kind IS
+    'Immutable signed operation kind; NULL is legacy-only and cannot be consumed or finalized.';
+COMMENT ON COLUMN public.rni_translation_provider_operations.operation_kind IS
+    'Immutable permit-derived operation kind; NULL is legacy-only and cannot be dispatched or finalized.';
+
 CREATE OR REPLACE FUNCTION public.rni_guard_translation_permit_update()
 RETURNS trigger LANGUAGE plpgsql AS $fn$
 BEGIN
