@@ -74,8 +74,10 @@ BEGIN
 
     IF ARRAY(SELECT jsonb_object_keys(p_artifact) ORDER BY 1) IS DISTINCT FROM ARRAY[
         'body_quality_status','body_review_status','engine_id','engine_version',
-        'glossary_version','idempotency_key','reviewer_id','revision','source_id',
-        'source_language','supersedes_translation_id','title_quality_status',
+        'glossary_version','idempotency_key','provider_id','provider_item_id',
+        'reviewer_id','revision','source_body_hash','source_contract_version',
+        'source_id','source_language','source_revision','source_title_hash',
+        'supersedes_translation_id','target_language','title_quality_status',
         'title_review_status','translated_at','translated_body','translated_title',
         'translation_id'
     ]::TEXT[] THEN
@@ -84,8 +86,17 @@ BEGIN
     END IF;
 
     IF p_artifact->>'idempotency_key' IS DISTINCT FROM p_operation_id
+       OR p_artifact->>'provider_id' IS DISTINCT FROM v_permit.provider_id
+       OR p_artifact->>'provider_item_id' IS DISTINCT FROM v_permit.provider_item_id
+       OR p_artifact->>'source_revision' IS DISTINCT FROM v_permit.source_revision
+       OR p_artifact->>'source_contract_version' IS DISTINCT FROM v_permit.source_contract_version
+       OR p_artifact->>'source_title_hash' IS DISTINCT FROM v_permit.source_title_hash
+       OR p_artifact->>'source_body_hash' IS DISTINCT FROM v_permit.source_body_hash
+       OR p_artifact->>'target_language' IS DISTINCT FROM v_permit.target_language
        OR p_artifact->>'source_id' IS DISTINCT FROM
             (v_permit.provider_id || ':' || v_permit.provider_item_id)
+       OR jsonb_typeof(p_artifact->'translated_title') NOT IN ('string','null')
+       OR jsonb_typeof(p_artifact->'translated_body') NOT IN ('string','null')
        OR p_artifact->>'source_language' IS NULL
        OR btrim(p_artifact->>'source_language') = ''
        OR p_artifact->>'engine_id' IS NULL OR btrim(p_artifact->>'engine_id') = ''
@@ -139,6 +150,9 @@ BEGIN
         ELSE 'pending' END;
 
     v_revision := (p_artifact->>'revision')::INTEGER;
+    IF v_revision IS NULL THEN
+        RAISE EXCEPTION 'translation revision is required' USING ERRCODE = '22023';
+    END IF;
     v_supersedes := NULLIF(p_artifact->>'supersedes_translation_id', '')::UUID;
     IF v_revision < 1
        OR (v_revision = 1 AND v_supersedes IS NOT NULL)
@@ -171,6 +185,13 @@ BEGIN
          WHERE translation_id = v_permit.translation_id;
         IF NOT FOUND
            OR v_existing.idempotency_key <> p_operation_id
+           OR v_existing.provider_id <> v_permit.provider_id
+           OR v_existing.provider_item_id <> v_permit.provider_item_id
+           OR v_existing.source_revision <> v_permit.source_revision
+           OR v_existing.source_contract_version <> v_permit.source_contract_version
+           OR v_existing.source_title_hash <> v_permit.source_title_hash
+           OR v_existing.source_body_hash <> v_permit.source_body_hash
+           OR v_existing.target_language <> v_permit.target_language
            OR v_existing.source_id <> p_artifact->>'source_id'
            OR v_existing.source_language <> p_artifact->>'source_language'
            OR v_existing.translated_title IS DISTINCT FROM v_title
