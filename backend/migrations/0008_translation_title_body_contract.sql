@@ -15,6 +15,28 @@ ALTER TABLE rni_news_translations
     ADD COLUMN IF NOT EXISTS title_review_status TEXT NULL,
     ADD COLUMN IF NOT EXISTS body_review_status TEXT NULL;
 
+-- V1 uses translated_title/body, never a fabricated combined translated_text.
+ALTER TABLE rni_news_translations
+    DROP CONSTRAINT IF EXISTS rni_news_translations_text_status_ck;
+
+ALTER TABLE rni_news_translations
+    ADD CONSTRAINT rni_news_translations_text_status_ck
+    CHECK (
+        (
+            source_contract_version = 'rni-canonical-source-v1'
+            AND source_text_hash IS NULL
+            AND translated_text IS NULL
+        )
+        OR
+        (
+            source_contract_version IS NULL
+            AND (
+                (quality_status = 'unavailable' AND translated_text IS NULL)
+                OR (quality_status <> 'unavailable' AND translated_text IS NOT NULL)
+            )
+        )
+    ) NOT VALID;
+
 -- No default is assigned during the compatibility rollout. The v1 writer must
 -- explicitly set the contract marker and supply both complete fields. The
 -- legacy writer remains identifiable by NULL until that path is retired.
