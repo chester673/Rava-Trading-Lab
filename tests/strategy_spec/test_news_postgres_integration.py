@@ -1534,6 +1534,11 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         conflicting = replace(artifact, translated_body="محتوای متفاوت")
         with self.assertRaises(asyncpg.UniqueViolationError):
             await repository.append_translation_v1(conflicting, permit=permit)
+
+        conflicting_identity = replace(artifact, translation_id=str(uuid4()))
+        with self.assertRaises(asyncpg.UniqueViolationError):
+            await repository.append_translation_v1(conflicting_identity, permit=permit)
+
         async with self.pool.acquire() as connection:
             row = await connection.fetchrow(
                 "SELECT translated_body FROM rni_news_translations WHERE idempotency_key = $1",
