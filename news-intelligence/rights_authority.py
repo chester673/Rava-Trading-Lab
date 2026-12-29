@@ -4,11 +4,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import inspect
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Mapping, Protocol
 
 from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
+from rights_signer import RightsSignature
 
 from rights_attestation import (
     PAYLOAD_TYPE,
