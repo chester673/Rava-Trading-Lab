@@ -181,7 +181,7 @@ BEGIN
        OR p_source_title_hash IS NULL OR p_source_title_hash !~ '^[0-9a-f]{64}$'
        OR p_source_body_hash IS NULL OR p_source_body_hash !~ '^[0-9a-f]{64}$'
        OR p_target_language IS NULL OR btrim(p_target_language) = ''
-       OR p_operation_kind IS NULL OR p_operation_kind NOT IN ('provider_translation','human_correction')
+       OR p_operation_kind IS NULL OR p_operation_kind IS NULL OR p_operation_kind NOT IN ('provider_translation','human_correction')
        OR p_attestation_sha256 IS NULL OR p_attestation_sha256 !~ '^[0-9a-f]{64}$'
        OR p_signer_key_id IS NULL OR btrim(p_signer_key_id) = ''
        OR p_attestation_envelope IS NULL OR jsonb_typeof(p_attestation_envelope) <> 'object'
