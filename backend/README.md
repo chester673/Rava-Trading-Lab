@@ -62,8 +62,10 @@ available for a separately authorized retention/takedown process.
 The integrity gate protects numeric/date/currency tokens, explicit entity names
 and glossary-controlled economic event labels. Passing that gate is not proof
 of semantic translation quality. Automated translations remain pending review.
-No translation provider is selected or enabled, and no content may be
-translated or stored unless the provider rights gate explicitly permits it.
+No translation provider is selected or enabled. Internal translation requires
+explicit collection, storage, internal-research and translation rights for the
+exact source revision; display and redistribution are separate delivery rights.
+No content may be translated or stored unless the rights gate explicitly permits it.
 
 ## RNI instrument master and relevance persistence
 
