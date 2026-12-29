@@ -1775,6 +1775,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
         )
+        self.assertTrue(await service.begin_provider_dispatch(artifact.idempotency_key))
         await repository.append_translation_v1(artifact, permit=permit)
         operation = await service.get_provider_operation_status(artifact.idempotency_key)
         self.assertEqual(operation.state, "finalized")
