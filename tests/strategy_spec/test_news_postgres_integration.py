@@ -39,8 +39,8 @@ def _test_rights_attestation(provider_id, item_id, revision_id, source_hash, tar
             "scope": {"action": "translate", "target_language": target_language},
             "target_language": target_language,
             "approver_id": "integration-test-approver",
-            "issued_at": "2020-01-01T00:00:00Z",
-            "expires_at": "2099-01-01T00:00:00Z",
+            "issued_at": issued_at,
+            "expires_at": expires_at,
             "rights_classification": {
                 "collection": "permitted", "storage": "permitted",
                 "internal_research": "permitted", "translation": "permitted",
@@ -73,7 +73,7 @@ from postgres_repository import PostgresNewsRepository, StaleCheckpointError
 from translation import TranslationArtifact
 from translation_repository import PostgresTranslationRepository
 from source_contract import canonical_source_fields
-from translation_v1 import TranslationFieldsArtifact, TranslationFieldsRequest
+from translation_v1 import TranslationFieldsArtifact, TranslationFieldsRequest, append_human_correction_fields
 from rights_decision_store import RightsDecisionRecord, PostgresRightsDecisionStore
 from translation_permit_service import PostgresTranslationPermitService
 from translation_repository_v1 import PostgresTranslationV1Repository
@@ -87,7 +87,7 @@ from rights_attestation import verify_translation_rights_attestation_v1, verify_
 
 
 
-def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision", operation_kind="provider_translation"):
+def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision", operation_kind="provider_translation", issued_at="2020-01-01T00:00:00Z", expires_at="2099-01-01T00:00:00Z"):
     payload_type = b"application/vnd.in-toto+json"
     identity = source_subject_name(provider_id, item_id, revision_id)
     statement = {
@@ -1463,6 +1463,84 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 artifact.idempotency_key,
             )
         self.assertEqual(state, "claimed")
+
+    async def test_human_correction_finalizes_from_claimed_with_fresh_decision_and_lineage(self):
+        import asyncio
+        from dataclasses import replace
+        from translation_v1 import _correction_key
+
+        item_id = "story-human-correction-finalizes"
+        artifact, provider_permit, _, request, _, service, decision = await self._build_consumed_v1_permit_fixture(
+            item_id
+        )
+        self.assertTrue(await service.begin_provider_dispatch(artifact.idempotency_key))
+        repository = PostgresTranslationV1Repository(
+            self.writer_pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+        )
+        previous = await repository.append_translation_v1(artifact, permit=provider_permit)
+        source = self.record(item_id)
+        corrected_title = "عنوان بازبینی‌شده"
+        corrected_body = "متن بازبینی‌شده"
+        correction_key = _correction_key(
+            previous, corrected_title, corrected_body, "human-reviewer-1"
+        )
+
+        await asyncio.sleep(0.2)
+        issued_at = datetime.now(timezone.utc) - timedelta(milliseconds=100)
+        expires_at = issued_at + timedelta(hours=1)
+        correction_decision = replace(
+            decision,
+            decision_id=f"correction-{uuid4().hex}",
+            approver_id="human-correction-approver",
+            scope={
+                "action": "translate",
+                "target_language": "fa",
+                "operation_kind": "human_correction",
+            },
+            issued_at=issued_at,
+            expires_at=expires_at,
+            correlation_id=f"correction-decision-{uuid4().hex}",
+        )
+        await PostgresRightsDecisionStore(self.authority_pool).append_decision_version(
+            correction_decision
+        )
+        correction_envelope = _test_rights_attestation_v1(
+            self.provider_id, item_id, "rev-1",
+            request.source_title_hash, request.source_body_hash,
+            decision_id=correction_decision.decision_id,
+            operation_kind="human_correction",
+            issued_at=issued_at.isoformat().replace("+00:00", "Z"),
+            expires_at=expires_at.isoformat().replace("+00:00", "Z"),
+        )
+        correction_permit = await service.issue(
+            correction_decision.decision_id,
+            correction_key,
+            request,
+            correction_envelope,
+            operation_kind="human_correction",
+            actor_id="integration-rights-authority",
+            correlation_id=f"correction-permit-{uuid4().hex}",
+        )
+        corrected = await append_human_correction_fields(
+            repository,
+            previous,
+            title_text=source["headline"],
+            body_text=source["body"],
+            corrected_title=corrected_title,
+            corrected_body=corrected_body,
+            reviewer_id="human-reviewer-1",
+            now=issued_at + timedelta(milliseconds=100),
+            rights_attestation=correction_envelope,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+            permit_service=service,
+            permit=correction_permit,
+        )
+        status = await service.get_provider_operation_status(correction_key)
+        self.assertEqual(corrected.revision, previous.revision + 1)
+        self.assertEqual(corrected.reviewer_id, "human-reviewer-1")
+        self.assertEqual(status.operation_kind, "human_correction")
+        self.assertEqual(status.state, "finalized")
 
     async def test_human_correction_permit_cannot_claim_provider_dispatch(self):
         artifact, permit, _, _, _, service, _ = await self._build_consumed_v1_permit_fixture(
