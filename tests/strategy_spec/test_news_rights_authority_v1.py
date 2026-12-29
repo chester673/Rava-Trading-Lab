@@ -23,6 +23,7 @@ class Decision:
     provider_id: str
     provider_item_id: str
     source_revision: str
+    source_contract_version: str
     source_title_hash: str
     source_body_hash: str
     authorization_document_ref: str
@@ -69,7 +70,7 @@ class RightsAuthorityV1Tests(unittest.IsolatedAsyncioTestCase):
         source = Source("provider", "story", "rev-1", title, body)
         decision = Decision(
             "decision-1", "approved", "provider", "story", "rev-1",
-            fields.title_sha256, fields.body_sha256, "urn:license:1", "approver-1",
+            "rni-canonical-source-v1", fields.title_sha256, fields.body_sha256, "urn:license:1", "approver-1",
             (now-timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
             (now+timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
             {"action": "translate", "target_language": "fa"},
