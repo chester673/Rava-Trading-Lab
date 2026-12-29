@@ -177,10 +177,10 @@ async def translate_fields(
     translated_title = translated_body = None
     title_quality = body_quality = "unavailable"
     title_review = body_review = "pending"
-    try:
-        result = await provider.translate_fields(request, title_text, body_text, glossary)
-    except Exception:
-        result = None
+    # A provider exception may occur after dispatch. Treat its outcome as
+    # ambiguous: preserve the consumed permit and require reconciliation rather
+    # than persisting a misleading "unavailable" result or inviting a replay.
+    result = await provider.translate_fields(request, title_text, body_text, glossary)
 
     if (
         isinstance(result, TranslationPair)
