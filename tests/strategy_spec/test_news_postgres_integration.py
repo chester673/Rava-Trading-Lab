@@ -83,7 +83,7 @@ from canonical_source_resolver import PostgresCanonicalSourceResolver
 from rights_authority import RightsAttestationIssuer
 from kms_signer_adapter import KmsRightsSigner
 from rights_signer import KmsSignatureResponse, TrustedKeyVersion
-from rights_attestation import verify_translation_rights_attestation_v1
+from rights_attestation import verify_translation_rights_attestation_v1, verify_translation_rights_attestation_v2
 
 
 
@@ -96,12 +96,12 @@ def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, b
             {"name": identity + "/title", "digest": {"sha256": title_hash}},
             {"name": identity + "/body", "digest": {"sha256": body_hash}},
         ],
-        "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
+        "predicateType": "https://ravatronix.dev/attestations/news-rights/v2",
         "predicate": {
             "source_contract_version": "rni-canonical-source-v1",
             "decision_id": decision_id,
             "authorization_document_ref": "urn:test:license:title-body",
-            "scope": {"action": "translate", "target_language": "fa"},
+            "scope": {"action": "translate", "target_language": "fa", "operation_kind": "provider_translation"},
             "target_language": "fa",
             "approver_id": "integration-v1-approver",
             "issued_at": "2020-01-01T00:00:00Z",
@@ -281,7 +281,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "internal_research": "permitted", "translation": "permitted",
                 "display": "unknown", "redistribution": "prohibited",
             },
-            scope={"action": "translate", "target_language": "fa"},
+            scope={"action": "translate", "target_language": "fa", "operation_kind": "provider_translation"},
             authorization_document_ref="urn:test:full-chain-license",
             approver_id="integration-full-chain-approver",
             issued_at=now - timedelta(minutes=1),
@@ -1123,7 +1123,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "internal_research": "permitted", "translation": "permitted",
                 "display": "unknown", "redistribution": "prohibited",
             },
-            scope={"action": "translate", "target_language": "fa"},
+            scope={"action": "translate", "target_language": "fa", "operation_kind": "provider_translation"},
             authorization_document_ref="urn:test:license",
             approver_id="integration-approver",
             issued_at=now + timedelta(minutes=5),
@@ -1315,6 +1315,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         permit = await permit_service.issue(
             decision_id, operation_id, request, envelope,
+            operation_kind="provider_translation",
             actor_id="integration-rights-authority",
             correlation_id=f"permit-{uuid4().hex}",
         )
@@ -1416,7 +1417,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             correlation_id=f"permit-{uuid4().hex}",
         )
         if consume:
-            await service.consume(permit, request, envelope, operation_id=operation_id)
+            await service.consume(permit, request, envelope, operation_id=operation_id, operation_kind="provider_translation")
         return artifact, permit, decision_id, request, envelope, service, decision
 
     async def test_provider_operation_ledger_persists_operation_kind(self):
@@ -1532,7 +1533,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(1.1)
         with self.assertRaises(asyncpg.InsufficientPrivilegeError):
             await service.consume(
-                permit, request, envelope, operation_id=artifact.idempotency_key
+                permit, request, envelope, operation_id=artifact.idempotency_key, operation_kind="provider_translation"
             )
         async with self.pool.acquire() as connection:
             state = await connection.fetchval(
@@ -1594,7 +1595,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "story-finalize-before-revoke"
         )
         trusted = {"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY}
-        canonical = verify_translation_rights_attestation_v1(envelope, request, trusted)
+        canonical = verify_translation_rights_attestation_v2(envelope, request, trusted, operation_kind="provider_translation")
         envelope_json = json.loads(canonical)
         artifact_payload = {
             "translation_id": artifact.translation_id,
@@ -1700,7 +1701,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "story-concurrent-permit-consume", consume=False
         )
         results = await asyncio.gather(
-            service.consume(permit, request, envelope, operation_id=artifact.idempotency_key),
+            service.consume(permit, request, envelope, operation_id=artifact.idempotency_key, operation_kind="provider_translation"),
             service.consume(permit, request, envelope, operation_id=artifact.idempotency_key),
             return_exceptions=True,
         )
