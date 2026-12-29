@@ -118,8 +118,8 @@ source revision. SQL is parameterized. The HTTP module has no write routes,
 provider connector, strategy authorization or Trading Gateway access.
 
 Migration `0005_translation_source_identity.sql` adds exact provider/item
-foreign-key provenance to translation rows; `0006_translation_rights_attestation.sql`
-persists the signed rights envelope. PostgreSQL JSONB reads are decoded
+foreign-key provenance to translation rows; `0006_translation_rights_attestation.sql` persists the signed rights envelope;
+`0007_translation_attestation_shape.sql` tightens its DSSE envelope shape check. PostgreSQL JSONB reads are decoded
 explicitly for asyncpg's default text representation.
 
 Before deployment, run `backend/ops/rni_translation_roles.sql` as a DBA after
