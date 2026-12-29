@@ -1,4 +1,4 @@
--- Run as DBA after migration 0013 and backend/ops/rni_translation_roles.sql.
+-- Run as DBA after migrations 0013 and 0015 and backend/ops/rni_translation_roles.sql.
 -- The Rights Authority receives SELECT plus narrow SECURITY DEFINER write capabilities.
 DO $$
 BEGIN
@@ -37,9 +37,9 @@ ALTER FUNCTION public.rni_append_rights_decision_v1(
 ) OWNER TO rni_schema_owner;
 ALTER FUNCTION public.rni_revoke_rights_decision_v1(TEXT,INTEGER,TEXT,TEXT,TEXT)
     OWNER TO rni_schema_owner;
-ALTER FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
+ALTER FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT)
     OWNER TO rni_schema_owner;
-ALTER FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
+ALTER FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
     OWNER TO rni_schema_owner;
 ALTER FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
     OWNER TO rni_schema_owner;
