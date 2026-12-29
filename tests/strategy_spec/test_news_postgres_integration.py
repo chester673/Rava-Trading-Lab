@@ -104,8 +104,8 @@ def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, b
             "scope": {"action": "translate", "target_language": "fa", "operation_kind": operation_kind},
             "target_language": "fa",
             "approver_id": "integration-v1-approver",
-            "issued_at": "2020-01-01T00:00:00Z",
-            "expires_at": "2099-01-01T00:00:00Z",
+            "issued_at": issued_at,
+            "expires_at": expires_at,
             "rights_classification": {
                 "collection": "permitted", "storage": "permitted",
                 "internal_research": "permitted", "translation": "permitted",
