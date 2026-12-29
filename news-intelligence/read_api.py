@@ -350,11 +350,21 @@ class NewsReadService:
                 "suppression_reason": reason, "candidate": candidate,
             })
 
+        if unattributed_suppressed_count:
+            # An artifact that cannot be assigned to a trustworthy lineage may
+            # be a newer/corrupt head. Block every candidate rather than risk
+            # presenting an older artifact as current.
+            for lineage in lineages:
+                lineage["head_state"] = "suppressed"
+                lineage["suppression_reason"] = "unattributed_artifact_present"
+                lineage["candidate"] = None
+
         return {
             "schema_version": "rni-translation-lineages-v1",
             "source_revision": source_revision,
             "lineages": lineages,
             "unattributed_suppressed_count": unattributed_suppressed_count,
+            "selection_blocked": bool(unattributed_suppressed_count),
         }
 
 
