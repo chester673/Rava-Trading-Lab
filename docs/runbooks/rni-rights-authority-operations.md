@@ -1,7 +1,7 @@
 # RNI Rights Authority Operations Runbook
 
 **Status:** deployment-planning draft; not production authorization  
-**Applies to:** PR #14 Rights Authority control plane, migrations 0009–0015, and the internal Rights Authority API.
+**Applies to:** PR #14 Rights Authority control plane, migrations 0009–0016, and the internal Rights Authority API.
 
 This runbook defines vendor-neutral operational controls. It intentionally contains
 no production endpoints, passwords, private keys, KMS identifiers, provider
@@ -37,7 +37,7 @@ rehearsal and record the approved change window.
 2. Take an encrypted database backup and verify that the restore procedure is
    available. Keep database credentials and encryption keys in the approved
    external secret-management system.
-3. Apply migrations 0001–0015 in lexical order using the controlled migration
+3. Apply migrations 0001–0016 in lexical order using the controlled migration
    identity. Record each applied migration in the deployment migration ledger.
 4. Run backend/ops/rni_translation_roles.sql, then
    backend/ops/rni_rights_authority_roles.sql, using the controlled DBA session.
@@ -217,12 +217,19 @@ The API emits metadata-only action logs. Neither path may contain source text,
 translated text, provider payloads, authorization-document contents, DSSE
 payload bytes, signatures, private-key material, passwords or bearer tokens.
 
-The current API does not provide a durable rejection ledger for every malformed
-or unauthenticated request. Before production, add a restricted durable
-metadata-only audit sink for those attempts, with bounded/sanitized fields,
-retention policy, alerting and access review. Do not log request bodies to
-achieve this. The audit sink must not become an alternate path for storing
-article content or credentials.
+The API now appends rejected-request metadata through the restricted PostgreSQL
+function `rni_append_security_audit_rejection_v1` into the append-only
+`rni_security_audit_events` table (migration 0016). The schema accepts only
+allowlisted route templates, HTTP method/status, standardized reason code,
+validated actor metadata and a safe correlation ID. It has no request-body,
+query-string, raw-path, header or content fields. The Rights Authority LOGIN
+cannot read or directly mutate the table; it can invoke only the narrow append
+function. The middleware replaces a rejected response with a generic 503 if
+the durable write fails. This is a CI-verified adapter and schema contract,
+not a production deployment. Production still requires retention policy,
+monitoring/alerting, access review and an independently protected export or
+immutable external sink. PostgreSQL superusers and physical database owners
+remain outside the append-only trigger threat boundary.
 
 ## 10. Production go/no-go checklist
 
