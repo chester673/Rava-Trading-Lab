@@ -35,7 +35,7 @@ Historical PR #12 baseline note: the original deployment sequence
 used the translation-role bootstrap after migration 0008 and created three
 NOLOGIN groups. That sequence is superseded on the current PR #14 branch.
 For the current Rights Authority control plane, do not stop at migration 0008
-or run only the original role bootstrap. Apply migrations 0009–0015 and follow
+or run only the original role bootstrap. Apply migrations 0009–0016 and follow
 the two-script bootstrap plus dedicated LOGIN membership procedure in the
 RNI Rights Authority control-plane section below. That newer procedure is
 authoritative for this branch and includes separate Rights Authority,
@@ -175,7 +175,7 @@ database integration results remain the verification gate; these changes do not
 provision production rights adapters, signer keys, or translation providers.
 
 
-## RNI Rights Authority control plane (migrations 0009–0015)
+## RNI Rights Authority control plane (migrations 0009–0016)
 
 The current rights-authority branch extends the 0001–0008 baseline above. After
 migration 0008, apply migrations 0009 through 0015 in lexical order:
@@ -186,6 +186,7 @@ migration 0008, apply migrations 0009 through 0015 in lexical order:
 - 0013_rni_rights_authority_write_boundary.sql — narrow SECURITY DEFINER decision/permit functions and least-privilege authority grants.
 - 0014_rni_translation_provider_operation_ledger.sql — durable claimed/dispatching/finalized operation metadata.
 - 0015_rni_translation_operation_kind.sql — signed v2 operation-kind binding and provider-versus-human-correction state rules.
+- 0016_rni_security_audit_events.sql — append-only metadata-only rejection ledger and a restricted SECURITY DEFINER append function; the Rights Authority runtime role receives EXECUTE only, not direct table access.
 
 After migrations, run backend/ops/rni_translation_roles.sql first and
 backend/ops/rni_rights_authority_roles.sql second, using a controlled DBA
@@ -223,8 +224,10 @@ the app can be constructed:
   approve or revoke. Approval resource metadata includes provider, item, exact
   source revision, decision series, target language and operation kind;
   revocation metadata includes the exact decision ID and version.
-- authorize_permit_issuer(principal) — checks the service's permit issuance
-  entitlement.
+- authorize_permit_issuer(principal, action, resource) — checks the service's
+  resource-scoped permit issuance entitlement. The resource binds the exact
+  decision/operation/source revision, independent hashes, languages and
+  operation kind; service-wide permission alone is insufficient.
 - A decision store, v2 attestation issuer and permit service.
 
 The current POST-only routes are:
@@ -251,9 +254,17 @@ Request bodies are JSON and capped at 64 KiB. Application logs contain only
 action/outcome/actor/correlation metadata; they must never contain source or
 translation text, authorization-document contents, DSSE payloads, signatures,
 private-key material or credentials. Successful decision/permit state changes
-also use the PostgreSQL append-only audit ledger. Host operators must ship
-redacted metadata logs to a restricted sink and add durable audit coverage for
-malformed/unauthenticated requests before production.
+also use the PostgreSQL append-only audit ledger. Rejected HTTP requests are
+now recorded by the metadata-only `rni_security_audit_events` ledger introduced
+in migration 0016. The middleware stores only an allowlisted route template,
+method, status, standardized reason code, validated actor identifier and safe
+correlation ID; it never stores request bodies, query strings, raw paths or
+headers. The API uses `PostgresRejectionAuditSink`, which calls the restricted
+append function; runtime authority credentials have no direct table read/write
+privileges. A failed audit append replaces the rejection response with a
+generic 503. Production retention, monitoring, alerting, external immutable
+export and superuser/physical-owner threat controls remain separate deployment
+gates.
 
 The API implementation is an injected boundary only. It does not configure a
 real identity provider, KMS/HSM, production database, production approver
