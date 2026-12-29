@@ -227,7 +227,6 @@ class NewsReadService:
             source_fields = None
 
         rows_by_id: dict[str, dict[str, Any]] = {}
-        duplicate_ids: set[str] = set()
         unattributed_suppressed_count = 0
         for row in rows:
             if (
@@ -251,7 +250,6 @@ class NewsReadService:
                 unattributed_suppressed_count += 1
                 continue
             if translation_id in rows_by_id:
-                duplicate_ids.add(translation_id)
                 unattributed_suppressed_count += 1
                 continue
             rows_by_id[translation_id] = row
