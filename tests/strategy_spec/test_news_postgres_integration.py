@@ -28,7 +28,7 @@ def _test_rights_attestation(provider_id, item_id, revision_id, source_hash, tar
     statement = {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [{
-            "name": f"rni://{provider_id}/{item_id}/{revision_id}",
+            "name": source_subject_name(provider_id, item_id, revision_id),
             "digest": {"sha256": source_hash},
         }],
         "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
