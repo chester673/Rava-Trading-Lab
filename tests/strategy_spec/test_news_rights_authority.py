@@ -157,6 +157,17 @@ class RightsAttestationIssuerTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(self.signer.calls, [])
 
+        altered_source = FakeSourceResolver(CanonicalSourceRevision(
+            "provider", "item-1", "rev-7", "A different canonical source body."
+        ))
+        altered_issuer = RightsAttestationIssuer(self.store, altered_source, self.signer)
+        with self.assertRaises(PermissionError):
+            await altered_issuer.issue_translation_attestation(
+                self.decision.decision_id, self.request, now=self.now
+            )
+        self.assertEqual(altered_source.calls, [("provider", "item-1", "rev-7")])
+        self.assertEqual(self.signer.calls, [])
+
     async def test_issuer_refuses_decision_for_different_source_revision(self):
         wrong_decision = ApprovedDecision(**{
             **self.decision.__dict__, "source_revision": "rev-other"
