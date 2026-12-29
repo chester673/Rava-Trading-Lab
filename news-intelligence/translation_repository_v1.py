@@ -208,7 +208,7 @@ class PostgresTranslationV1Repository:
                     raise RuntimeError("v1 translation insert did not produce a readable row")
                 stored = _artifact(row)
                 comparable = (
-                    "source_id", "provider_id", "provider_item_id", "source_revision",
+                    "translation_id", "source_id", "provider_id", "provider_item_id", "source_revision",
                     "source_contract_version", "source_title_hash", "source_body_hash",
                     "source_language", "target_language", "translated_title", "translated_body",
                     "engine_id", "engine_version", "glossary_version",
