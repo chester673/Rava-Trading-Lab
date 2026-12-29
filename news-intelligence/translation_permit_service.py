@@ -22,6 +22,7 @@ class TranslationPermit:
     decision_id: str
     decision_version: int
     expires_at: datetime
+    operation_kind: str
 
 
 @dataclass(frozen=True)
@@ -141,6 +142,7 @@ class PostgresTranslationPermitService:
             decision_id=signed_decision_id,
             decision_version=int(row["decision_version"]),
             expires_at=expires_at,
+            operation_kind=signed_kind,
         )
 
     async def consume(
@@ -227,6 +229,8 @@ class PostgresTranslationPermitService:
             return None
         if row["state"] not in {"claimed", "dispatching", "finalized"}:
             raise RuntimeError("provider operation ledger returned an unknown state")
+        if row["operation_kind"] not in {"provider_translation", "human_correction"}:
+            raise RuntimeError("provider operation ledger has no valid signed operation kind")
         for field in ("created_at", "updated_at"):
             value = row[field]
             if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
