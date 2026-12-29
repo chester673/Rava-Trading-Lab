@@ -48,7 +48,8 @@ REVOKE CREATE ON SCHEMA public FROM rni_schema_owner;
 GRANT USAGE ON SCHEMA public TO rni_rights_authority_writer;
 REVOKE ALL PRIVILEGES ON TABLE public.rni_rights_decisions,
     public.rni_rights_decision_current, public.rni_rights_decision_events,
-    public.rni_translation_permits, public.rni_translation_provider_operations
+    public.rni_news_translations, public.rni_translation_permits,
+    public.rni_translation_provider_operations
     FROM PUBLIC, rni_rights_authority_writer;
 GRANT SELECT ON TABLE public.rni_rights_decisions,
     public.rni_rights_decision_current TO rni_rights_authority_writer;
