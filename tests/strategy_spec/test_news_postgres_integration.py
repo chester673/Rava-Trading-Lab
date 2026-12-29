@@ -87,7 +87,7 @@ from rights_attestation import verify_translation_rights_attestation_v1, verify_
 
 
 
-def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision"):
+def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision", operation_kind="provider_translation"):
     payload_type = b"application/vnd.in-toto+json"
     identity = source_subject_name(provider_id, item_id, revision_id)
     statement = {
@@ -101,7 +101,7 @@ def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, b
             "source_contract_version": "rni-canonical-source-v1",
             "decision_id": decision_id,
             "authorization_document_ref": "urn:test:license:title-body",
-            "scope": {"action": "translate", "target_language": "fa", "operation_kind": "provider_translation"},
+            "scope": {"action": "translate", "target_language": "fa", "operation_kind": operation_kind},
             "target_language": "fa",
             "approver_id": "integration-v1-approver",
             "issued_at": "2020-01-01T00:00:00Z",
@@ -1262,6 +1262,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         envelope = _test_rights_attestation_v1(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256, decision_id=decision_id,
+            operation_kind=operation_kind,
         )
         operation_id = hashlib.sha256(
             f"{self.provider_id}:{item_id}:translation-v1".encode("utf-8")
@@ -1347,7 +1348,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
-    async def _build_consumed_v1_permit_fixture(self, item_id, *, ttl=120, consume=True):
+    async def _build_consumed_v1_permit_fixture(self, item_id, *, ttl=120, consume=True, operation_kind="provider_translation"):
         source = self.record(item_id)
         await self.repository.commit_batch(
             self.provider_id, [source], [], next_cursor=None,
@@ -1414,11 +1415,11 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         permit = await service.issue(
             decision_id, operation_id, request, envelope,
-            operation_kind="provider_translation", actor_id="integration-rights-authority",
+            operation_kind=operation_kind, actor_id="integration-rights-authority",
             correlation_id=f"permit-{uuid4().hex}",
         )
         if consume:
-            await service.consume(permit, request, envelope, operation_id=operation_id, operation_kind="provider_translation")
+            await service.consume(permit, request, envelope, operation_id=operation_id, operation_kind=operation_kind)
         return artifact, permit, decision_id, request, envelope, service, decision
 
     async def test_provider_operation_ledger_persists_operation_kind(self):
@@ -1435,6 +1436,43 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 artifact.idempotency_key,
             )
         self.assertEqual(operation_kind, "provider_translation")
+
+    async def test_provider_finalization_requires_dispatching_state(self):
+        import asyncpg
+
+        artifact, permit, _, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
+            "story-provider-finalize-without-dispatch"
+        )
+        repository = PostgresTranslationV1Repository(
+            self.writer_pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+        )
+        with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+            await repository.append_translation_v1(artifact, permit=permit)
+        async with self.pool.acquire() as connection:
+            self.assertEqual(
+                await connection.fetchval(
+                    "SELECT COUNT(*) FROM public.rni_news_translations WHERE idempotency_key = $1",
+                    artifact.idempotency_key,
+                ),
+                0,
+            )
+            state = await connection.fetchval(
+                "SELECT state FROM public.rni_translation_provider_operations WHERE operation_id = $1",
+                artifact.idempotency_key,
+            )
+        self.assertEqual(state, "claimed")
+
+    async def test_human_correction_permit_cannot_claim_provider_dispatch(self):
+        artifact, permit, _, _, _, service, _ = await self._build_consumed_v1_permit_fixture(
+            "story-human-correction-no-provider-dispatch",
+            operation_kind="human_correction",
+        )
+        with self.assertRaises(PermissionError):
+            await service.begin_provider_dispatch(artifact.idempotency_key)
+        status = await service.get_provider_operation_status(artifact.idempotency_key)
+        self.assertEqual(status.operation_kind, "human_correction")
+        self.assertEqual(status.state, "claimed")
 
     async def test_revocation_after_consume_blocks_translation_finalization(self):
         import asyncpg
