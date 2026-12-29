@@ -31,6 +31,30 @@ Provider failures return an explicit unavailable artifact. They are not
 cached as successful translations, so retry remains possible. The original
 source content stays available through its immutable source record.
 
+## Untranslated-source fallback
+
+When translation is unavailable because of a provider error, timeout, empty
+response, or temporary service outage, the news experience must keep the
+article eligible for display in its original language rather than dropping
+it solely because translation failed. The client/read layer should:
+
+- render the canonical source headline and body unchanged;
+- show the detected/declared source language and a clear `translation
+  unavailable` state;
+- keep translation retry independent from source ingestion and source display;
+- switch to a translation only after a valid artifact for the exact source
+  revision is available and passes the applicable integrity/review policy;
+- never label source text as Persian translation or synthesize missing text.
+
+This fallback is permitted only when collection, storage, and the intended
+source display/redistribution rights independently allow it. A translation
+failure does not waive rights restrictions. If source display is not permitted,
+the article must remain hidden from that display surface even when its source
+record is retained for another explicitly permitted purpose. A denial of
+translation rights is not a provider failure and must not trigger a translation
+attempt; source-language display may still be offered only when its own rights
+allow it.
+
 ## Integrity checks
 
 The initial deterministic integrity gate checks:
