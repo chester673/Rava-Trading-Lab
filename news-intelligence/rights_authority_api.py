@@ -207,8 +207,9 @@ def create_app(
         subject_id = _identity(principal, "subject_id")
         service_id = _identity(principal, "service_id")
         payload = await _json_body(request)
-        correlation_id = _required_string(payload, "correlation_id", max_length=128)
+        correlation_id = None
         try:
+            correlation_id = _required_string(payload, "correlation_id", max_length=128)
             record = RightsDecisionRecord(
                 decision_id=_required_string(payload, "decision_id"),
                 decision_series_id=_required_string(payload, "decision_series_id"),
@@ -255,8 +256,9 @@ def create_app(
         await require_authorization(authorize_approver, principal, "decision_revoke")
         subject_id = _identity(principal, "subject_id")
         payload = await _json_body(request)
-        correlation_id = _required_string(payload, "correlation_id", max_length=128)
+        correlation_id = None
         try:
+            correlation_id = _required_string(payload, "correlation_id", max_length=128)
             version = payload.get("version")
             if isinstance(version, bool) or not isinstance(version, int) or version < 1:
                 raise ValueError("version must be a positive integer")
@@ -291,8 +293,9 @@ def create_app(
         )
         service_id = _identity(principal, "service_id")
         payload = await _json_body(request)
-        correlation_id = _required_string(payload, "correlation_id", max_length=128)
+        correlation_id = None
         try:
+            correlation_id = _required_string(payload, "correlation_id", max_length=128)
             decision_id = _required_string(payload, "decision_id")
             operation_id = _required_string(payload, "operation_id", max_length=64)
             operation_kind = _required_string(payload, "operation_kind", max_length=64)
