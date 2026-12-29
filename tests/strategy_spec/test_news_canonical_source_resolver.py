@@ -186,7 +186,7 @@ class CanonicalSourceResolverPostgresTests(unittest.IsolatedAsyncioTestCase):
         from canonical_source_resolver import PostgresCanonicalSourceResolver
 
         record = await self._insert_source()
-        resolved = await PostgresCanonicalSourceResolver(self.pool).resolve(
+        resolved = await PostgresCanonicalSourceResolver(self.pool, schema=self.schema).resolve(
             "provider-db", "item-db", "revision-db-1"
         )
         self.assertEqual(resolved.title_text, record["headline"])
@@ -218,7 +218,7 @@ class CanonicalSourceResolverPostgresTests(unittest.IsolatedAsyncioTestCase):
                 "legacy-provider", "legacy-item", "legacy-revision", "b" * 64,
                 json.dumps(record),
             )
-        resolved = await PostgresCanonicalSourceResolver(self.pool).resolve(
+        resolved = await PostgresCanonicalSourceResolver(self.pool, schema=self.schema).resolve(
             "legacy-provider", "legacy-item", "legacy-revision"
         )
         self.assertIsNone(resolved)
