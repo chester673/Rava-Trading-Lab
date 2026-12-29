@@ -290,6 +290,7 @@ def verify_translation_rights_attestation_v2(
     request,
     trusted_public_keys: Mapping[str, bytes] | None,
     *,
+    operation_kind: str | None = None,
     now: datetime | None = None,
 ) -> str:
     """Verify the v1 DSSE statement binding independent title and body hashes."""
@@ -379,6 +380,7 @@ def verify_translation_rights_attestation_v2(
         or scope.get("action") != "translate"
         or scope.get("target_language") != request.target_language
         or scope.get("operation_kind") not in {"provider_translation", "human_correction"}
+        or (operation_kind is not None and scope.get("operation_kind") != operation_kind)
         or predicate["target_language"] != request.target_language
     ):
         raise PermissionError("rights attestation does not authorize this translation scope")
