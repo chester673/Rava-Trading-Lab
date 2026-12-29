@@ -1,4 +1,4 @@
--- Run once as a PostgreSQL DBA after migration 0007.
+-- Run once as a PostgreSQL DBA after migration 0008.
 -- This is deployment bootstrap, not an application migration.
 -- Keep all LOGIN credentials separate; these are NOLOGIN privilege groups.
 
@@ -32,9 +32,18 @@ GRANT SELECT (
     provider_id,
     provider_item_id,
     source_revision,
+    source_contract_version,
+    source_title_hash,
+    source_body_hash,
     source_text_hash,
     source_language,
     target_language,
+    translated_title,
+    translated_body,
+    title_quality_status,
+    body_quality_status,
+    title_review_status,
+    body_review_status,
     translated_text,
     engine_id,
     engine_version,
