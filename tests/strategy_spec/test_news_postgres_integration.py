@@ -914,9 +914,9 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 SELECT source_contract_version, translated_title, translated_body,
                        title_quality_status, body_quality_status
                 FROM rni_news_translations
-                WHERE idempotency_key = $1
+                WHERE translation_id = $1
                 """,
-                artifact.idempotency_key,
+                uuid4() if False else artifact.translation_id,
             )
             self.assertEqual(row["source_contract_version"], "rni-canonical-source-v1")
             self.assertEqual(row["translated_title"], "عنوان ترجمه")
