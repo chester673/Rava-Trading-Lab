@@ -63,7 +63,13 @@ title/body pair; incomplete v1 pairs fail closed. Legacy compatibility writes
 remain explicitly unversioned during this staged rollout. Historical rows retain NULL v1
 columns and are not rewritten, split, or assigned fabricated field hashes.
 The full contract is documented in
-`docs/research/rni-canonical-source-contract-v1.md`.
+`docs/research/rni-canonical-source-contract-v1.md`. The v1 orchestration and
+append-only persistence adapter are in `news-intelligence/translation_v1.py`
+and `news-intelligence/translation_repository_v1.py`. The rights issuer and
+verifier bind both field hashes in two ordered in-toto subjects. Read API
+projections expose the independent fields without private DSSE evidence, and
+point-in-time research selects v1 derivatives only when both hashes match the
+exact source revision. Legacy translations remain explicitly distinguishable.
 
 Translation artifacts cannot be updated in place; human corrections append a
 new revision. Deletion remains available for a separately authorized
