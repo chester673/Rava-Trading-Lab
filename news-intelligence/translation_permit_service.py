@@ -112,7 +112,7 @@ class PostgresTranslationPermitService:
 
         if not isinstance(operation_kind, str) or operation_kind not in {"provider_translation", "human_correction"}:
             raise ValueError("operation_kind must be explicitly provider_translation or human_correction")
-        canonical, envelope_json, digest, signed_decision_id, key_id, signed_kind = _verified_envelope(
+        _canonical, envelope_json, digest, signed_decision_id, key_id, signed_kind = _verified_envelope(
             envelope, request, self._trusted_public_keys, decision_id, operation_kind
         )
         async with self._authority_pool.acquire() as connection:
