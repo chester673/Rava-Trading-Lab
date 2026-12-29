@@ -94,6 +94,7 @@
 - Create: backend/migrations/0011_rni_translation_permits.sql
 - Create: backend/migrations/0012_rni_translation_permit_finalization.sql
 - Create: backend/migrations/0013_rni_rights_authority_write_boundary.sql
+- Create: backend/migrations/0014_rni_translation_provider_operation_ledger.sql
 - Create: news-intelligence/translation_permit_service.py
 - Modify: news-intelligence/translation_v1.py
 - Modify: news-intelligence/translation_repository_v1.py
@@ -112,7 +113,7 @@
 - [ ] **Step 1: Add failing tests.** Regression coverage now includes signed-envelope verification, operation/source/hash binding, consume-before-provider with operation-id propagation, ambiguous provider timeout propagation without false unavailable persistence, writer direct-INSERT denial, repeated-consume rejection, concurrent single-winner consumption, authority-role direct-write denial, schema-owner CREATE revocation, revocation-before-finalize and atomic audit rollback. The new regressions have not yet produced a recorded Red result because GitHub Actions runners remain queued.
 - [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_translation_permit_security -v. Expected: permit and atomic finalization behavior absent.
 - [ ] **Step 3: Implement.** Implemented database-policy-capped operation-bound permits, separate authority/writer pool capabilities, exact decision/source/hash/language/evidence binding, current-version checks, consumed-permit finalization, shared decision-row locking, immutable permit evidence, append-only audit and direct writer INSERT removal. Function owner is the NOLOGIN schema-owner role; fixed search_path, qualified objects and PUBLIC EXECUTE revocation are in place.
-- [ ] **Step 4: Verify pass.** PostgreSQL-backed CI is queued, not running. Do not mark complete until the exact latest head passes. Expiry and superseded-version coverage already exists; the new concurrent-consumption and authority-write-boundary tests still require execution.
+- [ ] **Step 4: Verify pass.** PostgreSQL-backed CI is queued, not running. Do not mark complete until the exact latest head passes. Expiry, superseded-version, concurrent-consumption, provider-operation ledger lifecycle and authority-write-boundary coverage still require execution.
 - [ ] **Step 5: Integration.** Run PostgreSQL role-switching, translation repository and full RNI suite. Expected: valid writes only through finalization; legacy reads and v1 idempotency remain correct.
 - [ ] **Step 6: Commit.** git add the five task files; git commit -m "feat(rni): enforce atomic rights permit finalization".
 
