@@ -83,7 +83,7 @@ class TranslationFieldsProvider(Protocol):
 
     async def translate_fields(
         self, request: TranslationFieldsRequest, title_text: str,
-        body_text: str, glossary,
+        body_text: str, glossary, *, operation_id: str,
     ) -> TranslationPair: ...
 
 
@@ -180,7 +180,9 @@ async def translate_fields(
     # A provider exception may occur after dispatch. Treat its outcome as
     # ambiguous: preserve the consumed permit and require reconciliation rather
     # than persisting a misleading "unavailable" result or inviting a replay.
-    result = await provider.translate_fields(request, title_text, body_text, glossary)
+    result = await provider.translate_fields(
+        request, title_text, body_text, glossary, operation_id=key
+    )
 
     if (
         isinstance(result, TranslationPair)
