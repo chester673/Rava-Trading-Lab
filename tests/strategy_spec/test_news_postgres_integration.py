@@ -1000,7 +1000,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             authority_pool=self.pool,
             writer_pool=self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
-            max_permit_lifetime_seconds=120,
+            max_permit_lifetime_seconds=ttl,
         )
         permit = await permit_service.issue(
             decision_id, operation_id, request, envelope,
@@ -1034,7 +1034,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
-    async def _build_consumed_v1_permit_fixture(self, item_id):
+    async def _build_consumed_v1_permit_fixture(self, item_id, *, ttl=120, consume=True):
         source = self.record(item_id)
         await self.repository.commit_batch(
             self.provider_id, [source], [], next_cursor=None,
@@ -1104,13 +1104,14 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             actor_id="integration-rights-authority",
             correlation_id=f"permit-{uuid4().hex}",
         )
-        await service.consume(permit, request, envelope, operation_id=operation_id)
-        return artifact, permit, decision_id, request, envelope, service
+        if consume:
+            await service.consume(permit, request, envelope, operation_id=operation_id)
+        return artifact, permit, decision_id, request, envelope, service, decision
 
     async def test_revocation_after_consume_blocks_translation_finalization(self):
         import asyncpg
 
-        artifact, permit, decision_id, _, _, _ = await self._build_consumed_v1_permit_fixture(
+        artifact, permit, decision_id, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
             "story-revoked-before-finalize"
         )
         store = PostgresRightsDecisionStore(self.pool)
@@ -1141,7 +1142,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_finalization_audit_failure_rolls_back_artifact_and_permit_state(self):
         import asyncpg
 
-        artifact, permit, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
+        artifact, permit, _, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
             "story-permit-audit-rollback"
         )
         async with self.pool.acquire() as connection:
@@ -1194,6 +1195,159 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(row["state"], "consumed")
             self.assertIsNone(row["translation_id"])
+
+    async def test_expired_permit_cannot_be_consumed(self):
+        import asyncio
+        import asyncpg
+
+        artifact, permit, _, request, envelope, service, _ = await self._build_consumed_v1_permit_fixture(
+            "story-expired-permit", ttl=1, consume=False
+        )
+        await asyncio.sleep(1.1)
+        with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+            await service.consume(
+                permit, request, envelope, operation_id=artifact.idempotency_key
+            )
+        async with self.pool.acquire() as connection:
+            state = await connection.fetchval(
+                "SELECT state FROM rni_translation_permits WHERE permit_id = $1",
+                UUID(permit.permit_id),
+            )
+        self.assertEqual(state, "issued")
+
+    async def test_newer_decision_version_invalidates_old_permit(self):
+        import asyncpg
+
+        artifact, permit, decision_id, _, _, _, decision = await self._build_consumed_v1_permit_fixture(
+            "story-superseded-permit"
+        )
+        newer = RightsDecisionRecord(
+            decision_id=f"replacement-{uuid4().hex}",
+            decision_series_id=decision.decision_series_id,
+            provider_id=decision.provider_id,
+            provider_item_id=decision.provider_item_id,
+            source_revision=decision.source_revision,
+            source_contract_version=decision.source_contract_version,
+            source_title_hash=decision.source_title_hash,
+            source_body_hash=decision.source_body_hash,
+            rights_classification=dict(decision.rights_classification),
+            scope=dict(decision.scope),
+            authorization_document_ref=decision.authorization_document_ref,
+            approver_id="replacement-approver",
+            issued_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            recorded_by="integration-test",
+            correlation_id=f"replacement-{uuid4().hex}",
+        )
+        await PostgresRightsDecisionStore(self.pool).append_decision_version(newer)
+        repository = PostgresTranslationV1Repository(
+            self.writer_pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+        )
+        with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+            await repository.append_translation_v1(artifact, permit=permit)
+        async with self.pool.acquire() as connection:
+            self.assertEqual(
+                await connection.fetchval(
+                    "SELECT COUNT(*) FROM rni_news_translations WHERE idempotency_key = $1",
+                    artifact.idempotency_key,
+                ),
+                0,
+            )
+            state = await connection.fetchval(
+                "SELECT state FROM rni_translation_permits WHERE permit_id = $1",
+                UUID(permit.permit_id),
+            )
+        self.assertEqual(state, "consumed")
+
+    async def test_finalize_commit_linearizes_before_waiting_revocation(self):
+        import asyncio
+        from rights_attestation import verify_translation_rights_attestation_v1
+
+        artifact, permit, decision_id, request, envelope, _, _ = await self._build_consumed_v1_permit_fixture(
+            "story-finalize-before-revoke"
+        )
+        trusted = {"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY}
+        canonical = verify_translation_rights_attestation_v1(envelope, request, trusted)
+        envelope_json = json.loads(canonical)
+        artifact_payload = {
+            "translation_id": artifact.translation_id,
+            "idempotency_key": artifact.idempotency_key,
+            "source_id": artifact.source_id,
+            "provider_id": artifact.provider_id,
+            "provider_item_id": artifact.provider_item_id,
+            "source_revision": artifact.source_revision,
+            "source_contract_version": artifact.source_contract_version,
+            "source_title_hash": artifact.source_title_hash,
+            "source_body_hash": artifact.source_body_hash,
+            "source_language": artifact.source_language,
+            "target_language": artifact.target_language,
+            "translated_title": artifact.translated_title,
+            "translated_body": artifact.translated_body,
+            "engine_id": artifact.engine_id,
+            "engine_version": artifact.engine_version,
+            "glossary_version": artifact.glossary_version,
+            "translated_at": artifact.translated_at,
+            "title_quality_status": artifact.title_quality_status,
+            "body_quality_status": artifact.body_quality_status,
+            "title_review_status": artifact.title_review_status,
+            "body_review_status": artifact.body_review_status,
+            "revision": artifact.revision,
+            "supersedes_translation_id": artifact.supersedes_translation_id,
+            "reviewer_id": artifact.reviewer_id,
+        }
+        connection = await self.pool.acquire()
+        transaction = connection.transaction()
+        await transaction.start()
+        try:
+            await connection.fetchval(
+                "SELECT decision_id FROM rni_rights_decision_current WHERE decision_id = $1 FOR UPDATE",
+                decision_id,
+            )
+            await connection.fetchval(
+                """
+                SELECT public.rni_finalize_translation_permit(
+                    $1::uuid, $2::text, $3::jsonb, $4::text, $5::jsonb, $6::text, $7::text
+                )
+                """,
+                UUID(permit.permit_id), permit.operation_id,
+                json.dumps(artifact_payload, ensure_ascii=False, separators=(",", ":")),
+                hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+                json.dumps(envelope_json, ensure_ascii=False, separators=(",", ":")),
+                "translation-writer", permit.operation_id,
+            )
+            revoke_task = asyncio.create_task(
+                PostgresRightsDecisionStore(self.pool).revoke_decision(
+                    decision_id, 1, "integration-rights-authority",
+                    "license_revoked", f"revoke-{uuid4().hex}",
+                )
+            )
+            with self.assertRaises(asyncio.TimeoutError):
+                await asyncio.wait_for(asyncio.shield(revoke_task), timeout=0.1)
+            await transaction.commit()
+            self.assertTrue(await asyncio.wait_for(revoke_task, timeout=2))
+        except BaseException:
+            if not transaction._state:  # already completed
+                pass
+            else:
+                await transaction.rollback()
+            raise
+        finally:
+            await self.pool.release(connection)
+
+        async with self.pool.acquire() as verify:
+            row = await verify.fetchrow(
+                """
+                SELECT p.state, p.translation_id, c.state AS decision_state
+                  FROM rni_translation_permits AS p
+                  JOIN rni_rights_decision_current AS c ON c.decision_id = p.decision_id
+                 WHERE p.permit_id = $1
+                """,
+                UUID(permit.permit_id),
+            )
+        self.assertEqual(row["state"], "finalized")
+        self.assertIsNotNone(row["translation_id"])
+        self.assertEqual(row["decision_state"], "revoked")
 
     async def test_v1_database_rejects_field_review_without_reviewer_identity(self):
         import asyncpg
