@@ -271,7 +271,7 @@ BEGIN
            OR v_existing.source_title_hash <> p_source_title_hash
            OR v_existing.source_body_hash <> p_source_body_hash
            OR v_existing.target_language <> p_target_language
-           OR v_existing.operation_kind <> p_operation_kind
+           OR v_existing.operation_kind IS DISTINCT FROM p_operation_kind
            OR v_existing.attestation_sha256 <> p_attestation_sha256
            OR v_existing.signer_key_id <> p_signer_key_id
            OR v_existing.attestation_envelope <> p_attestation_envelope THEN
@@ -355,7 +355,7 @@ BEGIN
        OR v_permit.source_title_hash <> p_source_title_hash
        OR v_permit.source_body_hash <> p_source_body_hash
        OR v_permit.target_language <> p_target_language
-       OR v_permit.operation_kind <> p_operation_kind
+       OR v_permit.operation_kind IS DISTINCT FROM p_operation_kind
        OR v_permit.attestation_sha256 <> p_attestation_sha256
        OR v_permit.attestation_envelope <> p_attestation_envelope THEN
         RAISE EXCEPTION 'permit does not match exact translation operation' USING ERRCODE = '42501';
@@ -813,6 +813,7 @@ BEGIN
        SET state = 'dispatching', updated_at = clock_timestamp()
      WHERE operation_id = p_operation_id
        AND permit_id = v_permit_id
+       AND operation_kind = 'provider_translation'
        AND state = 'claimed';
     RETURN FOUND;
 END;
