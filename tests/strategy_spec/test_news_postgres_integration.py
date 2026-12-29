@@ -172,10 +172,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "DELETE FROM rni_instruments WHERE instrument_id = ANY($1::text[])",
                 ["metal-xauusd", "impact-fx-eurusd", "impact-guard", "research-fx-eurusd"],
             )
-            await connection.execute(
-                "DELETE FROM rni_news_revisions WHERE provider_id = $1",
-                self.provider_id,
-            )
+            # Source revisions are append-only; isolated provider IDs remain as test fixtures.
             await connection.execute(
                 "DELETE FROM rni_news_quarantine WHERE provider_id = $1",
                 self.provider_id,
