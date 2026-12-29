@@ -38,7 +38,7 @@ class PermitService:
     def __init__(self):
         self.calls = []
 
-    async def consume(self, permit, request, envelope, *, correlation_id=None):
+    async def consume(self, permit, request, envelope, *, operation_id, correlation_id=None):
         self.calls.append((permit, request, envelope, correlation_id))
         return True
 
