@@ -1299,6 +1299,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         connection = await self.pool.acquire()
         transaction = connection.transaction()
         await transaction.start()
+        committed = False
         try:
             await connection.fetchval(
                 "SELECT decision_id FROM rni_rights_decision_current WHERE decision_id = $1 FOR UPDATE",
@@ -1325,11 +1326,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.TimeoutError):
                 await asyncio.wait_for(asyncio.shield(revoke_task), timeout=0.1)
             await transaction.commit()
+            committed = True
             self.assertTrue(await asyncio.wait_for(revoke_task, timeout=2))
         except BaseException:
-            if not transaction._state:  # already completed
-                pass
-            else:
+            if not committed:
                 await transaction.rollback()
             raise
         finally:
