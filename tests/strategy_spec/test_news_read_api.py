@@ -330,5 +330,23 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertIsNone(lineage["candidate"])
 
 
+    def test_v2_unattributed_artifact_blocks_all_lineage_candidates(self):
+        valid = self._lineage_row(engine="engine-a", revision=1)
+        malformed = self._lineage_row(engine="engine-a", revision=2,
+                                      supersedes="engine-a-translation-1")
+        malformed["engine_id"] = ""
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [valid, malformed])
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        self.assertTrue(result["selection_blocked"])
+        self.assertEqual(result["unattributed_suppressed_count"], 1)
+        self.assertEqual(result["lineages"][0]["head_state"], "suppressed")
+        self.assertEqual(
+            result["lineages"][0]["suppression_reason"],
+            "unattributed_artifact_present",
+        )
+        self.assertIsNone(result["lineages"][0]["candidate"])
+
+
 if __name__ == "__main__":
     unittest.main()
