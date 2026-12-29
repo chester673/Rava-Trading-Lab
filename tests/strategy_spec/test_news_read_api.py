@@ -176,5 +176,32 @@ class NewsReadServiceTests(unittest.TestCase):
             asyncio.run(service.get_article("licensed-fixture", "missing"))
 
 
+    def test_v1_translation_projection_exposes_separate_fields_not_private_attestation(self):
+        row = {
+            "provider_id": "licensed-fixture",
+            "provider_item_id": "story-1",
+            "source_revision": "rev-2",
+            "source_contract_version": "rni-canonical-source-v1",
+            "source_title_hash": "a" * 64,
+            "source_body_hash": "b" * 64,
+            "translated_title": "عنوان ترجمه",
+            "translated_body": "متن ترجمه",
+            "title_quality_status": "integrity_passed",
+            "body_quality_status": "integrity_passed",
+            "title_review_status": "pending",
+            "body_review_status": "pending",
+            "rights_attestation": {"private": "must not leave storage"},
+            "translation_signer_private_metadata": "must not leave storage",
+        }
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [row])
+        ).get_translations("licensed-fixture", "story-1", "rev-2"))
+        self.assertEqual(result[0]["translated_title"], "عنوان ترجمه")
+        self.assertEqual(result[0]["translated_body"], "متن ترجمه")
+        self.assertEqual(result[0]["source_contract_version"], "rni-canonical-source-v1")
+        self.assertNotIn("rights_attestation", result[0])
+        self.assertNotIn("translation_signer_private_metadata", result[0])
+
+
 if __name__ == "__main__":
     unittest.main()
