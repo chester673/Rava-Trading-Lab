@@ -1,0 +1,133 @@
+# RNI News Client Consumption Contract
+
+**Status:** Proposed client contract, version 1.0  
+**Scope:** Read-only news presentation for future Android and other clients.  
+**Implementation status:** This document specifies consumer behavior; it does not claim that a dedicated Android application, combined article/translation endpoint, translation-job endpoint, or client-side state machine currently exists.
+
+## 1. Non-negotiable invariants
+
+1. The canonical provider article is the source of truth. A translation is a separate derivative of one exact source revision.
+2. Source display authorization and translation authorization are independent decisions.
+3. A client must never infer permission from a missing field, an unknown value, an HTTP success, or the existence of a stored source record.
+4. Never label source-language text as Persian, translated text, or human-reviewed content.
+5. Never replace or mutate canonical source text with a translation.
+6. News, impact estimates, and reactions are research information only. They are not trading instructions, execution requests, or Trading Gateway authority.
+
+## 2. Current read API boundary
+
+The current read service exposes separate operations:
+
+- Article read: returns the canonical article projection and rights_classification. It permits API distribution only when collection, storage, display, and redistribution are all explicitly permitted.
+- Translation read: is separately gated by explicit translation == permitted and an exact source_revision. Returned artifacts preserve title/body integrity and review statuses independently.
+- Unknown or unsupported translation source-contract versions are omitted rather than interpreted as a known format.
+- Private rights attestations and internal storage fields are not client response fields.
+
+The current service does not return a single computed translation_state, does not expose a provider-job status, and does not implement a client UI. The state model below is therefore a consumer-side contract proposal, not a claim about existing API fields.
+
+## 3. Identity and provenance binding
+
+A client must bind every displayed translation to all of the following:
+
+- provider_id and provider_item_id;
+- exact revision_id from the article response, matched to translation source_revision;
+- supported source_contract_version;
+- source language and target language;
+- canonical source title and body hashes, independently matching the translation's source_title_hash and source_body_hash;
+- translation revision and predecessor lineage when present.
+
+Never attach a translation to the latest article merely because provider/item IDs match. If the article revision changes, discard the previous screen's translation eligibility and request translations for the new exact revision.
+
+Preserve timestamp provenance. published_at describes publisher timing; first_seen_at and available_at describe system observation/availability; ingested_at describes ingestion. Do not substitute one for another or use client receipt time as historical availability evidence.
+
+## 4. Rights-first display decision
+
+Evaluate source access before rendering any article text:
+
+- Require an article response from the authorized article-read path.
+- Require explicit permitted for collection, storage, display, and redistribution as enforced by the service.
+- Treat absent, malformed, unknown, unverified, limited, or prohibited rights as not displayable.
+- If the article read is denied or fails, do not reconstruct the article from cached translation data, notifications, search snippets, or another endpoint.
+- If source display is permitted but translation is not, show the canonical source article in its declared source language. Do not request translation and do not treat the denial as a provider outage.
+
+A locally cached article may be shown only under a separately defined and still-valid cache/retention authorization policy. This contract does not grant offline retention rights.
+
+## 5. Translation state model
+
+The client may derive one of these presentation states after the rights and identity checks:
+
+| State | Derivation | Presentation |
+|---|---|---|
+| not_permitted | Article rights explicitly say translation is not permitted, or translation read is denied for that reason | Source text only, if source display rights independently allow it. No translation attempt. |
+| integrity_failed | The selected exact-revision artifact has a title or body quality status of integrity_failed, or fails required source/hash/identity validation | Do not render translated text. Show source text if allowed and a neutral unavailable/review-required explanation. |
+| pending_review | Integrity checks pass but either title or body review status is not explicitly accepted by the active publication policy (including pending) | Do not present as approved translation. Source fallback remains available if allowed. |
+| ready | Exact identity and both hashes match; contract version is supported; title and body are non-empty; both quality statuses pass; both review statuses satisfy the explicitly configured publication policy | Translation may be shown with source/target language and provenance. |
+| unavailable | Translation is permitted but no eligible artifact is available, the translation read is temporarily unavailable, or a supported translation has not yet been produced | Show source text if allowed and label the translation as unavailable. Do not imply a provider failure unless a separate operation-status source confirms one. |
+
+### Selection and downgrade rules
+
+- Evaluate the newest translation revision for the exact source revision first. Do not silently fall back to an older translation if the newest revision is pending, failed, malformed, or otherwise ineligible.
+- Do not infer that integrity_passed means semantically correct or human-reviewed.
+- The publication policy must explicitly enumerate accepted review states. Until such a policy is approved, pending is not accepted and automated output is not ready.
+- If any required field or state is unknown, fail closed to source-language fallback (if authorized), never to translated display.
+- A translation response containing no rows means “no eligible artifact returned”; it is not proof that a provider request failed.
+
+## 6. Source-language fallback behavior
+
+When translation is not ready but source display is authorized:
+
+- Render the exact canonical source headline and body unchanged.
+- Display the declared/detected source language.
+- Display a clear status such as “Translation unavailable” or “Translation awaiting review”, matching the derived state.
+- Keep source article availability independent of translation availability.
+- Never synthesize missing translated text, machine-translate in the client, or relabel source text as Persian.
+- Keep any translation retry separate from ingestion and source display. Do not repeatedly retry merely because a user opens or refreshes an article.
+
+If source display is not authorized, hide the article on that surface even if the source is retained for another permitted purpose. Translation failure never relaxes this rule.
+
+## 7. Retry and ambiguous provider outcomes
+
+A future translation workflow must distinguish:
+
+- **Known pre-dispatch failure:** no provider operation was dispatched; a separately authorized retry may be considered.
+- **Post-dispatch ambiguous outcome:** timeout or connection loss after dispatch; reconcile the durable provider-operation record before any retry.
+- **Known provider failure:** record an unavailable outcome without representing it as a successful artifact.
+- **Rights denial:** do not call the provider and do not classify the denial as provider failure.
+
+A consumed one-time permit must never be reused to repeat provider execution. Exact finalization replay may return the already-persisted artifact, but it does not authorize another provider call. Client retries must not bypass backend permit, rights, idempotency, or reconciliation controls.
+
+## 8. Client presentation and accessibility
+
+A news card/detail view should keep these concepts visually and semantically distinct:
+
+- source language and source content;
+- target language and translated content, only when ready;
+- translation availability/review state;
+- publication time and system availability time;
+- source attribution/provenance where permitted.
+
+Do not use a green “verified” indicator for integrity-only success. Use wording that distinguishes “integrity checks passed” from “human reviewed”. Preserve the two title/body statuses independently; one field passing does not make the other field ready.
+
+## 9. Research-only impact and reaction data
+
+Impact estimates and reactions may be shown only with their evidence, uncertainty, horizon, rule/version provenance, and explicit estimate labeling. They must not be presented as observed market outcomes or trade signals. This client contract grants no order-entry controls, strategy mutation, Trading Gateway access, or execution authority.
+
+## 10. API evolution required before client implementation
+
+Before a production client relies on this contract, the API should provide or formally document:
+
+1. a versioned response envelope that carries exact article identity and the independent rights projection;
+2. a deterministic translation eligibility/status projection with field-specific quality and review states;
+3. a documented publication review policy and accepted review-state allowlist;
+4. an explicit provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
+5. cache/offline retention semantics and rights expiry behavior;
+6. contract/schema tests covering rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, and source fallback.
+
+Until those items are implemented and tested, clients must use the existing separate read operations conservatively and must not invent missing status information.
+
+## 11. Release gates
+
+- No Android UI implementation is claimed by this document.
+- No production translation provider is selected or activated.
+- No production KMS/HSM key or service is provisioned by this work.
+- No translation data is authorized for Trading Gateway or automated execution.
+- Client implementation requires a separate reviewed change with contract tests and accessibility/security review.
