@@ -1473,7 +1473,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 await transaction.rollback()
             raise
         finally:
-            await self.pool.release(connection)
+            await self.writer_pool.release(connection)
 
         async with self.pool.acquire() as verify:
             row = await verify.fetchrow(
