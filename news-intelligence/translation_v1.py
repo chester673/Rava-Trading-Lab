@@ -202,3 +202,101 @@ async def translate_fields(
         rights_attestation_json=attestation_json,
     )
     return await repository.append_translation_v1(artifact)
+
+
+async def append_human_correction_fields(
+    repository: TranslationFieldsRepository,
+    previous: TranslationFieldsArtifact,
+    *,
+    title_text: str,
+    body_text: str,
+    corrected_title: str,
+    corrected_body: str,
+    reviewer_id: str,
+    now: datetime,
+    rights_attestation=None,
+    trusted_public_keys=None,
+    glossary=None,
+    title_protected_entities=(),
+    body_protected_entities=(),
+) -> TranslationFieldsArtifact:
+    """Append a two-field human correction with fresh rights evidence and lineage."""
+    if previous.source_contract_version != SOURCE_CONTRACT_VERSION:
+        raise ValueError("human correction requires a v1 title/body artifact")
+    if not isinstance(reviewer_id, str) or not reviewer_id.strip():
+        raise ValueError("reviewer_id must be a non-empty string")
+    fields = canonical_source_fields(title_text, body_text)
+    if (
+        fields.title_sha256 != previous.source_title_hash
+        or fields.body_sha256 != previous.source_body_hash
+    ):
+        raise ValueError("human correction source does not match both original field hashes")
+    request = TranslationFieldsRequest(
+        source_id=previous.source_id,
+        provider_id=previous.provider_id,
+        provider_item_id=previous.provider_item_id,
+        source_revision=previous.source_revision,
+        source_title_hash=previous.source_title_hash,
+        source_body_hash=previous.source_body_hash,
+        source_language=previous.source_language,
+        target_language=previous.target_language,
+    )
+    attestation_json = verify_translation_rights_attestation_v1(
+        rights_attestation, request, trusted_public_keys, now=now
+    )
+    if (
+        not isinstance(corrected_title, str) or not corrected_title.strip()
+        or not isinstance(corrected_body, str) or not corrected_body.strip()
+    ):
+        raise ValueError("human correction must provide both non-empty translated fields")
+    title_report = validate_translation_integrity(
+        title_text, corrected_title,
+        protected_entities=title_protected_entities, glossary=glossary,
+    )
+    body_report = validate_translation_integrity(
+        body_text, corrected_body,
+        protected_entities=body_protected_entities, glossary=glossary,
+    )
+    if not title_report.valid or not body_report.valid:
+        raise ValueError("human correction must preserve protected tokens in both fields")
+    material = {
+        "contract": SOURCE_CONTRACT_VERSION,
+        "previous_translation_id": previous.translation_id,
+        "translated_title_sha256": hashlib.sha256(corrected_title.encode("utf-8")).hexdigest(),
+        "translated_body_sha256": hashlib.sha256(corrected_body.encode("utf-8")).hexdigest(),
+        "reviewer_id": reviewer_id,
+    }
+    key = hashlib.sha256(json.dumps(
+        material, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")).hexdigest()
+    existing = await repository.get_translation_v1(key)
+    if existing is not None:
+        return existing
+    artifact = TranslationFieldsArtifact(
+        translation_id=str(uuid4()),
+        idempotency_key=key,
+        source_id=previous.source_id,
+        provider_id=previous.provider_id,
+        provider_item_id=previous.provider_item_id,
+        source_revision=previous.source_revision,
+        source_contract_version=SOURCE_CONTRACT_VERSION,
+        source_title_hash=previous.source_title_hash,
+        source_body_hash=previous.source_body_hash,
+        source_language=previous.source_language,
+        target_language=previous.target_language,
+        translated_title=corrected_title,
+        translated_body=corrected_body,
+        engine_id="human-review",
+        engine_version="1",
+        glossary_version=previous.glossary_version,
+        translated_at=_utc_iso(now),
+        title_quality_status="integrity_passed",
+        body_quality_status="integrity_passed",
+        title_review_status="human_reviewed",
+        body_review_status="human_reviewed",
+        revision=previous.revision + 1,
+        supersedes_translation_id=previous.translation_id,
+        reviewer_id=reviewer_id,
+        rights_attestation_json=attestation_json,
+    )
+    return await repository.append_translation_v1(artifact)
