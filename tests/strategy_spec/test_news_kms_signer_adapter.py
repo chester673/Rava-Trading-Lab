@@ -1,4 +1,5 @@
 """Security tests for the provider-neutral KMS/HSM rights signer."""
+import hashlib
 import sys
 import unittest
 from pathlib import Path
@@ -58,7 +59,11 @@ class KmsRightsSignerTests(unittest.IsolatedAsyncioTestCase):
         kms = FakeKmsClient(
             response if response is not None else KmsSignatureResponse(self.key_id, self.signature)
         )
-        return KmsRightsSigner(\n            kms, registry, self.key_id, hashlib.sha256(\n                (self.public_key if public_key is None else public_key)\n            ).hexdigest()\n        ), registry, kms
+        return KmsRightsSigner(
+            kms, registry, self.key_id, hashlib.sha256(
+                (self.public_key if public_key is None else public_key)
+            ).hexdigest()
+        ), registry, kms
 
     async def test_valid_kms_signature_is_independently_verified(self):
         signer, registry, kms = self._signer()
