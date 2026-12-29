@@ -1065,6 +1065,27 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "SELECT has_schema_privilege('rni_schema_owner', 'public', 'CREATE')"
             ))
 
+    async def test_rights_authority_role_cannot_mutate_ledger_or_current_projection_directly(self):
+        import asyncpg
+
+        async with self.authority_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "INSERT INTO rni_rights_decisions (decision_id) VALUES ('direct-write-denied')"
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "UPDATE rni_rights_decision_current SET state = 'approved' WHERE FALSE"
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    """
+                    INSERT INTO rni_rights_decision_events
+                        (decision_id, decision_version, event_type, actor_id, reason_code, correlation_id)
+                    VALUES ('direct-write-denied', 1, 'approved', 'actor', 'reason', 'corr')
+                    """
+                )
+
     async def test_rights_authority_role_cannot_write_translations_or_read_permits(self):
         import asyncpg
 
