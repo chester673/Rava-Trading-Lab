@@ -109,7 +109,7 @@ class PostgresTranslationPermitService:
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string")
 
-        if operation_kind not in {"provider_translation", "human_correction"}:
+        if not isinstance(operation_kind, str) or operation_kind not in {"provider_translation", "human_correction"}:
             raise ValueError("operation_kind must be explicitly provider_translation or human_correction")
         canonical, envelope_json, digest, signed_decision_id, key_id, signed_kind = _verified_envelope(
             envelope, request, self._trusted_public_keys, decision_id, operation_kind
