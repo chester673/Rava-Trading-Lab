@@ -117,6 +117,111 @@ class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 await connection.execute("TRUNCATE TABLE rni_rights_decision_events")
 
 
+    async def test_concurrent_versions_are_serialized_and_only_latest_is_current(self):
+        import asyncio
+        from dataclasses import replace
+        from rights_decision_store import PostgresRightsDecisionStore
+
+        store = PostgresRightsDecisionStore(self.pool)
+        first = valid_record(
+            decision_id="concurrent-version-a",
+            decision_series_id="concurrent-series",
+            correlation_id="concurrent-a",
+        )
+        second = replace(
+            first,
+            decision_id="concurrent-version-b",
+            correlation_id="concurrent-b",
+        )
+        versions = await asyncio.gather(
+            store.append_decision_version(first),
+            store.append_decision_version(second),
+        )
+        self.assertEqual(sorted(versions), [1, 2])
+
+        rows = await self.admin.fetch(
+            'SELECT decision_id, decision_version FROM "' + self.schema + '".rni_rights_decisions '
+            "WHERE decision_series_id = $1 ORDER BY decision_version",
+            "concurrent-series",
+        )
+        self.assertEqual([row["decision_version"] for row in rows], [1, 2])
+        current = await self.admin.fetchrow(
+            'SELECT decision_id FROM "' + self.schema + '".rni_rights_decision_current '
+            "WHERE decision_series_id = $1",
+            "concurrent-series",
+        )
+        expected_current = (
+            "concurrent-version-a" if versions[0] == 2 else "concurrent-version-b"
+        )
+        self.assertEqual(current["decision_id"], expected_current)
+        self.assertIsNone(await store.get_approved_decision(
+            "concurrent-version-b" if expected_current == "concurrent-version-a"
+            else "concurrent-version-a"
+        ))
+        self.assertIsNotNone(await store.get_approved_decision(expected_current))
+
+    async def test_stale_version_cannot_revoke_newer_current_approval(self):
+        from dataclasses import replace
+        from rights_decision_store import PostgresRightsDecisionStore
+
+        store = PostgresRightsDecisionStore(self.pool)
+        first = valid_record(
+            decision_id="revoke-version-a",
+            decision_series_id="revoke-series",
+            correlation_id="revoke-a",
+        )
+        second = replace(
+            first,
+            decision_id="revoke-version-b",
+            correlation_id="revoke-b",
+        )
+        self.assertEqual(await store.append_decision_version(first), 1)
+        self.assertEqual(await store.append_decision_version(second), 2)
+        self.assertFalse(await store.revoke_decision(
+            first.decision_id, 1, "security-admin", "stale_version", "revoke-stale"
+        ))
+        self.assertIsNotNone(await store.get_approved_decision(second.decision_id))
+        self.assertTrue(await store.revoke_decision(
+            second.decision_id, 2, "security-admin", "source_rights_withdrawn", "revoke-current"
+        ))
+        self.assertIsNone(await store.get_approved_decision(second.decision_id))
+
+    async def test_event_insert_failure_rolls_back_decision_and_projection(self):
+        from rights_decision_store import PostgresRightsDecisionStore
+
+        async with self.pool.acquire() as connection:
+            await connection.execute("""
+                CREATE FUNCTION reject_rights_event_insert() RETURNS trigger
+                LANGUAGE plpgsql AS $
+                BEGIN
+                    RAISE EXCEPTION 'injected audit failure';
+                END;
+                $;
+                CREATE TRIGGER reject_rights_event_insert_trg
+                BEFORE INSERT ON rni_rights_decision_events
+                FOR EACH ROW EXECUTE FUNCTION reject_rights_event_insert();
+            """)
+        store = PostgresRightsDecisionStore(self.pool)
+        record = valid_record(
+            decision_id="rollback-version-a",
+            decision_series_id="rollback-series",
+            correlation_id="rollback-a",
+        )
+        with self.assertRaises(self.asyncpg.PostgresError):
+            await store.append_decision_version(record)
+        async with self.pool.acquire() as connection:
+            decision_count = await connection.fetchval(
+                "SELECT count(*) FROM rni_rights_decisions WHERE decision_series_id = $1",
+                "rollback-series",
+            )
+            current_count = await connection.fetchval(
+                "SELECT count(*) FROM rni_rights_decision_current WHERE decision_series_id = $1",
+                "rollback-series",
+            )
+        self.assertEqual(decision_count, 0)
+        self.assertEqual(current_count, 0)
+
+
 class _Gate:
     def __init__(self):
         import asyncio
