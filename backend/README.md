@@ -128,9 +128,11 @@ Before deployment, run `backend/ops/rni_translation_roles.sql` as a DBA after
 all migrations. It separates an offline schema owner, a translation-writer
 runtime role (INSERT/SELECT), and a read-only API role whose column grants exclude
 `rights_attestation`. Use separate LOGIN credentials for the two runtime roles;
-never run either service as table owner or superuser. The writer repository
-re-verifies the signed DSSE envelope against its injected trusted public-key
-registry before opening a database connection. The database role split does not
+never run either service as table owner or superuser. The `RightsAttestationIssuer` retrieves approved decisions and canonical source
+revisions through injected adapters, recomputes the source digest, and delegates
+DSSE signing to an injected signer. The writer repository re-verifies the signed
+DSSE envelope against its injected trusted public-key registry before opening a
+database connection. The database role split does not
 cryptographically validate signatures itself; protecting the writer credential
 and keeping it exclusive to that verified service are mandatory.
 
