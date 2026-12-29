@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from glossary import Glossary
-from translation_v1 import (TranslationFieldsRequest, TranslationPair, translate_fields, append_human_correction_fields)
+from translation_v1 import (TranslationFieldsRequest, TranslationPair, translate_fields, append_human_correction_fields, _key, _correction_key)
+from translation_permit_service import TranslationPermit
 
 
 class Provider:
@@ -28,9 +29,18 @@ class Provider:
 class Repository:
     def __init__(self): self.items = {}
     async def get_translation_v1(self, key): return self.items.get(key)
-    async def append_translation_v1(self, artifact):
+    async def append_translation_v1(self, artifact, *, permit=None):
         self.items[artifact.idempotency_key] = artifact
         return artifact
+
+
+class PermitService:
+    def __init__(self):
+        self.calls = []
+
+    async def consume(self, permit, request, envelope, *, correlation_id=None):
+        self.calls.append((permit, request, envelope, correlation_id))
+        return True
 
 
 class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
@@ -49,6 +59,28 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
         self.public = self.key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
         self.trusted = {"test-key": self.public}
         self.glossary = Glossary(version="fa-v1", terms={})
+        self.permit_service = PermitService()
+
+    def permit_for_translation(self, provider, request=None, decision_id="decision-42"):
+        request = request or self.request
+        operation_id = _key(request, provider.engine_id, provider.engine_version, self.glossary.version)
+        return TranslationPermit(
+            permit_id="00000000-0000-4000-8000-000000000001",
+            operation_id=operation_id,
+            decision_id=decision_id,
+            decision_version=1,
+            expires_at=self.now + timedelta(minutes=5),
+        )
+
+    def permit_for_correction(self, previous, corrected_title, corrected_body, reviewer_id, decision_id="decision-43"):
+        operation_id = _correction_key(previous, corrected_title, corrected_body, reviewer_id)
+        return TranslationPermit(
+            permit_id="00000000-0000-4000-8000-000000000002",
+            operation_id=operation_id,
+            decision_id=decision_id,
+            decision_version=1,
+            expires_at=self.now + timedelta(minutes=5),
+        )
 
     def attestation(self, decision_id="decision-42", issued_at=None):
         token = base64.urlsafe_b64encode(json.dumps(
@@ -97,6 +129,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             self.request,self.title,self.body,provider,self.glossary,repo,
             translation_permitted=True,rights_attestation=self.attestation(),
             trusted_public_keys=self.trusted,now=self.now,
+            permit_service=self.permit_service,permit=self.permit_for_translation(provider),
         )
         self.assertEqual(provider.calls,[(self.title,self.body)])
         self.assertEqual(artifact.translated_title,provider.result.translated_title)
@@ -142,6 +175,10 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
                 "decision-43", self.now+timedelta(seconds=1)
             ),
             trusted_public_keys=self.trusted, glossary=self.glossary,
+            permit_service=self.permit_service,
+            permit=self.permit_for_correction(
+                previous, "CPI revised 3.2%", "USD inflation remained at 3.2%.", "reviewer-1"
+            ),
         )
         self.assertEqual(corrected.revision,2)
         self.assertEqual(corrected.supersedes_translation_id,previous.translation_id)
