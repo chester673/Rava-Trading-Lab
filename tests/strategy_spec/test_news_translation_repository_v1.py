@@ -54,6 +54,7 @@ class TranslationV1RepositorySecurityTests(unittest.IsolatedAsyncioTestCase):
             decision_id="decision-1",
             decision_version=1,
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            operation_kind="provider_translation",
         )
         with self.assertRaises(PermissionError):
             await repository.append_translation_v1(item, permit=permit)
