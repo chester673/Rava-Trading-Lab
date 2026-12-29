@@ -175,7 +175,7 @@ def verify_translation_rights_attestation_v1(
     *,
     now: datetime | None = None,
 ) -> str:
-    """Verify the v1 DSSE statement binding independent title and body hashes."""
+    """Verify the v2 DSSE statement and its explicit operation-kind scope."""
     if not isinstance(envelope, Mapping) or not isinstance(trusted_public_keys, Mapping):
         raise PermissionError("a signed v1 rights attestation and trusted key registry are required")
     if set(envelope) != {"payloadType", "payload", "signatures"}:
