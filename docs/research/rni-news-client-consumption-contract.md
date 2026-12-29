@@ -67,8 +67,9 @@ The client may derive one of these presentation states after the rights and iden
 ### Selection and downgrade rules
 
 - Evaluate the newest translation revision for the exact source revision first. Do not silently fall back to an older translation if the newest revision is pending, failed, malformed, or otherwise ineligible.
-- Important current-API limitation: the read service filters out rows with mismatched source identity/hashes and unsupported source-contract versions. Because the response does not identify the newest stored translation revision or explain a suppressed row, a client cannot prove that the first returned row is the current head. A malformed or unsupported newer row could therefore be hidden while an older valid row remains in the response.
-- Until the API returns an authoritative current-head marker (or a server-selected translation plus an explicit suppression/eligibility reason), clients must not treat the first returned row as safe-to-display merely because it is first. Use source-language fallback. An omitted invalid row is not observable as integrity_failed by the client; it is an unresolved/unavailable result.
+- Important current-API limitation: the read service filters out rows with mismatched source identity/hashes and unsupported source-contract versions. Because the response does not identify the newest stored artifact or explain a suppressed row, a client cannot prove that the first returned row is the current head. A malformed or unsupported newer row could therefore be hidden while an older valid row remains in the response.
+- A second selection ambiguity exists in persistence: revision uniqueness is scoped by source identity/hash, target language, engine ID/version and glossary version. Revision numbers from different engine/glossary lineages are not globally comparable. The current read ordering by revision and translated_at does not define which engine/glossary lineage is preferred, nor prove that one row supersedes another.
+- Until the API returns an authoritative selected candidate (or explicit lineage identifiers, per-lineage heads, a documented engine/glossary preference policy, and suppression/eligibility reasons), clients must not treat the first returned row as safe-to-display merely because it is first. Use source-language fallback. An omitted invalid row is not observable as integrity_failed by the client; it is an unresolved/unavailable result.
 - Do not infer that integrity_passed means semantically correct or human-reviewed.
 - The publication policy must explicitly enumerate accepted review states. Until such a policy is approved, pending is not accepted and automated output is not ready.
 - If any required field or state is unknown, fail closed to source-language fallback (if authorized), never to translated display.
@@ -123,8 +124,9 @@ Before a production client relies on this contract, the API should provide or fo
 3. a documented publication review policy and accepted review-state allowlist;
 4. an explicit provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
 5. cache/offline retention semantics and rights expiry behavior;
-6. an authoritative newest-translation/head marker or server-side selection result with explicit suppression reason, so a hidden invalid/unsupported newer artifact cannot cause silent downgrade to an older translation;
-7. contract/schema tests covering rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, suppressed newest artifacts, and source fallback.
+6. an authoritative server-selected translation candidate or explicit lineage identifiers, per-lineage heads, a documented engine/glossary preference policy, and suppression/eligibility reasons; revision numbers across different engine/glossary lineages must not be compared as one global sequence;
+7. a newest-translation/head marker or server-side selection result with explicit suppression reason, so a hidden invalid/unsupported newer artifact cannot cause silent downgrade to an older translation;
+8. contract/schema tests covering rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, suppressed newest artifacts, and source fallback.
 
 Until those items are implemented and tested, clients must use the existing separate read operations conservatively and must not invent missing status information.
 
