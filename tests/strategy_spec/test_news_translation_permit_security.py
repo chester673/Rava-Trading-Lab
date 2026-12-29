@@ -199,6 +199,24 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(writer.acquire_calls, 1)
 
+    async def test_provider_dispatch_claim_is_one_time_and_fail_closed(self):
+        writer = _Pool(value=True)
+        service, _, _ = self._service(writer=writer)
+        self.assertTrue(await service.begin_provider_dispatch(self.operation_id))
+        self.assertIn("rni_mark_translation_provider_dispatch_v1", writer.connection.calls[0][1])
+
+        denied_writer = _Pool(value=False)
+        denied_service, _, _ = self._service(writer=denied_writer)
+        with self.assertRaises(PermissionError):
+            await denied_service.begin_provider_dispatch(self.operation_id)
+
+    async def test_provider_dispatch_claim_rejects_invalid_id_before_database_access(self):
+        writer = _Pool(value=True)
+        service, _, _ = self._service(writer=writer)
+        with self.assertRaises(ValueError):
+            await service.begin_provider_dispatch("bad-id")
+        self.assertEqual(writer.acquire_calls, 0)
+
     async def test_provider_operation_status_is_read_only_metadata_and_validated(self):
         created = datetime.now(timezone.utc)
         writer = _Pool(row={
