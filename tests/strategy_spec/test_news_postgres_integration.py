@@ -1148,14 +1148,14 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await connection.execute(
                 """
                 CREATE FUNCTION reject_permit_finalized_insert()
-                RETURNS trigger LANGUAGE plpgsql AS $
+                RETURNS trigger LANGUAGE plpgsql AS $fn$
                 BEGIN
                     IF NEW.event_type = 'permit_finalized' THEN
                         RAISE EXCEPTION 'injected permit audit failure';
                     END IF;
                     RETURN NEW;
                 END;
-                $
+                $fn$
                 """
             )
             await connection.execute(
