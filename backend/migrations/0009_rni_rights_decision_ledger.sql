@@ -98,3 +98,15 @@ DROP TRIGGER IF EXISTS rni_rights_decision_events_immutable_trg ON rni_rights_de
 CREATE TRIGGER rni_rights_decision_events_immutable_trg
 BEFORE UPDATE OR DELETE ON rni_rights_decision_events
 FOR EACH ROW EXECUTE FUNCTION rni_reject_rights_history_mutation();
+
+-- Row-level UPDATE/DELETE triggers do not protect against TRUNCATE.
+-- Reject statement-level truncation as part of the append-only history contract.
+DROP TRIGGER IF EXISTS rni_rights_decisions_no_truncate_trg ON rni_rights_decisions;
+CREATE TRIGGER rni_rights_decisions_no_truncate_trg
+BEFORE TRUNCATE ON rni_rights_decisions
+FOR EACH STATEMENT EXECUTE FUNCTION rni_reject_rights_history_mutation();
+
+DROP TRIGGER IF EXISTS rni_rights_decision_events_no_truncate_trg ON rni_rights_decision_events;
+CREATE TRIGGER rni_rights_decision_events_no_truncate_trg
+BEFORE TRUNCATE ON rni_rights_decision_events
+FOR EACH STATEMENT EXECUTE FUNCTION rni_reject_rights_history_mutation();
