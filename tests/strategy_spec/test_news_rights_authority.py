@@ -175,6 +175,39 @@ class RightsAttestationIssuerTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(self.signer.calls, [])
 
+
+    async def test_issuer_never_signs_when_internal_translation_rights_are_not_permitted(self):
+        for right in ("collection", "storage", "internal_research", "translation"):
+            rights = dict(self.decision.rights_classification)
+            rights[right] = "unknown"
+            decision = ApprovedDecision(**{
+                **self.decision.__dict__,
+                "rights_classification": rights,
+            })
+            issuer = RightsAttestationIssuer(
+                FakeDecisionStore(decision), self.source, self.signer
+            )
+            with self.subTest(right=right):
+                with self.assertRaises(PermissionError):
+                    await issuer.issue_translation_attestation(
+                        decision.decision_id, self.request, now=self.now
+                    )
+        self.assertEqual(self.signer.calls, [])
+
+    async def test_issuer_rejects_target_language_scope_mismatch(self):
+        decision = ApprovedDecision(**{
+            **self.decision.__dict__,
+            "scope": {"action": "translate", "target_language": "de"},
+        })
+        issuer = RightsAttestationIssuer(
+            FakeDecisionStore(decision), self.source, self.signer
+        )
+        with self.assertRaises(PermissionError):
+            await issuer.issue_translation_attestation(
+                decision.decision_id, self.request, now=self.now
+            )
+        self.assertEqual(self.signer.calls, [])
+
     async def test_issuer_refuses_unapproved_or_expired_decisions(self):
         for status, expiry in (
             ("pending", self.decision.expires_at),
