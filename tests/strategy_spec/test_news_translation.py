@@ -232,6 +232,36 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first.engine_version, "1.2.3")
         self.assertEqual(first.glossary_version, "fa-finance-1.0.0")
 
+
+    async def test_attestation_source_identity_segments_cannot_collide_on_slashes(self):
+        source = "USD rose 2.0%."
+        source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        signed_request = TranslationRequest(
+            source_id="provider/a:item",
+            provider_id="provider/a",
+            provider_item_id="item",
+            source_revision="rev",
+            source_text_hash=source_hash,
+            source_language="en",
+        )
+        colliding_request = TranslationRequest(
+            source_id="provider:a/item",
+            provider_id="provider",
+            provider_item_id="a/item",
+            source_revision="rev",
+            source_text_hash=source_hash,
+            source_language="en",
+        )
+        provider = FakeTranslationProvider("USD دو درصد رشد کرد.")
+        with self.assertRaises(PermissionError):
+            await translate_text(
+                colliding_request, source, provider, self.glossary,
+                FakeTranslationRepository(), translation_permitted=True,
+                rights_attestation=self.rights_attestation(signed_request),
+                trusted_public_keys=self.trusted_keys, now=self.now,
+            )
+        self.assertEqual(provider.calls, 0)
+
     async def test_boolean_translation_flag_without_revision_bound_rights_evidence_is_rejected(self):
         source = "USD rose 2.0%."
         provider = FakeTranslationProvider("USD دو درصد رشد کرد.")
