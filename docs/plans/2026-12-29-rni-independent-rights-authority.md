@@ -174,3 +174,16 @@
 - [ ] Implement the smallest Python and SQL changes that make the tests pass.
 - [ ] Run focused unit and PostgreSQL integration tests, then the full strategy-spec workflow on the exact final head.
 - [ ] Update PR metadata only after the final code head is verified; keep PR #14 Draft/open and do not merge.
+
+
+### Task 4A implementation checkpoint — not yet verified
+
+Implemented on `feat/rni-rights-authority-design`:
+- Added the v2 DSSE verifier and Rights Authority issuer with exact signed `operation_kind` scope.
+- Rights decision validation now requires one of the two explicit kinds.
+- Permit issue/consume APIs and immutable permit objects carry the kind; legacy v1 envelopes are rejected for new permits.
+- Migration 0015 adds nullable legacy-compatible columns, immutable permit binding, decision/permit/envelope consistency checks, operation-ledger propagation, provider-only dispatch and kind-specific finalization rules.
+- Provider finalization now requires `dispatching`; human correction finalization requires `claimed`, a fresh decision, reviewer identity, integrity/review status and exact predecessor lineage.
+- Runtime role signatures and integration fixtures were updated. Regression tests cover legacy rejection, provider finalization without dispatch, human dispatch denial and successful human-correction finalization.
+
+**Verification remains outstanding:** GitHub Actions runs on the recent branch heads have remained queued without a runner. No Red result, Green result, PostgreSQL migration execution or full-suite pass is claimed. Do not mark Task 4A complete until focused unit tests, real PostgreSQL integration tests and the full strategy-spec workflow execute on the exact final SHA. If Actions remains unavailable, use the project's approved local Termux test path; no production migration or service activation is authorized.
