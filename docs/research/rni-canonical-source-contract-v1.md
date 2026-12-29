@@ -38,7 +38,7 @@ The exact provider/item/revision tuple remains encoded injectively as canonical 
 
 The rights predicate includes `source_contract_version: rni-canonical-source-v1`. Verification rejects missing, extra, reordered, duplicate, or mismatched subjects, unsupported contract versions, wrong hashes, wrong identity, wrong target language, untrusted keys, invalid signatures, and expired or not-yet-valid decisions.
 
-The trusted decision must independently bind both field hashes. The issuer must resolve the exact canonical revision and recompute both digests before signing. A caller-supplied digest alone is never sufficient evidence.
+The trusted decision must independently bind the exact contract version (`rni-canonical-source-v1`) and both field hashes. The issuer must resolve the exact canonical revision and recompute both digests before signing. A caller-supplied digest alone is never sufficient evidence.
 
 ## 3. Translation request and provider boundary
 
