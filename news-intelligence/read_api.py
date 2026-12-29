@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
+
 
 # Public article response is intentionally pinned to the canonical article contract.
 # Database JSONB may contain extra operational fields; those are never API output.
@@ -145,6 +147,13 @@ class NewsReadService:
         rows = await self._repository.list_translations(
             provider_id, provider_item_id, source_revision
         )
+        try:
+            source_fields = canonical_source_fields(
+                record.get("headline", record.get("title_text")),
+                record.get("body", record.get("body_text")),
+            )
+        except (TypeError, ValueError):
+            source_fields = None
         result = []
         for row in rows:
             if (
@@ -153,6 +162,21 @@ class NewsReadService:
                 or row.get("provider_item_id") != provider_item_id
                 or row.get("source_revision") != source_revision
             ):
+                continue
+            if row.get("source_contract_version") == SOURCE_CONTRACT_VERSION:
+                if (
+                    source_fields is None
+                    or row.get("source_title_hash") != source_fields.title_sha256
+                    or row.get("source_body_hash") != source_fields.body_sha256
+                    or not isinstance(row.get("translated_title"), str)
+                    or not row.get("translated_title", "").strip()
+                    or not isinstance(row.get("translated_body"), str)
+                    or not row.get("translated_body", "").strip()
+                ):
+                    continue
+            elif source_fields is not None:
+                # A legacy single-text derivative cannot be served as a v1
+                # title/body translation for a source with both canonical fields.
                 continue
             # Explicit response projection: never leak DB internals or source text.
             result.append({
