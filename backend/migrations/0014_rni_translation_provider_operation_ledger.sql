@@ -4,7 +4,7 @@
 -- A row left in 'dispatching' after a timeout/crash is ambiguous and MUST be
 -- reconciled with the provider using operation_id; it never authorizes replay.
 
-CREATE TABLE public.rni_translation_provider_operations (
+CREATE TABLE IF NOT EXISTS public.rni_translation_provider_operations (
     operation_id TEXT PRIMARY KEY
         CHECK (operation_id ~ '^[0-9a-f]{64}$'),
     permit_id UUID NOT NULL UNIQUE
@@ -58,6 +58,7 @@ BEGIN
 END;
 $fn$;
 
+DROP TRIGGER IF EXISTS rni_translation_provider_operation_state ON public.rni_translation_permits;
 CREATE TRIGGER rni_translation_provider_operation_state
 AFTER UPDATE OF state ON public.rni_translation_permits
 FOR EACH ROW
