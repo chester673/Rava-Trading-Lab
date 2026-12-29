@@ -228,10 +228,12 @@ Implemented on `feat/rni-rights-authority-design`:
 - Added `PostgresRejectionAuditSink`; the HTTP boundary requires an injected sink and audits 4xx/5xx responses, including unauthenticated, malformed, oversized, unmatched-route and unhandled-server-error paths.
 - Events contain only UUID, route template, method, status, standardized reason code, validated actor identifier when available, and a server-generated correlation UUID. Caller-controlled body/header values are never copied into this field. Request bodies, query strings, raw paths, arbitrary headers, source/translation text and credentials are excluded.
 - The runtime Rights Authority role has EXECUTE on the append function but no direct table access. A failed audit append returns a generic 503. An unexpected 500 after a committed side effect is not rolled back by this middleware; existing state ledgers and reconciliation remain necessary.
+- CI #1888 passed on exact head `5ec9b5cf7668dcd9b47552dadd02ad521d45499b`: **590 tests, OK**, including the untrusted-correlation regression and PostgreSQL 16 integration; Strategy Specification validator returned `VALID: Strategy Specification 1.0.0`.
 - Production still requires independent immutable export, retention, monitoring/alerting, access review and role-catalogue validation.
 
 TDD and verification:
 - CI #1863 on test-only head `620f2229673ab75e5ab502806126c8266d81bbe0` recorded the expected Red failure because the API factory did not yet require the audit sink.
+- CI #1885 on test-only head `7fdc2ee056c494fd4dab31f22413693d9881513f` recorded a second genuine Red failure: a caller-controlled token-like correlation value was persisted in the rejection event. The fix now generates a request-scoped UUID in trusted middleware and uses it for the durable event and application security logs; body/header values are not copied into either.
 - CI #1864 passed after the required sink contract was added.
 - CI #1870 passed with 588 tests on `bb80be55f5de67e199ac1cc00f5e29944ab5973e`, including PostgreSQL 16 integration for restricted append access and denied direct mutation.
 - Final current-head CI #1874 passed on exact SHA `c410c2b313229f1de9e864459fbe4d8c3f21e21b`: **589 tests, OK**; Strategy Specification validator returned `VALID: Strategy Specification 1.0.0`.
