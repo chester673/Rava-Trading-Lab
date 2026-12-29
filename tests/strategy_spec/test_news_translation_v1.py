@@ -38,9 +38,14 @@ class Repository:
 class PermitService:
     def __init__(self):
         self.calls = []
+        self.dispatch_calls = []
 
     async def consume(self, permit, request, envelope, *, operation_id, correlation_id=None):
         self.calls.append((permit, request, envelope, correlation_id))
+        return True
+
+    async def begin_provider_dispatch(self, operation_id):
+        self.dispatch_calls.append(operation_id)
         return True
 
 
@@ -134,6 +139,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(provider.calls,[(self.title,self.body)])
         self.assertEqual(provider.operation_ids,[self.key])
+        self.assertEqual(self.permit_service.dispatch_calls,[self.key])
         self.assertEqual(artifact.translated_title,provider.result.translated_title)
         self.assertEqual(artifact.translated_body,provider.result.translated_body)
 
@@ -169,6 +175,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(provider.calls, [(self.title, self.body)])
         self.assertEqual(provider.operation_ids, [self.key])
+        self.assertEqual(self.permit_service.dispatch_calls, [self.key])
         self.assertEqual(len(self.permit_service.calls), 1)
         self.assertEqual(repository.items, {})
 
