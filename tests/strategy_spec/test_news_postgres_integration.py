@@ -1100,7 +1100,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({row["proname"] for row in rows}, expected)
         for row in rows:
             self.assertIn(
-                "search_path=pg_catalog, public, pg_temp",
+                "search_path=pg_catalog, pg_temp",
                 row["proconfig"] or [],
                 row["proname"],
             )
