@@ -459,5 +459,33 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertEqual(self.audit_sink.events, [])
 
 
+    def test_unmatched_and_unhandled_server_errors_are_durably_audited(self):
+        async def crash_route():
+            raise RuntimeError("private-internal-failure-detail")
+
+        self.app.add_api_route(
+            "/internal/v1/test-crash", crash_route, methods=["GET"]
+        )
+        missing = self.client.get(
+            "/internal/v1/not-a-route?credential=query-secret"
+        )
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(self.audit_sink.events[-1]["route_template"], "unmatched")
+        self.assertEqual(self.audit_sink.events[-1]["reason_code"], "not_found")
+
+        failed = self.client.get("/internal/v1/test-crash")
+        self.assertEqual(failed.status_code, 500)
+        self.assertEqual(
+            failed.json(), {"detail": "internal server error"}
+        )
+        event = self.audit_sink.events[-1]
+        self.assertEqual(event["route_template"], "unmatched")
+        self.assertEqual(event["http_status"], 500)
+        self.assertEqual(event["reason_code"], "internal_error")
+        self.assertNotIn("private-internal-failure-detail", repr(event))
+        self.assertNotIn("private-internal-failure-detail", failed.text)
+        self.assertNotIn("query-secret", repr(event))
+
+
 if __name__ == "__main__":
     unittest.main()
