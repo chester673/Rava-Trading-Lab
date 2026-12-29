@@ -181,6 +181,21 @@ class PostgresTranslationPermitService:
             raise PermissionError("translation permit was not consumed")
         return True
 
+    async def begin_provider_dispatch(self, operation_id: str) -> bool:
+        """Atomically mark the one allowed provider dispatch for this operation."""
+        if self._writer_pool is None:
+            raise PermissionError("provider dispatch capability is unavailable")
+        if not isinstance(operation_id, str) or not _OPERATION_ID.fullmatch(operation_id):
+            raise ValueError("operation_id must be a lowercase SHA-256 idempotency key")
+        async with self._writer_pool.acquire() as connection:
+            result = await connection.fetchval(
+                "SELECT public.rni_mark_translation_provider_dispatch_v1($1::text)",
+                operation_id,
+            )
+        if result is not True:
+            raise PermissionError("provider dispatch was already claimed or permit is not consumed")
+        return True
+
     async def get_provider_operation_status(
         self, operation_id: str
     ) -> ProviderOperationStatus | None:
@@ -201,7 +216,7 @@ class PostgresTranslationPermitService:
             )
         if row is None:
             return None
-        if row["state"] not in {"dispatching", "finalized"}:
+        if row["state"] not in {"claimed", "dispatching", "finalized"}:
             raise RuntimeError("provider operation ledger returned an unknown state")
         for field in ("created_at", "updated_at"):
             value = row[field]
