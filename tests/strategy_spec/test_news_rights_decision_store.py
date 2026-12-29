@@ -91,14 +91,12 @@ class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         from uuid import uuid4
 
         self.asyncpg = asyncpg
-        self.schema = "rni_test_" + uuid4().hex
         self.admin = await asyncpg.connect(self.database_url)
-        await self.admin.execute(f'CREATE SCHEMA "{self.schema}"')
         self.pool = await asyncpg.create_pool(
             self.database_url,
             min_size=1,
             max_size=4,
-            server_settings={"search_path": self.schema},
+            server_settings={"search_path": "public"},
         )
         migration = (
             ROOT / "backend" / "migrations" / "0009_rni_rights_decision_ledger.sql"
@@ -108,7 +106,13 @@ class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.pool.close()
-        await self.admin.execute(f'DROP SCHEMA "{self.schema}" CASCADE')
+        await self.admin.execute(
+            "DROP TRIGGER IF EXISTS reject_rights_event_insert_trg "
+            "ON public.rni_rights_decision_events"
+        )
+        await self.admin.execute(
+            "DROP FUNCTION IF EXISTS public.reject_rights_event_insert()"
+        )
         await self.admin.close()
 
     async def test_audit_history_rejects_truncate(self):
@@ -140,13 +144,13 @@ class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(versions), [1, 2])
 
         rows = await self.admin.fetch(
-            'SELECT decision_id, decision_version FROM "' + self.schema + '".rni_rights_decisions '
+            "SELECT decision_id, decision_version FROM public.rni_rights_decisions "
             "WHERE decision_series_id = $1 ORDER BY decision_version",
             "concurrent-series",
         )
         self.assertEqual([row["decision_version"] for row in rows], [1, 2])
         current = await self.admin.fetchrow(
-            'SELECT decision_id FROM "' + self.schema + '".rni_rights_decision_current '
+            "SELECT decision_id FROM public.rni_rights_decision_current "
             "WHERE decision_series_id = $1",
             "concurrent-series",
         )
