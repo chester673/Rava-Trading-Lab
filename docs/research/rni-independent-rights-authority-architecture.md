@@ -1,0 +1,136 @@
+# RNI Independent Rights Authority — Architecture and Threat Model
+
+**Status:** approved target architecture; implementation baseline  
+**Contract:** rni-canonical-source-v1  
+**Security posture:** fail closed. This design does not activate production providers, translators, or signing keys.
+
+## 1. Purpose and trust boundaries
+
+Introduce an independently deployable Rights Authority for RNI translation. It owns the rights-decision lifecycle, resolves the exact immutable source revision, and requests signatures from an external KMS/HSM. The translation writer is a separate trust domain: it verifies DSSE/in-toto evidence locally and cannot approve rights, read private signing keys, or alter source revisions.
+
+Components:
+1. **Rights Decision Ledger (PostgreSQL):** versioned approvals, current status, revocation events, one-time permits and append-only audit events. Stores identifiers, hashes, rights and evidence references—not article text.
+2. **Rights Authority Service:** authenticated internal API. Validates decisions, reads exact source revisions, computes title/body digests, obtains a signature and issues a narrowly scoped permit.
+3. **Canonical Source Resolver:** read-only adapter over rni_news_revisions. Selects by the full provider/item/revision primary key, compares row identity, maps headline to title_text and body to body_text, and returns exact strings without trimming, normalization, cleanup or concatenation.
+4. **KMS/HSM signer:** retains Ed25519 private keys outside application, database, repository, logs and CI. Returns signature plus immutable key-version identity.
+5. **Translation Writer:** verifies the DSSE envelope against pinned public keys and uses atomic permit consumption/finalization. It cannot write decision or source rows directly.
+6. **Read API/research:** existing projections remain allowlisted. Runtime readers cannot select attestations, private decision references or signer metadata.
+
+## 2. Versioned decision model
+
+### rni_rights_decisions
+
+Each logical decision has immutable versions keyed by (decision_id, decision_version). Required fields:
+- status: approved, revoked, expired or superseded
+- provider_id, provider_item_id, source_revision
+- source_contract_version, source_title_hash, source_body_hash
+- rights_classification containing exactly the six PR #12 rights
+- scope with action translate and exact target_language
+- authorization_document_ref, approver_id, issued_at, expires_at
+- recorded_at, recorded_by and audit correlation ID
+
+A changed approval, scope, right or source digest creates a new version; it never edits historical approval data. The current-version pointer identifies the only version eligible for new permits. Revocation is an append-only event and blocks new permits and finalization for that version. Expiry is checked using the database clock, not caller time.
+
+### rni_rights_decision_events
+
+Append-only events: approved, revised, revoked, expired_observed, permit_issued, permit_consumed, permit_finalized and permit_rejected. Store actor/service identity, decision/version, permit ID, timestamps, correlation ID and reason code. Never store source text, translated text, private keys, raw provider payloads or authorization-document contents.
+
+### rni_translation_permits
+
+Each single-use permit binds a unique permit ID and operation/idempotency ID to:
+- decision ID and exact version
+- provider/item/revision and source contract version
+- independent title/body SHA-256 digests
+- target language and action translate
+- DSSE envelope digest and signer key ID
+- issue/expiry timestamps and state (issued, consumed, finalized, rejected)
+
+A permit cannot be replayed for another source, hash, language, decision version or operation.
+
+## 3. Authorization and atomic revocation
+
+A simple status check followed later by INSERT has a revocation race. Use a short-lived one-time permit and database-serialized finalization:
+
+1. Authority loads the current approved decision version and exact source revision.
+2. Resolver recomputes both hashes. Identity or digest mismatch rejects issuance before signing.
+3. Authority checks collection, storage, internal_research and translation are explicitly permitted, exact action/language scope, authorization reference, approver and validity window.
+4. KMS/HSM signs DSSE PAE. Authority independently verifies the returned signature against the pinned public key before releasing the envelope.
+5. Writer verifies the envelope and permit binding before invoking a translation engine.
+6. Writer consumes the permit atomically only if the exact decision version remains current, approved and unexpired. Replay fails except for an exact idempotent retry by the same operation.
+7. After translation and field-level integrity checks, Writer finalizes through a database function in the same transaction that inserts the artifact. The function locks the decision/current-status row, checks permit state and expiry, rechecks current approval and source binding, and inserts the translation.
+8. Revocation serializes against finalization on the same decision row. If revocation commits first, finalization fails. If finalization commits first, the artifact was authorized at its database commit linearization point; read/display rights remain independently enforced.
+
+The writer must not have direct table INSERT permission if the finalization function performs the insert. Grant only EXECUTE on narrowly scoped SECURITY DEFINER functions. Pin the function owner to a NOLOGIN role, use a fixed safe search_path, fully qualify objects, revoke PUBLIC execution and test role escalation/search_path attacks. No dynamic SQL or caller-supplied identifiers.
+
+A consumed permit that expires or is revoked before finalization cannot be finalized. It is recorded rejected/expired and requires a new authorization flow; it is never silently reset.
+
+## 4. Source revision integrity
+
+The source key is (provider_id, provider_item_id, revision_id). Resolver performs exact-key lookup, compares returned identity columns, maps stored headline/body byte-for-byte and computes independent UTF-8 SHA-256 digests.
+
+Add a migration with a database trigger rejecting UPDATE and DELETE on rni_news_revisions for runtime roles. Any DBA break-glass path must be separate, audited, time-limited and unavailable to service logins. Ingestion uses a dedicated role with only required INSERT/provider-state permissions and is not table owner.
+
+The resolver role receives SELECT only on provider_id, provider_item_id, revision_id and record (plus exact metadata needed for integrity checks). It receives no source, translation or ledger write, DDL or signer access.
+
+## 5. Cryptographic key lifecycle
+
+- Private Ed25519 keys are generated and retained in KMS/HSM; no export into application memory or environment variables.
+- Every signing response includes a stable key-version ID. Authority checks it against an active allowlist and independently verifies the signature before release.
+- Writer pins public keys by key ID and lifecycle status. Unknown, disabled, revoked or unexpected key IDs fail closed.
+- Rotation is overlap-based: distribute and verify the new public-key fingerprint, activate it for new attestations, then retire the old key only after maximum attestation/permit lifetime and audit retention. Historical signatures remain verifiable but cannot authorize new work.
+- Compromise disables the signer version, revokes its writer trust entry, rejects outstanding permits and requires re-authorization under a new key. Historical envelopes are never rewritten.
+- CI uses ephemeral test keys only.
+
+## 6. Database roles
+
+Introduce separate NOLOGIN groups:
+- rni_rights_authority: decision/permit ledger operations and read-only source resolution; no translation writes or signer secrets.
+- rni_source_resolver: SELECT on exact source columns only.
+- rni_translation_writer: required metadata reads and EXECUTE on consume/finalize functions; no direct ledger/source writes or direct translation INSERT if the function owns insertion.
+- rni_translation_reader: existing public column allowlist only; no attestation or ledger access.
+- rni_schema_owner: NOLOGIN owner for controlled migrations/functions; no runtime login.
+
+Runtime LOGIN principals are separate and receive one matching group only. Never reuse migration login for services. Audit function owners/default privileges; PUBLIC must not inherit execute rights.
+
+## 7. Threat model
+
+| Threat | Control | Failure outcome |
+|---|---|---|
+| Caller forges hashes | Resolver fetches immutable revision and recomputes both hashes | Reject before signing |
+| Source identity substitution | Composite-key lookup and DSSE subject comparison | Reject |
+| Approval changes after issuance | Versioned ledger and current-version check at consume/finalize | Reject |
+| Revocation races with persistence | Decision-row lock and atomic finalization | Database commit order decides authorization |
+| Permit replay/cross-request reuse | Single-use permit bound to operation, source, hashes, language and version | Reject |
+| Writer self-approves | Separate roles; writer cannot mutate ledger | Permission denied |
+| DB privilege escalation | NOLOGIN owners, fixed search_path, qualified SQL and role tests | Transaction fails |
+| KMS returns wrong key/signature | Pinned key ID and independent Ed25519 verification | Reject before envelope release |
+| Key compromise | Key lifecycle registry, revocation and rotation runbook | Reject compromised key |
+| Source mutation/deletion | DB trigger and role isolation | Reject UPDATE/DELETE |
+| Private evidence leaks via API | Column allowlists and reader grants | Query denied/field absent |
+| Logs leak content/secrets | Metadata-only structured audit and redaction | No raw content logged |
+| Clock skew extends authorization | Database clock and bounded permit lifetime | Expired permit rejected |
+| Retry duplicates output | Unique permit/operation and idempotency constraints | Exact retry returns same artifact; conflict rejected |
+
+## 8. Observability and incident handling
+
+Audit actor/service, decision/version, permit, source identity, field digests, key ID, action, result code, database timestamp and correlation ID. Never log article/translation text, DSSE payload bytes, signatures, private key handles, credentials or document contents.
+
+Alert on invalid signatures, unknown key IDs, replay, source-hash mismatch, revocation/finalization conflicts, role-denied writes, unexpected signer versions and private-column access attempts.
+
+Incident response must disable compromised key versions, reject outstanding permits, revoke affected decisions, preserve audit events, rotate service credentials and re-check affected source/translation integrity. Never automatically re-sign historical artifacts.
+
+## 9. Production deployment gates
+
+1. DBA-reviewed migrations and role bootstrap tested on disposable PostgreSQL.
+2. Source immutability and resolver least-privilege tests pass under actual role switching.
+3. Decision/permit concurrency tests prove revocation/finalization serialization.
+4. KMS/HSM integration passes signature/key-version tests in isolated non-production.
+5. Writer verifies exact DSSE v1 contract and cannot bypass atomic finalization.
+6. API tests prove private evidence is not exposed.
+7. Backup/restore, migration rollback, key rotation and signer-compromise runbooks are rehearsed.
+8. Independent security review has no unresolved critical/high findings.
+9. Separate explicit release authorization enables any production provider, translator or signer.
+
+## 10. Out of scope
+
+No production provider integration, translation activation, production key provisioning, KMS/HSM credentials, live rights decisions, source collection, database deployment, production migration execution or production enablement is authorized by this architecture approval.
