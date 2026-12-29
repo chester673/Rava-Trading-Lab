@@ -46,29 +46,26 @@ BEGIN
         RAISE EXCEPTION 'invalid rights decision append request' USING ERRCODE = '22023';
     END IF;
 
-    IF p_rights_classification <> jsonb_build_object(
-        'collection', p_rights_classification->>'collection',
-        'storage', p_rights_classification->>'storage',
-        'internal_research', p_rights_classification->>'internal_research',
-        'translation', p_rights_classification->>'translation',
-        'display', p_rights_classification->>'display',
-        'redistribution', p_rights_classification->>'redistribution'
-    )
-       OR p_rights_classification->>'collection' <> 'permitted'
-       OR p_rights_classification->>'storage' <> 'permitted'
-       OR p_rights_classification->>'internal_research' <> 'permitted'
-       OR p_rights_classification->>'translation' <> 'permitted'
-       OR p_rights_classification->>'display' NOT IN ('permitted','prohibited','limited','unknown','unverified')
-       OR p_rights_classification->>'redistribution' NOT IN ('permitted','prohibited','limited','unknown','unverified')
-       OR p_rights_classification->>'collection' NOT IN ('permitted','prohibited','limited','unknown','unverified')
-       OR p_rights_classification->>'storage' NOT IN ('permitted','prohibited','limited','unknown','unverified')
-       OR p_rights_classification->>'internal_research' NOT IN ('permitted','prohibited','limited','unknown','unverified')
-       OR p_rights_classification->>'translation' NOT IN ('permitted','prohibited','limited','unknown','unverified')
-       OR p_scope <> jsonb_build_object(
-            'action', p_scope->>'action',
-            'target_language', p_scope->>'target_language'
+    IF jsonb_object_length(p_rights_classification) <> 6
+       OR NOT (p_rights_classification ?& ARRAY[
+           'collection','storage','internal_research','translation','display','redistribution'
+       ])
+       OR EXISTS (
+           SELECT 1 FROM jsonb_each_text(p_rights_classification) AS right_entry(key, value)
+            WHERE NOT COALESCE(
+                right_entry.value = ANY(ARRAY[
+                    'permitted','prohibited','limited','unknown','unverified'
+                ]),
+                FALSE
+            )
        )
-       OR p_scope->>'action' <> 'translate'
+       OR p_rights_classification->>'collection' IS DISTINCT FROM 'permitted'
+       OR p_rights_classification->>'storage' IS DISTINCT FROM 'permitted'
+       OR p_rights_classification->>'internal_research' IS DISTINCT FROM 'permitted'
+       OR p_rights_classification->>'translation' IS DISTINCT FROM 'permitted'
+       OR jsonb_object_length(p_scope) <> 2
+       OR NOT (p_scope ?& ARRAY['action','target_language'])
+       OR p_scope->>'action' IS DISTINCT FROM 'translate'
        OR p_scope->>'target_language' IS NULL
        OR btrim(p_scope->>'target_language') = '' THEN
         RAISE EXCEPTION 'rights decision contains invalid rights or scope' USING ERRCODE = '22023';
