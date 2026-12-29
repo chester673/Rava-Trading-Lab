@@ -1,0 +1,129 @@
+# RNI Independent Rights Authority Implementation Plan
+
+> **For agentic workers:** Use the host's available task-by-task implementation workflow. Steps use checkbox ([ ]) syntax for tracking.
+
+**Goal:** Implement an isolated, revocation-aware RNI rights authority and source resolver, with signing behind a KMS/HSM adapter and no production activation.
+
+**Architecture:** A separate Rights Authority owns versioned decisions and one-time permits. A read-only resolver fetches exact immutable revisions and independently hashes title/body. A KMS/HSM adapter signs DSSE PAE; the Writer verifies signatures and uses database-serialized permit consumption/finalization so revocation cannot race past persistence.
+
+**Tech Stack:** Python async protocols/adapters, PostgreSQL migrations/functions/roles, Ed25519 DSSE/in-toto, existing RNI contracts, unittest and GitHub Actions.
+
+## Global Constraints
+
+- Keep main unchanged; build on the approved PR #12 head in a separate feature branch.
+- Never merge a pull request without separate explicit approval.
+- Do not activate production news providers, translation engines, KMS/HSM keys or live rights decisions.
+- Preserve rni-canonical-source-v1 exactly: title/body remain separate UTF-8 strings; no trimming, normalization, rewrite, cleanup or concatenation; compute independent SHA-256 hashes.
+- Internal translation requires collection, storage, internal_research and translation all explicitly permitted. Display/redistribution remain separately enforced by the read API.
+- Unknown, expired, revoked, superseded, mismatched or unsupported versions fail closed.
+- Private keys never enter repository, database, CI, fixtures, logs or application configuration.
+- Preserve historical legacy rows without inferred title/body values or fabricated attestations.
+- Runtime roles are least-privilege; no service is table/schema owner, superuser or member of another service role.
+- No translation persistence may bypass atomic permit finalization.
+- Use TDD: each task begins with a focused behavioral test and verified failing result. Scaffold/import errors are not behavioral red tests.
+
+---
+
+### Task 1: Versioned rights decision ledger and audit events
+
+**Files:**
+- Create: backend/migrations/0009_rni_rights_decision_ledger.sql
+- Create: news-intelligence/rights_decision_store.py
+- Create: tests/strategy_spec/test_news_rights_decision_store.py
+- Modify: docs/research/news-intelligence-operations.md
+
+**Interfaces:**
+- Consumes: SOURCE_CONTRACT_VERSION, REQUIRED_RIGHTS and canonical_source_fields.
+- Produces: RightsDecisionRecord; RightsDecisionStore.get_current_approved_decision(decision_id), append_decision_version(record), revoke_decision(decision_id, version, actor_id, reason_code).
+
+- [ ] **Step 1: Add focused failing tests.** Verify version 1 creation; immutable version 1 after version 2; current lookup returns only current approved version; revoked/expired/superseded decisions are not returned; duplicate versions fail; incomplete rights/scope fail; audit events are append-only and contain no source text.
+- [ ] **Step 2: Verify the failure.** Run: python -m unittest tests.strategy_spec.test_news_rights_decision_store -v. Expected: behavior tests fail because store/schema do not exist; fix import/scaffold failures before classifying a red test.
+- [ ] **Step 3: Implement.** Add versioned decision/current-version/event tables with unique keys and CHECK constraints. Store identifiers, hashes and references only. Append decision versions and revocations transactionally; preserve immutable historical versions/events.
+- [ ] **Step 4: Verify pass.** Run the focused unittest command. Expected: all version, status, scope, rights and append-only tests pass.
+- [ ] **Step 5: Integration.** Run PostgreSQL migration/role integration tests discovered from repository CI and the full strategy-spec suite. Expected: lexical migrations apply on disposable PostgreSQL; legacy rows remain unchanged.
+- [ ] **Step 6: Commit.** git add the four task files; git commit -m "feat(rni): add versioned rights decision ledger".
+
+### Task 2: Immutable source resolver and database-enforced source protection
+
+**Files:**
+- Create: backend/migrations/0010_rni_source_revision_immutability.sql
+- Create: news-intelligence/postgres_source_resolver.py
+- Create: tests/strategy_spec/test_news_postgres_source_resolver.py
+- Modify: backend/ops/rni_translation_roles.sql
+- Modify: docs/research/news-intelligence-operations.md
+
+**Interfaces:**
+- Consumes: CanonicalSourceResolver.get_exact_source_revision(provider_id, provider_item_id, revision_id); canonical_source_fields(title_text, body_text).
+- Produces: PostgreSQL resolver implementing the exact protocol and NOLOGIN group rni_source_resolver.
+
+- [ ] **Step 1: Add failing tests.** Test exact composite-key selection; mismatched row identity; missing/null/empty/non-string headline/body; title-only/body-only digest changes; byte preservation of whitespace/Unicode; no latest-revision fallback; resolver cannot write source/translation tables; runtime UPDATE/DELETE is rejected.
+- [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_postgres_source_resolver -v. Expected: resolver/migration/role behavior is absent; correct scaffolding errors before evaluating behavioral red.
+- [ ] **Step 3: Implement.** Query by all three primary-key fields, compare identity columns, map headline/body exactly and return immutable values. Add UPDATE/DELETE trigger. Grant resolver SELECT only on minimum source columns; no ledger or signer access.
+- [ ] **Step 4: Verify pass.** Run focused unittest. Expected: identity, exact-byte, fail-closed and privilege-denial tests pass.
+- [ ] **Step 5: Integration.** Run PostgreSQL migration and role-switching tests. Expected: ingestion can insert via its dedicated role; resolver reads but cannot write; runtime UPDATE/DELETE fails.
+- [ ] **Step 6: Commit.** git add the five task files; git commit -m "feat(rni): enforce immutable canonical source resolution".
+
+### Task 3: KMS/HSM signer contract and independently verified adapter
+
+**Files:**
+- Create: news-intelligence/rights_signer.py
+- Create: news-intelligence/kms_signer_adapter.py
+- Create: tests/strategy_spec/test_news_kms_signer_adapter.py
+- Modify: news-intelligence/rights_authority.py
+
+**Interfaces:**
+- Consumes: RightsSigner.sign_dsse_pae(message) and RightsSignature.
+- Produces: provider-neutral KMS client protocol, immutable key-version metadata, pinned public-key interface and KmsRightsSigner.
+
+- [ ] **Step 1: Add failing tests.** Test valid PAE signature; unexpected key version; malformed signature; wrong signature; timeout/unavailable signer; disabled key; and no signer call when source/rights validation fails. Ensure production adapter does not accept raw private-key bytes.
+- [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_kms_signer_adapter -v. Expected: adapter contract absent; correct scaffolding failures before behavioral classification.
+- [ ] **Step 3: Implement.** KMS client accepts signing bytes and returns signature plus key-version ID. Resolve pinned public key and independently verify Ed25519 before returning RightsSignature. No private-key export API or raw private-key config. Fake KMS exists only in tests.
+- [ ] **Step 4: Verify pass.** Run focused unittest. Expected: signature, key identity, timeout and fail-closed tests pass with ephemeral test keys.
+- [ ] **Step 5: Integration.** Run existing authority and DSSE tests. Expected: valid v1 envelopes remain valid; invalid signer output is rejected before issuance.
+- [ ] **Step 6: Commit.** git add the four task files; git commit -m "feat(rni): add pinned KMS rights signer adapter".
+
+### Task 4: One-time permits and atomic revocation-aware finalization
+
+**Files:**
+- Create: backend/migrations/0011_rni_translation_permit_functions.sql
+- Create: news-intelligence/translation_permit_service.py
+- Modify: news-intelligence/translation_repository_v1.py
+- Modify: backend/ops/rni_translation_roles.sql
+- Create: tests/strategy_spec/test_news_translation_permit_security.py
+
+**Interfaces:**
+- Consumes: decision ledger, verify_translation_rights_attestation_v1 and PostgresTranslationV1Repository.append_translation_v1.
+- Produces: TranslationPermitService issue/consume/finalize; narrowly scoped SECURITY DEFINER PostgreSQL functions.
+
+- [ ] **Step 1: Add failing tests.** Test exact one-time binding; replay; cross-operation/source/hash/language reuse; expiry; revoked/superseded decision; version change; consume-before-provider; revocation-before-finalize; finalize-before-revocation; concurrent ordering; conflicting idempotent retry; writer cannot direct INSERT or mutate ledger.
+- [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_translation_permit_security -v. Expected: permit and atomic finalization behavior absent.
+- [ ] **Step 3: Implement.** Issue short-lived operation-bound permits. Consume only if exact decision version is current, approved and unexpired. Finalize through a fixed SECURITY DEFINER function that locks decision row, validates current status and consumed permit, and inserts translation in the same transaction. Revocation takes a conflicting lock. Pin owner, fixed search_path, qualified object names, revoke PUBLIC EXECUTE and grant writer EXECUTE only. Remove direct writer INSERT if function performs insert.
+- [ ] **Step 4: Verify pass.** Run focused unittest. Expected: replay/stale/revoked/direct-write attempts fail; concurrency tests prove deterministic commit ordering and no finalization after committed revocation.
+- [ ] **Step 5: Integration.** Run PostgreSQL role-switching, translation repository and full RNI suite. Expected: valid writes only through finalization; legacy reads and v1 idempotency remain correct.
+- [ ] **Step 6: Commit.** git add the five task files; git commit -m "feat(rni): enforce atomic rights permit finalization".
+
+### Task 5: Authority API, operations, security review and release gates
+
+**Files:**
+- Create: news-intelligence/rights_authority_api.py
+- Create: tests/strategy_spec/test_news_rights_authority_api.py
+- Modify: docs/research/news-intelligence-operations.md
+- Modify: docs/research/rni-canonical-source-contract-v1.md
+
+**Interfaces:**
+- Consumes: decision store, exact source resolver, signer, permit service and existing v1 issuer.
+- Produces: authenticated internal decision/revocation/permit API, runbooks and deployment gates.
+
+- [ ] **Step 1: Add failing tests.** Test missing service authentication; unauthorized approver; decision without required evidence; exact-scope permit issue; revoked/expired denial; source mismatch; repeated invalid requests; metadata-only audit; no public route exposure; no raw text, credentials, signatures or key material in logs.
+- [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_rights_authority_api -v. Expected: API/security boundary absent.
+- [ ] **Step 3: Implement.** Expose internal authenticated routes only. Inject host authentication/approver authorization; do not invent identity provider. Add bounded request sizes, explicit error codes, correlation IDs and metadata-only logs. Document rotation, compromise, backup/restore, migration and rollback.
+- [ ] **Step 4: Verify pass.** Run focused unittest. Expected: authentication, authorization, audit-redaction and fail-closed tests pass.
+- [ ] **Step 5: Integration.** Run full strategy-spec suite and exact final PR CI. Expected: all tests pass; Strategy Specification validation succeeds; no production integration or secret is enabled.
+- [ ] **Step 6: Commit.** git add the four task files; git commit -m "feat(rni): add isolated rights authority service boundary".
+
+## Unresolved external operational decisions
+
+- Infrastructure owner selects KMS/HSM vendor and deployment region; adapter remains vendor-neutral.
+- Security/product owner selects approver identity provider and authorization workflow; identity is injected, not invented.
+- Security owner sets maximum permit lifetime from measured provider latency and revocation objectives before production. Tests use a short configurable fixture value; no production default is implied.
+- Production provider, translator or signer activation requires separate explicit release authorization.
