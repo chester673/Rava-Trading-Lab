@@ -122,7 +122,7 @@ class PostgresTranslationPermitService:
 
     async def consume(
         self, permit: TranslationPermit, request, envelope,
-        *, actor_id: str = "translation-writer", correlation_id: str | None = None,
+        *, operation_id: str, actor_id: str = "translation-writer", correlation_id: str | None = None,
     ) -> bool:
         if self._writer_pool is None:
             raise PermissionError("permit consumption capability is unavailable")
@@ -130,6 +130,8 @@ class PostgresTranslationPermitService:
             raise TypeError("permit must be a TranslationPermit")
         if not _OPERATION_ID.fullmatch(permit.operation_id):
             raise PermissionError("permit operation identity is invalid")
+        if not isinstance(operation_id, str) or operation_id != permit.operation_id:
+            raise PermissionError("permit is bound to a different requested operation")
         correlation_id = correlation_id or permit.operation_id
         for name, value in (("actor_id", actor_id), ("correlation_id", correlation_id)):
             if not isinstance(value, str) or not value.strip():
