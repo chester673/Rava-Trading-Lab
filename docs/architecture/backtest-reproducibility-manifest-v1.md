@@ -30,6 +30,7 @@ The proposed top-level shape is:
   "manifest_version": "1.0.0",
   "run_id": "server-generated-uuid",
   "created_at": "2026-12-29T00:00:00Z",
+  "execution_state": "running",
   "strategy": {},
   "dataset": {},
   "engine": {},
@@ -37,11 +38,15 @@ The proposed top-level shape is:
   "execution": {},
   "validation": {},
   "artifacts": {},
-  "reproducibility": {}
+  "reproducibility": {
+    "status": "incomplete",
+    "verification_status": "not_verified",
+    "input_sha256": "..."
+  }
 }
 ```
 
-The manifest is created before engine execution, then finalized once the engine outcome and result digest are known. Only the lifecycle fields explicitly designated below may transition; the input identity sections never change.
+The manifest is created before engine execution, then finalized once the engine outcome and result digest are known. `execution_state` transitions once from `running` to `succeeded` or `failed`. The input identity sections never change. `reproducibility.input_sha256` fingerprints the behavior-affecting strategy, normalized bars, engine, runtime, effective execution inputs, and validator versions; it excludes run ID, creation time, and source-file formatting. The final manifest digest includes the finalized lifecycle/result data but omits its own digest field.
 
 ### 3.1 Strategy snapshot
 
@@ -163,7 +168,7 @@ Requirements:
 - The manifest's own digest is calculated with `artifacts.manifest_sha256` omitted.
 - Add published test vectors for equivalent JSON objects, reordered keys, changed bar values, changed timestamps, changed cost values, and non-finite number rejection.
 
-Do not silently use Python's default `json.dumps` output as a cross-language canonicalization standard. If an audited JCS implementation is selected, pin its dependency and test it against published vectors.
+Do not silently use Python's default `json.dumps` output as a cross-language canonicalization standard. The current implementation pins `rfc8785==0.1.4` and identifies its contract as `rfc8785-jcs-v1`. PyPI describes this as a pure-Python, no-dependency RFC 8785 implementation under Apache-2.0; the published 0.1.4 release has no PyPI provenance attestation, so the exact source/release still requires independent review before production reliance. Test it against published vectors and keep the version pinned.
 
 ## 5. Reproducibility classification
 
@@ -172,6 +177,8 @@ Use an explicit status, not a boolean:
 - `incomplete`: one or more required snapshots, engine identity, effective assumptions, or dependency identity are missing.
 - `replayable`: exact strategy and data snapshots are retained; all effective inputs are recorded; the exact engine artifact/source commit and dependency lock are resolvable.
 - `repeatability_verified`: a second isolated run using the same manifest inputs and pinned artifacts produced the same canonical result digest.
+
+A manifest is not `replayable` merely because its reference fields are non-empty. The effective cost model must contain all required spread, slippage, commission, conversion, and lot constraints; the risk-sizing method and its required value must be present; strategy, dataset, and execution symbol/timeframe/price-basis assumptions must agree; engine adapter identity and runtime/dependency pins must be resolvable. Missing or inconsistent inputs remain `incomplete`.
 
 Do not use `repeatability_verified` merely because the first run succeeded. Record each replay attempt as a separate immutable verification event with its own timestamp, runtime identity, and result digest. If the second run differs, record `mismatch` and preserve both results.
 
@@ -218,7 +225,7 @@ Proposed module: `strategy-spec/reproducibility_manifest.py`
 - `build_manifest(...)` — accepts immutable strategy snapshot, normalized bars metadata, effective execution inputs, engine identity, runtime identity, and artifact references; returns a validated manifest dictionary.
 - `canonical_json_bytes(value, *, version)` — returns canonical UTF-8 bytes or raises a specific canonicalization error.
 - `sha256_digest(data: bytes) -> str` — returns lowercase hex SHA-256.
-- `classify_reproducibility(manifest_inputs) -> str` — returns only `incomplete` or `replayable`; repeatability verification is a separate later operation.
+- `classify_reproducibility(manifest) -> str` — returns only `incomplete` or `replayable`; it checks required effective inputs and immutable pins. Repeatability verification is a separate later operation.
 - `finalize_manifest(manifest, *, execution_state, result_digest)` — returns a new finalized manifest; it must not mutate the input object.
 
 Proposed Backend integration: a dedicated adapter constructs the manifest from the exact snapshots and the effective engine arguments. The engine itself should not gain database, filesystem, API, or environment-discovery responsibilities.
@@ -239,6 +246,8 @@ Focused unit tests must cover:
 - A changed result creates a mismatch verification event; the original manifest remains unchanged.
 - Split timestamp, warm-up policy, point size, and every cost-model field affect the execution-input digest.
 - A failed engine run retains the original input manifest and records a failed execution state without exposing sensitive exception text.
+- Strategy symbol/timeframe or price-basis mismatches are rejected before manifest creation.
+- Missing any required effective cost-model field keeps the manifest classified as `incomplete`.
 
 Integration tests must prove that the Backend executes from the exact persisted strategy and dataset snapshots, not from mutable external references, and that a GET response returns the same manifest digest as the stored record.
 
