@@ -98,11 +98,13 @@ class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
             max_size=4,
             server_settings={"search_path": "public"},
         )
-        migration = (
-            ROOT / "backend" / "migrations" / "0009_rni_rights_decision_ledger.sql"
-        ).read_text(encoding="utf-8")
+        migrations = (
+            ROOT / "backend" / "migrations" / "0009_rni_rights_decision_ledger.sql",
+            ROOT / "backend" / "migrations" / "0013_rni_rights_authority_write_boundary.sql",
+        )
         async with self.pool.acquire() as connection:
-            await connection.execute(migration)
+            for migration_path in migrations:
+                await connection.execute(migration_path.read_text(encoding="utf-8"))
 
     async def asyncTearDown(self):
         await self.pool.close()
