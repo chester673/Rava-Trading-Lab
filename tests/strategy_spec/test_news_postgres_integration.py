@@ -1016,7 +1016,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
         )
         permit_service = PostgresTranslationPermitService(
-            authority_pool=self.pool,
+            authority_pool=self.authority_pool,
             writer_pool=self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
             max_permit_lifetime_seconds=120,
@@ -1098,7 +1098,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             recorded_by="integration-test",
             correlation_id=f"decision-{uuid4().hex}",
         )
-        await PostgresRightsDecisionStore(self.pool).append_decision_version(decision)
+        await PostgresRightsDecisionStore(self.authority_pool).append_decision_version(decision)
         artifact = TranslationFieldsArtifact(
             translation_id=str(uuid4()), idempotency_key=operation_id,
             source_id=request.source_id, provider_id=request.provider_id,
@@ -1133,7 +1133,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         artifact, permit, decision_id, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
             "story-revoked-before-finalize"
         )
-        store = PostgresRightsDecisionStore(self.pool)
+        store = PostgresRightsDecisionStore(self.authority_pool)
         self.assertTrue(await store.revoke_decision(
             decision_id, 1, "integration-rights-authority",
             "license_revoked", f"revoke-{uuid4().hex}",
@@ -1258,7 +1258,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             recorded_by="integration-test",
             correlation_id=f"replacement-{uuid4().hex}",
         )
-        await PostgresRightsDecisionStore(self.pool).append_decision_version(newer)
+        await PostgresRightsDecisionStore(self.authority_pool).append_decision_version(newer)
         repository = PostgresTranslationV1Repository(
             self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
@@ -1337,7 +1337,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "translation-writer", permit.operation_id,
             )
             revoke_task = asyncio.create_task(
-                PostgresRightsDecisionStore(self.pool).revoke_decision(
+                PostgresRightsDecisionStore(self.authority_pool).revoke_decision(
                     decision_id, 1, "integration-rights-authority",
                     "license_revoked", f"revoke-{uuid4().hex}",
                 )
