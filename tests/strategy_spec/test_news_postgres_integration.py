@@ -321,11 +321,12 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             source_language="en",
             target_language="fa",
         )
-        envelope = await issuer.issue_translation_attestation_v1(
-            decision_id, request, now=now
+        envelope = await issuer.issue_translation_attestation_v2(
+            decision_id, request, operation_kind="provider_translation", now=now
         )
-        self.assertTrue(verify_translation_rights_attestation_v1(
-            envelope, request, {key_version_id: _TEST_RIGHTS_PUBLIC_KEY}, now=now
+        self.assertTrue(verify_translation_rights_attestation_v2(
+            envelope, request, {key_version_id: _TEST_RIGHTS_PUBLIC_KEY},
+            operation_kind="provider_translation", now=now
         ))
 
     async def test_canonical_source_resolver_reads_exact_revision_through_source_reader_role(self):
@@ -1319,7 +1320,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             actor_id="integration-rights-authority",
             correlation_id=f"permit-{uuid4().hex}",
         )
-        await permit_service.consume(permit, request, envelope, operation_id=operation_id)
+        await permit_service.consume(permit, request, envelope, operation_id=operation_id, operation_kind="provider_translation")
         stored = await repository.append_translation_v1(artifact, permit=permit)
         self.assertEqual(stored.source_title_hash, fields.title_sha256)
         self.assertEqual(stored.source_body_hash, fields.body_sha256)
@@ -1413,7 +1414,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         permit = await service.issue(
             decision_id, operation_id, request, envelope,
-            actor_id="integration-rights-authority",
+            operation_kind="provider_translation", actor_id="integration-rights-authority",
             correlation_id=f"permit-{uuid4().hex}",
         )
         if consume:
