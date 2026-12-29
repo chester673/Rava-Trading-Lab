@@ -4,8 +4,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import inspect
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Mapping
+from typing import Mapping, Protocol
 
 from rights_attestation import (
     PAYLOAD_TYPE,
@@ -18,6 +19,26 @@ from rights_attestation import (
     _parse_time,
     source_subject_name,
 )
+
+
+@dataclass(frozen=True)
+class RightsSignature:
+    key_id: str
+    signature: bytes
+
+
+class RightsDecisionStore(Protocol):
+    async def get_approved_decision(self, decision_id: str): ...
+
+
+class CanonicalSourceResolver(Protocol):
+    async def get_exact_source_revision(
+        self, provider_id: str, provider_item_id: str, revision_id: str
+    ): ...
+
+
+class RightsSigner(Protocol):
+    async def sign_dsse_pae(self, message: bytes) -> RightsSignature: ...
 
 
 def _field(value, name):
@@ -40,7 +61,12 @@ class RightsAttestationIssuer:
     No private key or provider-specific source adapter is stored in this module.
     """
 
-    def __init__(self, decision_store, source_resolver, signer):
+    def __init__(
+        self,
+        decision_store: RightsDecisionStore,
+        source_resolver: CanonicalSourceResolver,
+        signer: RightsSigner,
+    ):
         self._decision_store = decision_store
         self._source_resolver = source_resolver
         self._signer = signer
