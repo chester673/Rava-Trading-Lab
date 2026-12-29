@@ -196,10 +196,6 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
         await self._assert_bootstrap_rejects()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RniSecurityDefinerSearchPathTests(unittest.TestCase):
     def test_security_definer_functions_exclude_writable_application_schemas(self):
         migration_paths = [
@@ -214,9 +210,9 @@ class RniSecurityDefinerSearchPathTests(unittest.TestCase):
         ]
         for migration_path in migration_paths:
             sql = migration_path.read_text(encoding="utf-8")
-            definitions = re.findall(r"SECURITY\\s+DEFINER", sql, re.IGNORECASE)
+            definitions = re.findall(r"SECURITY\s+DEFINER", sql, re.IGNORECASE)
             paths = re.findall(
-                r"SET\\s+search_path\\s*=\\s*([^\\n]+)",
+                r"SET\s+search_path\s*=\s*([^\n]+)",
                 sql,
                 re.IGNORECASE,
             )
@@ -237,3 +233,9 @@ class RniSecurityDefinerSearchPathTests(unittest.TestCase):
                     "pg_catalog, pg_temp",
                     f"{migration_path.name} must use only trusted catalog and last-position temp schemas",
                 )
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
