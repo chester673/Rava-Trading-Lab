@@ -20,9 +20,10 @@ from translation_permit_service import TranslationPermit
 class Provider:
     engine_id = "fixture-v1"
     engine_version = "1.0"
-    def __init__(self, result): self.result, self.calls = result, []
-    async def translate_fields(self, request, title_text, body_text, glossary):
+    def __init__(self, result): self.result, self.calls, self.operation_ids = result, [], []
+    async def translate_fields(self, request, title_text, body_text, glossary, *, operation_id):
         self.calls.append((title_text, body_text))
+        self.operation_ids.append(operation_id)
         return self.result
 
 
@@ -132,6 +133,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             permit_service=self.permit_service,permit=self.permit_for_translation(provider),
         )
         self.assertEqual(provider.calls,[(self.title,self.body)])
+        self.assertEqual(provider.operation_ids,[self.key])
         self.assertEqual(artifact.translated_title,provider.result.translated_title)
         self.assertEqual(artifact.translated_body,provider.result.translated_body)
 
@@ -150,8 +152,9 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
 
     async def test_ambiguous_provider_exception_is_not_persisted_as_unavailable(self):
         class TimeoutProvider(Provider):
-            async def translate_fields(inner_self, request, title_text, body_text, glossary):
+            async def translate_fields(inner_self, request, title_text, body_text, glossary, *, operation_id):
                 inner_self.calls.append((title_text, body_text))
+                inner_self.operation_ids.append(operation_id)
                 raise TimeoutError("provider outcome may be unknown after dispatch")
 
         provider = TimeoutProvider(None)
