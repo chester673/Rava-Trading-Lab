@@ -1865,6 +1865,11 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
             with self.assertRaises(asyncpg.PostgresError):
                 await connection.execute(
+                    "UPDATE rni_translation_permits SET operation_kind = 'human_correction' WHERE permit_id = $1",
+                    UUID(permit.permit_id),
+                )
+            with self.assertRaises(asyncpg.PostgresError):
+                await connection.execute(
                     "DELETE FROM rni_translation_permits WHERE permit_id = $1",
                     UUID(permit.permit_id),
                 )
@@ -1940,6 +1945,11 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncpg.InsufficientPrivilegeError):
                 await connection.execute(
                     "UPDATE public.rni_translation_provider_operations SET state = 'finalized' WHERE operation_id = $1",
+                    artifact.idempotency_key,
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "UPDATE public.rni_translation_provider_operations SET operation_kind = 'human_correction' WHERE operation_id = $1",
                     artifact.idempotency_key,
                 )
             with self.assertRaises(asyncpg.InsufficientPrivilegeError):
