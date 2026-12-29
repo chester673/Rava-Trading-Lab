@@ -24,6 +24,22 @@ class TranslationPermit:
     expires_at: datetime
 
 
+@dataclass(frozen=True)
+class ProviderOperationStatus:
+    operation_id: str
+    permit_id: str
+    provider_id: str
+    provider_item_id: str
+    source_revision: str
+    source_title_hash: str
+    source_body_hash: str
+    target_language: str
+    state: str
+    created_at: datetime
+    updated_at: datetime
+    finalized_translation_id: str | None
+
+
 def _verified_envelope(envelope, request, trusted_public_keys, expected_decision_id=None):
     canonical = verify_translation_rights_attestation_v1(
         envelope, request, trusted_public_keys
@@ -164,3 +180,47 @@ class PostgresTranslationPermitService:
         if result is not True:
             raise PermissionError("translation permit was not consumed")
         return True
+
+    async def get_provider_operation_status(
+        self, operation_id: str
+    ) -> ProviderOperationStatus | None:
+        """Read metadata for a previously consumed operation; never authorizes replay.
+
+        A durable 'dispatching' record means the provider outcome may be unknown.
+        Callers must reconcile upstream by operation_id and must not invoke the
+        provider again merely because no finalized artifact is present.
+        """
+        if self._writer_pool is None:
+            raise PermissionError("provider operation read capability is unavailable")
+        if not isinstance(operation_id, str) or not _OPERATION_ID.fullmatch(operation_id):
+            raise ValueError("operation_id must be a lowercase SHA-256 idempotency key")
+        async with self._writer_pool.acquire() as connection:
+            row = await connection.fetchrow(
+                "SELECT * FROM public.rni_get_translation_provider_operation_v1($1::text)",
+                operation_id,
+            )
+        if row is None:
+            return None
+        if row["state"] not in {"dispatching", "finalized"}:
+            raise RuntimeError("provider operation ledger returned an unknown state")
+        for field in ("created_at", "updated_at"):
+            value = row[field]
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise RuntimeError("provider operation ledger returned an invalid timestamp")
+        return ProviderOperationStatus(
+            operation_id=row["operation_id"],
+            permit_id=str(row["permit_id"]),
+            provider_id=row["provider_id"],
+            provider_item_id=row["provider_item_id"],
+            source_revision=row["source_revision"],
+            source_title_hash=row["source_title_hash"],
+            source_body_hash=row["source_body_hash"],
+            target_language=row["target_language"],
+            state=row["state"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            finalized_translation_id=(
+                str(row["finalized_translation_id"])
+                if row["finalized_translation_id"] is not None else None
+            ),
+        )
