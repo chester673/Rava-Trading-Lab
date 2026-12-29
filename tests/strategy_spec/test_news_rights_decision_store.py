@@ -60,11 +60,7 @@ class RightsDecisionValidationTests(unittest.TestCase):
     def test_rejects_translation_decision_without_operation_kind(self):
         with self.assertRaises(ValueError):
             validate_rights_decision(valid_record(
-                scope={
-                    "action": "translate",
-                    "target_language": "fa",
-                    "operation_kind": "provider_translation",
-                }
+                scope={"action": "translate", "target_language": "fa"}
             ))
 
     def test_rejects_unknown_operation_kind(self):
