@@ -384,7 +384,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 await connection.execute("TRUNCATE public.rni_security_audit_events")
 
         async with self.authority_pool.acquire() as connection:
-            with self.assertRaises(asyncpg.CheckViolationError):
+            with self.assertRaises(asyncpg.InvalidParameterValueError):
                 await connection.execute(
                     """
                     SELECT public.rni_append_security_audit_rejection_v1(
