@@ -487,5 +487,25 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertNotIn("query-secret", repr(event))
 
 
+    def test_untrusted_correlation_values_are_not_persisted_in_security_audit(self):
+        payload = decision_payload()
+        payload["correlation_id"] = "ghp_bodySecretToken"
+        payload["source_title_hash"] = "invalid-hash"
+        response = self.client.post(
+            "/internal/v1/rights-decisions",
+            json=payload,
+            headers={"x-correlation-id": "ghp_headerSecretToken"},
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(len(self.audit_sink.events), 1)
+        event = self.audit_sink.events[0]
+        self.assertNotIn("ghp_bodySecretToken", repr(event))
+        self.assertNotIn("ghp_headerSecretToken", repr(event))
+        self.assertRegex(
+            event["correlation_id"],
+            r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
