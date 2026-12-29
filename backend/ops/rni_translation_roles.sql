@@ -5,13 +5,13 @@
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rni_schema_owner') THEN
-        CREATE ROLE rni_schema_owner NOLOGIN;
+        EXECUTE 'CREATE ROLE rni_schema_owner NOLOGIN';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rni_translation_writer') THEN
-        CREATE ROLE rni_translation_writer NOLOGIN;
+        EXECUTE 'CREATE ROLE rni_translation_writer NOLOGIN';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rni_translation_reader') THEN
-        CREATE ROLE rni_translation_reader NOLOGIN;
+        EXECUTE 'CREATE ROLE rni_translation_reader NOLOGIN';
     END IF;
 END;
 $$;
