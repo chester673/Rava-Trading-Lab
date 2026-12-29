@@ -35,7 +35,7 @@ class PostgresCanonicalSourceResolver:
                record_schema_version, record_provider_id,
                record_provider_item_id, record_source_revision,
                source_contract_version, title_text, body_text
-        FROM rni_rights_canonical_source_v1
+        FROM public.rni_rights_canonical_source_v1
         WHERE provider_id = $1
           AND provider_item_id = $2
           AND source_revision = $3
