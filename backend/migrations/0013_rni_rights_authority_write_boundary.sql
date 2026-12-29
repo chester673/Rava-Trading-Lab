@@ -40,7 +40,8 @@ BEGIN
        OR p_scope IS NULL OR jsonb_typeof(p_scope) <> 'object'
        OR p_authorization_document_ref IS NULL OR btrim(p_authorization_document_ref) = ''
        OR p_approver_id IS NULL OR btrim(p_approver_id) = ''
-       OR p_issued_at IS NULL OR p_expires_at IS NULL OR p_expires_at <= p_issued_at
+       OR p_issued_at IS NULL OR p_issued_at > clock_timestamp()
+       OR p_expires_at IS NULL OR p_expires_at <= p_issued_at
        OR p_recorded_by IS NULL OR btrim(p_recorded_by) = ''
        OR p_correlation_id IS NULL OR btrim(p_correlation_id) = '' THEN
         RAISE EXCEPTION 'invalid rights decision append request' USING ERRCODE = '22023';
