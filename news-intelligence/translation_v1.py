@@ -173,6 +173,9 @@ async def translate_fields(
     if getattr(permit, "operation_id", None) != key:
         raise PermissionError("translation permit is bound to a different operation")
     await permit_service.consume(permit, request, rights_attestation, operation_id=key, correlation_id=key)
+    # This durable one-time transition distinguishes a consumed permit from
+    # an actual provider dispatch. A retry cannot claim dispatch a second time.
+    await permit_service.begin_provider_dispatch(key)
 
     translated_title = translated_body = None
     title_quality = body_quality = "unavailable"
