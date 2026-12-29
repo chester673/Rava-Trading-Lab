@@ -212,7 +212,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         writer = _Pool(value=False)
         service, _, _ = self._service(writer=writer)
         permit = TranslationPermit(
-            str(uuid4()), self.operation_id, "decision-1", 3, self.now
+            str(uuid4()), self.operation_id, "decision-1", 3, self.now, "provider_translation"
         )
         with self.assertRaises(PermissionError):
             await service.consume(
@@ -303,7 +303,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         writer = _Pool(value=True)
         service, _, _ = self._service(writer=writer)
         permit = TranslationPermit(
-            str(uuid4()), self.operation_id, "decision-1", 3, self.now
+            str(uuid4()), self.operation_id, "decision-1", 3, self.now, "provider_translation"
         )
         bad = dict(self.envelope)
         bad["payload"] = "e30="
