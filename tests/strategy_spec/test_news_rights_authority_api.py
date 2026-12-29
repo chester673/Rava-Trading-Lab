@@ -353,5 +353,17 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertEqual(self.store.appended, [])
 
 
+    def test_api_refuses_to_start_without_durable_rejection_audit_sink(self):
+        with self.assertRaises(ValueError):
+            create_app(
+                self.store,
+                self.issuer,
+                self.permits,
+                authenticate=lambda request: self.principal,
+                authorize_approver=lambda *args: True,
+                authorize_permit_issuer=lambda principal, action, resource: True,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
