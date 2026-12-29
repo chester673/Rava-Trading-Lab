@@ -255,6 +255,7 @@ class NewsReadService:
             rows_by_id[translation_id] = row
 
         root_cache: dict[str, tuple[str, bool]] = {}
+        unattributed_chain_ids: set[str] = set()
 
         def resolve_root(translation_id: str, visiting: frozenset[str] = frozenset()):
             cached = root_cache.get(translation_id)
@@ -262,23 +263,30 @@ class NewsReadService:
                 return cached
             row = rows_by_id[translation_id]
             if translation_id in visiting:
+                unattributed_chain_ids.add(translation_id)
                 result = (f"broken:{translation_id}", False)
                 root_cache[translation_id] = result
                 return result
 
             revision = row["revision"]
             predecessor_id = row.get("supersedes_translation_id")
-            if revision == 1:
-                valid_root = predecessor_id is None and row.get("engine_id") != "human-review"
+            if revision == 1 and predecessor_id is None:
+                valid_root = row.get("engine_id") != "human-review"
+                if not valid_root:
+                    unattributed_chain_ids.add(translation_id)
                 result = (translation_id if valid_root else f"broken:{translation_id}", valid_root)
                 root_cache[translation_id] = result
                 return result
             if not isinstance(predecessor_id, str) or predecessor_id not in rows_by_id:
+                unattributed_chain_ids.add(translation_id)
                 result = (f"broken:{translation_id}", False)
                 root_cache[translation_id] = result
                 return result
 
             predecessor = rows_by_id[predecessor_id]
+            root_id, parent_valid = resolve_root(
+                predecessor_id, visiting | {translation_id}
+            )
             same_source = all(
                 row.get(field) == predecessor.get(field)
                 for field in (
@@ -291,28 +299,32 @@ class NewsReadService:
                 row.get(field) == predecessor.get(field)
                 for field in ("engine_id", "engine_version", "glossary_version")
             )
+            reviewer_present = (
+                isinstance(row.get("reviewer_id"), str)
+                and bool(row["reviewer_id"].strip())
+            )
             human_correction = (
                 row.get("engine_id") == "human-review"
-                and isinstance(row.get("reviewer_id"), str)
-                and bool(row["reviewer_id"].strip())
+                and reviewer_present
                 and row.get("title_quality_status") == "integrity_passed"
                 and row.get("body_quality_status") == "integrity_passed"
-                and row.get("title_review_status") == "human_reviewed"
-                and row.get("body_review_status") == "human_reviewed"
             )
-            if (
-                predecessor["revision"] != revision - 1
-                or not same_source
-                or not (same_engine or human_correction)
-            ):
-                result = (f"broken:{translation_id}", False)
-                root_cache[translation_id] = result
-                return result
-
-            root_id, parent_valid = resolve_root(
-                predecessor_id, visiting | {translation_id}
+            engine_transition_valid = (
+                (same_engine and (
+                    row.get("engine_id") != "human-review" or human_correction
+                ))
+                or (not same_engine and human_correction)
             )
-            result = (root_id, parent_valid)
+            chain_valid = (
+                predecessor["revision"] == revision - 1
+                and same_source
+                and engine_transition_valid
+                and parent_valid
+            )
+            # Keep a malformed child attached to its known predecessor root
+            # and invalidate that root; never expose the predecessor as a
+            # fallback candidate when a linked newer artifact is corrupt.
+            result = (root_id, chain_valid)
             root_cache[translation_id] = result
             return result
 
@@ -322,6 +334,7 @@ class NewsReadService:
             root_id, chain_valid = resolve_root(translation_id)
             grouped.setdefault(root_id, []).append(row)
             group_valid[root_id] = group_valid.get(root_id, True) and chain_valid
+        unattributed_suppressed_count += len(unattributed_chain_ids)
 
         lineages = []
         for root_id, lineage_rows in sorted(grouped.items()):
