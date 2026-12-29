@@ -5,7 +5,8 @@ from datetime import datetime
 import json
 from uuid import UUID
 
-from translation import TranslationArtifact
+from translation import TranslationArtifact, TranslationRequest
+from rights_attestation import verify_translation_rights_attestation
 
 
 def _timestamp(value: str) -> datetime:
@@ -55,8 +56,9 @@ def _artifact_from_row(row) -> TranslationArtifact:
 class PostgresTranslationRepository:
     """Persists immutable translation artifacts with idempotent append semantics."""
 
-    def __init__(self, pool):
+    def __init__(self, pool, *, trusted_public_keys=None):
         self._pool = pool
+        self._trusted_public_keys = trusted_public_keys
 
     async def get_translation(self, idempotency_key: str) -> TranslationArtifact | None:
         async with self._pool.acquire() as connection:
@@ -90,8 +92,17 @@ class PostgresTranslationRepository:
             or len(envelope["signatures"]) != 1
         ):
             raise ValueError("translation rights attestation must be a DSSE envelope")
-        canonical_rights_attestation = json.dumps(
-            envelope, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        request = TranslationRequest(
+            source_id=artifact.source_id,
+            provider_id=artifact.provider_id,
+            provider_item_id=artifact.provider_item_id,
+            source_revision=artifact.source_revision,
+            source_text_hash=artifact.source_text_hash,
+            source_language=artifact.source_language,
+            target_language=artifact.target_language,
+        )
+        canonical_rights_attestation = verify_translation_rights_attestation(
+            envelope, request, self._trusted_public_keys
         )
         try:
             translation_id = UUID(artifact.translation_id)
