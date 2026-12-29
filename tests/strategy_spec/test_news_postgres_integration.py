@@ -73,13 +73,15 @@ from translation import TranslationArtifact
 from translation_repository import PostgresTranslationRepository
 from source_contract import canonical_source_fields
 from translation_v1 import TranslationFieldsArtifact, TranslationFieldsRequest
+from rights_decision_store import RightsDecisionRecord, PostgresRightsDecisionStore
+from translation_permit_service import PostgresTranslationPermitService
 from translation_repository_v1 import PostgresTranslationV1Repository
 from read_api import PostgresNewsReadRepository
 from research import NewsResearchQuery, NewsResearchService, PostgresNewsResearchRepository
 
 
 
-def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash):
+def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, body_hash, decision_id="integration-v1-decision"):
     payload_type = b"application/vnd.in-toto+json"
     identity = source_subject_name(provider_id, item_id, revision_id)
     statement = {
@@ -91,7 +93,7 @@ def _test_rights_attestation_v1(provider_id, item_id, revision_id, title_hash, b
         "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
         "predicate": {
             "source_contract_version": "rni-canonical-source-v1",
-            "decision_id": "integration-v1-decision",
+            "decision_id": decision_id,
             "authorization_document_ref": "urn:test:license:title-body",
             "scope": {"action": "translate", "target_language": "fa"},
             "target_language": "fa",
@@ -137,6 +139,17 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await connection.execute(
                 (ROOT / "backend/ops/rni_rights_authority_roles.sql").read_text()
             )
+            await connection.execute(
+                """
+                INSERT INTO public.rni_rights_authority_policy
+                    (singleton, max_permit_lifetime_seconds, updated_by)
+                VALUES (TRUE, 300, 'integration-test')
+                ON CONFLICT (singleton) DO UPDATE
+                    SET max_permit_lifetime_seconds = EXCLUDED.max_permit_lifetime_seconds,
+                        updated_at = clock_timestamp(),
+                        updated_by = EXCLUDED.updated_by
+                """
+            )
         self.writer_pool = await asyncpg.create_pool(
             DATABASE_URL, min_size=1, max_size=2,
             server_settings={"role": "rni_translation_writer"},
@@ -156,10 +169,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await self.reader_pool.close()
         await self.ingestion_pool.close()
         async with self.pool.acquire() as connection:
-            await connection.execute(
-                "DELETE FROM rni_news_translations WHERE provider_id = $1",
-                self.provider_id,
-            )
+            # Translation artifacts are finalized by immutable, FK-bound permits; retain test rows.
             await connection.execute(
                 "DELETE FROM rni_news_impact_assessments WHERE provider_id = $1",
                 self.provider_id,
@@ -289,7 +299,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "payload": "e30=",
             "signatures": [],
         }
-        async with self.writer_pool.acquire() as connection:
+        async with self.pool.acquire() as connection:
             with self.assertRaises(asyncpg.CheckViolationError):
                 await connection.execute(
                     """
@@ -914,12 +924,40 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             source_body_hash=fields.body_sha256,
             source_language="en", target_language="fa",
         )
+        decision_id = f"integration-v1-{uuid4().hex}"
         envelope = _test_rights_attestation_v1(
             self.provider_id, item_id, "rev-1",
-            fields.title_sha256, fields.body_sha256,
+            fields.title_sha256, fields.body_sha256, decision_id=decision_id,
         )
+        operation_id = hashlib.sha256(
+            f"{self.provider_id}:{item_id}:translation-v1".encode("utf-8")
+        ).hexdigest()
+        now = datetime.now(timezone.utc)
+        decision = RightsDecisionRecord(
+            decision_id=decision_id,
+            decision_series_id=f"series-{uuid4().hex}",
+            provider_id=self.provider_id,
+            provider_item_id=item_id,
+            source_revision="rev-1",
+            source_contract_version="rni-canonical-source-v1",
+            source_title_hash=fields.title_sha256,
+            source_body_hash=fields.body_sha256,
+            rights_classification={
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": "unknown", "redistribution": "prohibited",
+            },
+            scope={"action": "translate", "target_language": "fa"},
+            authorization_document_ref="urn:test:license:title-body",
+            approver_id="integration-v1-approver",
+            issued_at=now - timedelta(minutes=1),
+            expires_at=now + timedelta(hours=1),
+            recorded_by="integration-test",
+            correlation_id=f"corr-{uuid4().hex}",
+        )
+        await PostgresRightsDecisionStore(self.pool).append_decision_version(decision)
         artifact = TranslationFieldsArtifact(
-            translation_id=str(uuid4()), idempotency_key="f" * 64,
+            translation_id=str(uuid4()), idempotency_key=operation_id,
             source_id=request.source_id, provider_id=request.provider_id,
             provider_item_id=request.provider_item_id, source_revision=request.source_revision,
             source_contract_version="rni-canonical-source-v1",
@@ -936,7 +974,19 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
         )
-        stored = await repository.append_translation_v1(artifact)
+        permit_service = PostgresTranslationPermitService(
+            authority_pool=self.pool,
+            writer_pool=self.writer_pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+            max_permit_lifetime_seconds=120,
+        )
+        permit = await permit_service.issue(
+            decision_id, operation_id, request, envelope,
+            actor_id="integration-rights-authority",
+            correlation_id=f"permit-{uuid4().hex}",
+        )
+        await permit_service.consume(permit, request, envelope)
+        stored = await repository.append_translation_v1(artifact, permit=permit)
         self.assertEqual(stored.source_title_hash, fields.title_sha256)
         self.assertEqual(stored.source_body_hash, fields.body_sha256)
         self.assertEqual(stored.translated_title, "عنوان ترجمه")
