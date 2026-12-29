@@ -221,7 +221,8 @@ The API now appends rejected-request metadata through the restricted PostgreSQL
 function `rni_append_security_audit_rejection_v1` into the append-only
 `rni_security_audit_events` table (migration 0016). The schema accepts only
 allowlisted route templates, HTTP method/status, standardized reason code,
-validated actor metadata and a safe correlation ID. It has no request-body,
+validated actor metadata and a server-generated correlation UUID. Caller-controlled
+body and header values are never copied into this field. It has no request-body,
 query-string, raw-path, header or content fields. The Rights Authority LOGIN
 cannot read or directly mutate the table; it can invoke only the narrow append
 function. The middleware replaces a rejected response with a generic 503 if
