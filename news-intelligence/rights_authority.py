@@ -140,6 +140,7 @@ class RightsAttestationIssuer:
             or scope.get("action") != "translate"
             or scope.get("target_language") != request.target_language
             or scope.get("operation_kind") != operation_kind
+            or not isinstance(operation_kind, str)
             or operation_kind not in {"provider_translation", "human_correction"}
         ):
             raise PermissionError("approved decision does not authorize this translation scope")
