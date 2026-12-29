@@ -2,7 +2,8 @@
 -- No article or translated text is stored in this ledger.
 
 CREATE TABLE IF NOT EXISTS rni_rights_decisions (
-    decision_id TEXT NOT NULL CHECK (btrim(decision_id) <> ''),
+    decision_id TEXT PRIMARY KEY CHECK (btrim(decision_id) <> ''),
+    decision_series_id TEXT NOT NULL CHECK (btrim(decision_series_id) <> ''),
     decision_version INTEGER NOT NULL CHECK (decision_version > 0),
     provider_id TEXT NOT NULL CHECK (btrim(provider_id) <> ''),
     provider_item_id TEXT NOT NULL CHECK (btrim(provider_item_id) <> ''),
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS rni_rights_decisions (
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     recorded_by TEXT NOT NULL CHECK (btrim(recorded_by) <> ''),
     correlation_id TEXT NOT NULL CHECK (btrim(correlation_id) <> ''),
-    PRIMARY KEY (decision_id, decision_version),
+    UNIQUE (decision_series_id, decision_version),
     CHECK (
         rights_classification ?& ARRAY[
             'collection','storage','internal_research','translation','display','redistribution'
@@ -48,12 +49,12 @@ CREATE TABLE IF NOT EXISTS rni_rights_decisions (
 
 -- Mutable projection only; historical decision facts and events remain immutable.
 CREATE TABLE IF NOT EXISTS rni_rights_decision_current (
-    decision_id TEXT PRIMARY KEY,
-    decision_version INTEGER NOT NULL,
+    decision_series_id TEXT PRIMARY KEY,
+    decision_id TEXT NOT NULL UNIQUE REFERENCES rni_rights_decisions(decision_id),
     state TEXT NOT NULL CHECK (state IN ('approved','revoked','superseded')),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-    FOREIGN KEY (decision_id, decision_version)
-        REFERENCES rni_rights_decisions(decision_id, decision_version)
+    FOREIGN KEY (decision_id)
+        REFERENCES rni_rights_decisions(decision_id)
 );
 
 CREATE TABLE IF NOT EXISTS rni_rights_decision_events (
@@ -70,8 +71,8 @@ CREATE TABLE IF NOT EXISTS rni_rights_decision_events (
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb
         CHECK (jsonb_typeof(metadata) = 'object'),
     event_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-    FOREIGN KEY (decision_id, decision_version)
-        REFERENCES rni_rights_decisions(decision_id, decision_version)
+    FOREIGN KEY (decision_id)
+        REFERENCES rni_rights_decisions(decision_id)
 );
 
 CREATE INDEX IF NOT EXISTS rni_rights_decisions_source_idx
