@@ -192,11 +192,7 @@ class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as connection:
             await connection.execute("""
                 CREATE FUNCTION reject_rights_event_insert() RETURNS trigger
-                LANGUAGE plpgsql AS $
-                BEGIN
-                    RAISE EXCEPTION 'injected audit failure';
-                END;
-                $;
+                LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''injected audit failure''; END;';
                 CREATE TRIGGER reject_rights_event_insert_trg
                 BEFORE INSERT ON rni_rights_decision_events
                 FOR EACH ROW EXECUTE FUNCTION reject_rights_event_insert();
