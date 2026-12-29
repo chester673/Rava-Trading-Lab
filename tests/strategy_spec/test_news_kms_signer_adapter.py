@@ -183,6 +183,29 @@ class KmsRightsSignerTests(unittest.IsolatedAsyncioTestCase):
             await signer.sign_dsse_pae(self.message)
         self.assertEqual(registry.calls, 2)
 
+    async def test_registry_unavailable_after_kms_call_discards_signature(self):
+        class UnavailableAfterSigningRegistry:
+            def __init__(inner_self):
+                inner_self.calls = 0
+
+            async def get_key_version(inner_self, key_version_id):
+                inner_self.calls += 1
+                if inner_self.calls == 1:
+                    return TrustedKeyVersion(
+                        self.key_id, self.public_key, "active", "Ed25519"
+                    )
+                raise RuntimeError("registry unavailable")
+
+        kms = FakeKmsClient(KmsSignatureResponse(self.key_id, self.signature))
+        registry = UnavailableAfterSigningRegistry()
+        signer = KmsRightsSigner(
+            kms, registry, self.key_id, hashlib.sha256(self.public_key).hexdigest()
+        )
+        with self.assertRaises(RightsSigningError):
+            await signer.sign_dsse_pae(self.message)
+        self.assertEqual(registry.calls, 2)
+        self.assertEqual(len(kms.calls), 1)
+
     async def test_unexpected_kms_response_type_is_rejected(self):
         signer, _, _ = self._signer(response={"key_version_id": self.key_id, "signature": self.signature})
         with self.assertRaises(RightsSigningError):
