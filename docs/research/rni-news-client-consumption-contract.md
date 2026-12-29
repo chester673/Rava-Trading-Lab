@@ -120,7 +120,7 @@ Impact estimates and reactions may be shown only with their evidence, uncertaint
 
 The lineage-aware v2 read endpoint now supplies per-lineage heads and fail-closed eligibility metadata. Before a production client relies on it, the remaining requirements are:
 
-1. an approved engine/glossary preference policy before automatic selection among multiple eligible lineages; response order is not preference;
+1. an approved engine/glossary preference policy before automatic selection among multiple eligible roots; response order is not preference;
 2. a documented publication review policy and accepted review-state allowlist. The current v2 endpoint conservatively exposes a candidate only when both title and body are human-reviewed;
 3. a provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
 4. cache/offline retention semantics and rights-expiry behavior;
