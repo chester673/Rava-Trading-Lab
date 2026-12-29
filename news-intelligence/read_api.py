@@ -174,10 +174,6 @@ class NewsReadService:
                     or not row.get("translated_body", "").strip()
                 ):
                     continue
-            elif source_fields is not None:
-                # A legacy single-text derivative cannot be served as a v1
-                # title/body translation for a source with both canonical fields.
-                continue
             # Explicit response projection: never leak DB internals or source text.
             result.append({
                 key: row.get(key) for key in (
