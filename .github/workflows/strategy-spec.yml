@@ -20,7 +20,6 @@ on:
       - "tests/backend/**"
       - "requirements-dev.txt"
       - ".github/workflows/strategy-spec.yml"
-      - ".github/workflows/strategy-spec.yml"
 
 jobs:
   validate:

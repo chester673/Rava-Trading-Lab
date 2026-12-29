@@ -181,3 +181,108 @@ def test_request_size_limit_rejects_before_parsing(tmp_path):
     response = api.post("/api/v1/strategies", json=strategy_payload())
     assert response.status_code == 413
     assert response.json()["detail"] == "request body too large"
+
+
+async def _asgi_request(app, body_chunks, *, content_length=None):
+    import asyncio
+
+    headers = [(b"content-type", b"application/json")]
+    if content_length is not None:
+        headers.append((b"content-length", str(content_length).encode("ascii")))
+    messages = [
+        {"type": "http.request", "body": chunk, "more_body": index < len(body_chunks) - 1}
+        for index, chunk in enumerate(body_chunks)
+    ]
+    receive_count = 0
+    response = {"status": None, "body": b""}
+
+    async def receive():
+        nonlocal receive_count
+        receive_count += 1
+        if messages:
+            return messages.pop(0)
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            response["status"] = message["status"]
+        elif message["type"] == "http.response.body":
+            response["body"] += message.get("body", b"")
+
+    await app(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/v1/strategies",
+            "raw_path": b"/api/v1/strategies",
+            "query_string": b"",
+            "headers": headers,
+            "client": ("testclient", 123),
+            "server": ("testserver", 80),
+        },
+        receive,
+        send,
+    )
+    await asyncio.sleep(0)
+    return response, receive_count
+
+
+def test_request_size_limit_rejects_large_content_length_before_reading(tmp_path):
+    import asyncio
+
+    app = create_app(str(tmp_path / "backend.sqlite3"), max_request_bytes=100)
+    response, receive_count = asyncio.run(_asgi_request(app, [b"x" * 101], content_length=101))
+    assert response["status"] == 413
+    assert response["body"] == b'{"detail":"request body too large"}'
+    assert receive_count == 0
+
+
+def test_request_size_limit_rejects_streamed_body_without_content_length(tmp_path):
+    import asyncio
+
+    app = create_app(str(tmp_path / "backend.sqlite3"), max_request_bytes=50)
+    response, receive_count = asyncio.run(_asgi_request(app, [b"x" * 30, b"y" * 21]))
+    assert response["status"] == 413
+    assert receive_count == 2
+
+
+def test_request_size_limit_rejects_after_multiple_chunks_cross_limit(tmp_path):
+    import asyncio
+
+    app = create_app(str(tmp_path / "backend.sqlite3"), max_request_bytes=50)
+    response, receive_count = asyncio.run(_asgi_request(app, [b"x" * 20, b"y" * 20, b"z" * 11]))
+    assert response["status"] == 413
+    assert receive_count == 3
+
+
+def test_request_size_limit_allows_body_exactly_at_limit(tmp_path):
+    import asyncio
+    import json
+
+    body = json.dumps(strategy_payload(), separators=(",", ":")).encode()
+    app = create_app(str(tmp_path / "backend.sqlite3"), max_request_bytes=len(body))
+    response, receive_count = asyncio.run(_asgi_request(app, [body], content_length=len(body)))
+    assert response["status"] == 201
+    assert receive_count == 1
+
+
+def test_request_size_limit_allows_small_valid_json(tmp_path):
+    import asyncio
+    import json
+
+    body = json.dumps(strategy_payload(), separators=(",", ":")).encode()
+    app = create_app(str(tmp_path / "backend.sqlite3"), max_request_bytes=len(body) + 1)
+    response, _ = asyncio.run(_asgi_request(app, [body]))
+    assert response["status"] == 201
+
+
+def test_request_size_limit_stops_reading_after_first_oversized_chunk(tmp_path):
+    import asyncio
+
+    app = create_app(str(tmp_path / "backend.sqlite3"), max_request_bytes=50)
+    response, receive_count = asyncio.run(_asgi_request(app, [b"x" * 51, b"never read" * 100]))
+    assert response["status"] == 413
+    assert receive_count == 1

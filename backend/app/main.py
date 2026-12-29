@@ -5,12 +5,12 @@ import logging
 import os
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Path, Request, status
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Path, status
 from pydantic import BaseModel, Field
 
 from .engine import StrategyValidationError, run_report, validate_specification
 from .repository import Repository
+from .request_limits import RequestSizeLimitMiddleware
 
 logger = logging.getLogger(__name__)
 DEFAULT_MAX_REQUEST_BYTES = 1_048_576
@@ -56,20 +56,7 @@ def create_app(
     app.state.max_request_bytes = request_limit
     app.state.max_bars = bar_limit
 
-    @app.middleware("http")
-    async def enforce_request_size(request: Request, call_next):
-        content_length = request.headers.get("content-length")
-        if content_length is not None:
-            try:
-                if int(content_length) > request_limit:
-                    return JSONResponse(status_code=413, content={"detail": "request body too large"})
-            except ValueError:
-                return JSONResponse(status_code=400, content={"detail": "invalid content length"})
-        body = await request.body()
-        if len(body) > request_limit:
-            return JSONResponse(status_code=413, content={"detail": "request body too large"})
-        request._body = body
-        return await call_next(request)
+    app.add_middleware(RequestSizeLimitMiddleware, max_bytes=request_limit)
 
     @app.get("/health")
     def health() -> dict[str, str]:
