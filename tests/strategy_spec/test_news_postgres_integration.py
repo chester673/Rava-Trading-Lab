@@ -1056,6 +1056,15 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
+    async def test_schema_owner_has_no_unneeded_public_schema_create_privilege(self):
+        async with self.pool.acquire() as connection:
+            self.assertTrue(await connection.fetchval(
+                "SELECT has_schema_privilege('rni_schema_owner', 'public', 'USAGE')"
+            ))
+            self.assertFalse(await connection.fetchval(
+                "SELECT has_schema_privilege('rni_schema_owner', 'public', 'CREATE')"
+            ))
+
     async def test_rights_authority_role_cannot_write_translations_or_read_permits(self):
         import asyncpg
 
