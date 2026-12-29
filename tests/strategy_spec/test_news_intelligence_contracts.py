@@ -165,6 +165,13 @@ class NewsIntelligenceContractTests(unittest.TestCase):
         with self.assertRaises(NewsContractError):
             validate_news_sources([source_record(), source_record()])
 
+    def test_article_preserves_exact_title_and_body_whitespace(self):
+        title = "  CPI rose 3.2%\\n"
+        body = "  Inflation remained elevated.\\u00a0"
+        result = validate_news_article(article_record(headline=title, body=body))
+        self.assertEqual(result["headline"], title)
+        self.assertEqual(result["body"], body)
+
     def test_valid_article_preserves_original_timestamp_offset_and_utc(self):
         result = validate_news_article(article_record())
         provenance = result["timestamp_provenance"]["published_at"]
