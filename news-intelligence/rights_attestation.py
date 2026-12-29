@@ -39,6 +39,13 @@ def _parse_time(value: object, field: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def source_subject_name(provider_id: str, provider_item_id: str, source_revision: str) -> str:
+    """Return an injective, URI-safe name for the exact provider/item/revision tuple."""
+    identity = _canonical([provider_id, provider_item_id, source_revision])
+    token = base64.urlsafe_b64encode(identity).decode("ascii").rstrip("=")
+    return f"rni://source/{token}"
+
+
 def _pae(payload_type: bytes, payload: bytes) -> bytes:
     return (
         b"DSSEv1 " + str(len(payload_type)).encode("ascii") + b" "
@@ -94,9 +101,8 @@ def verify_translation_rights_attestation(
     subject = statement.get("subject")
     if not isinstance(subject, list) or len(subject) != 1 or not isinstance(subject[0], dict):
         raise PermissionError("attestation must bind exactly one source subject")
-    expected_name = (
-        f"rni://{request.provider_id}/{request.provider_item_id}/"
-        f"{request.source_revision}"
+    expected_name = source_subject_name(
+        request.provider_id, request.provider_item_id, request.source_revision
     )
     if set(subject[0]) != {"name", "digest"} or subject[0].get("name") != expected_name:
         raise PermissionError("rights attestation source identity mismatch")
