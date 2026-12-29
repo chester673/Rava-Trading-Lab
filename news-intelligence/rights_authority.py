@@ -108,6 +108,7 @@ class RightsAttestationIssuer:
             or _field(source, "provider_id") != request.provider_id
             or _field(source, "provider_item_id") != request.provider_item_id
             or _field(source, "revision_id") != request.source_revision
+            or _field(source, "source_contract_version") != SOURCE_CONTRACT_VERSION
         ):
             raise PermissionError("canonical source resolver did not return the exact revision")
         try:
