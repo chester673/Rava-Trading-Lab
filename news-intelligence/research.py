@@ -324,8 +324,8 @@ def build_research_snapshot(
                     or not row.get("translated_title", "").strip()
                     or not isinstance(row.get("translated_body"), str)
                     or not row.get("translated_body", "").strip()
-                    or row.get("title_quality_status") == "unavailable"
-                    or row.get("body_quality_status") == "unavailable"
+                    or row.get("title_quality_status") != "integrity_passed"
+                    or row.get("body_quality_status") != "integrity_passed"
                 ):
                     continue
             else:
