@@ -55,8 +55,13 @@ Source delivery requires explicit `collection`, `storage`, `display` and
 `redistribution` permission. Translation delivery additionally requires
 explicit `translation` permission. Unknown, unverified, limited, prohibited
 or incomplete rights are denied. Never infer permission from a public URL or
-from successful ingestion. Translation generation itself additionally requires
-an Ed25519-signed DSSE envelope containing an in-toto Statement. The statement
+from successful ingestion. Internal translation generation requires explicit
+`collection`, `storage`, `internal_research` and `translation` permission for
+the exact source revision; `display` and `redistribution` are deliberately not
+implied or required for internal-only research. Translation delivery through
+the read API separately requires display and redistribution permission. Internal
+translation generation additionally requires an Ed25519-signed DSSE envelope
+containing an in-toto Statement. The statement
 binds the provider/item/revision identity and exact source-text SHA-256 digest
 to the six rights states, decision identifier, authorization-document reference,
 scope, approver, issue time and expiry. Verification uses an injected trusted
