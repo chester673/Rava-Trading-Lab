@@ -178,7 +178,7 @@ provision production rights adapters, signer keys, or translation providers.
 ## RNI Rights Authority control plane (migrations 0009–0016)
 
 The current rights-authority branch extends the 0001–0008 baseline above. After
-migration 0008, apply migrations 0009 through 0015 in lexical order:
+migration 0008, apply migrations 0009 through 0016 in lexical order:
 
 - 0009_rni_rights_decision_ledger.sql — immutable decision versions, current-state projection and append-only decision events.
 - 0010_rni_canonical_source_view.sql — exact-revision security-barrier view and source immutability protections.
