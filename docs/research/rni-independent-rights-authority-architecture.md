@@ -84,8 +84,9 @@ The rni_rights_source_reader NOLOGIN group receives SELECT only on the security-
 ## 6. Database roles
 
 Introduce separate NOLOGIN groups:
+- rni_news_ingestion_writer: SELECT/INSERT on immutable source revisions, SELECT/INSERT/UPDATE on provider checkpoint state, and INSERT on quarantine. No UPDATE/DELETE/TRUNCATE on source revisions.
 - rni_rights_authority: decision/permit ledger operations and read-only source resolution; no translation writes or signer secrets.
-- rni_rights_source_reader: SELECT on exact source columns only.
+- rni_rights_source_reader: SELECT on the narrow canonical source view only; no direct base-table access.
 - rni_translation_writer: required metadata reads and EXECUTE on consume/finalize functions; no direct ledger/source writes or direct translation INSERT if the function owns insertion.
 - rni_translation_reader: existing public column allowlist only; no attestation or ledger access.
 - rni_schema_owner: NOLOGIN owner for controlled migrations/functions; no runtime login.
