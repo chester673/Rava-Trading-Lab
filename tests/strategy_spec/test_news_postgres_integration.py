@@ -827,13 +827,15 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         import asyncpg
 
         item_id = "story-incomplete-title-body"
-        source_hash = "c" * 64
+        source = self.record(item_id)
         await self.repository.commit_batch(
-            self.provider_id, [self.record(item_id)], [], next_cursor=None,
+            self.provider_id, [source], [], next_cursor=None,
             health=self.health(), expected_cursor=None,
         )
-        attestation = _test_rights_attestation(
-            self.provider_id, item_id, "rev-1", source_hash
+        fields = canonical_source_fields(source["headline"], source["body"])
+        attestation = _test_rights_attestation_v1(
+            self.provider_id, item_id, "rev-1",
+            fields.title_sha256, fields.body_sha256,
         )
         async with self.writer_pool.acquire() as connection:
             with self.assertRaises(asyncpg.CheckViolationError):
@@ -848,15 +850,15 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         source_contract_version, source_title_hash
                     )
                     VALUES (
-                        $1, $2, $3, $4, $5, 'rev-1', $6, 'en', 'fa', 'ترجمه',
-                        'fixture', '1', 'fa-1', $7, 'integrity_passed',
-                        'pending', 1, $8::jsonb, 'rni-canonical-source-v1', $9
+                        $1, $2, $3, $4, $5, 'rev-1', NULL, 'en', 'fa', NULL,
+                        'fixture', '1', 'fa-1', $6, 'unavailable',
+                        'pending', 1, $7::jsonb, 'rni-canonical-source-v1', $8
                     )
                     """,
                     uuid4(), "d" * 64, f"{self.provider_id}:{item_id}",
-                    self.provider_id, item_id, source_hash,
+                    self.provider_id, item_id,
                     datetime(2026, 12, 29, 1, 0, tzinfo=timezone.utc),
-                    attestation, "e" * 64,
+                    attestation, fields.title_sha256,
                 )
 
 
