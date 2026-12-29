@@ -301,6 +301,7 @@ def build_research_snapshot(
             translation_rows = [candidate.get("translation")]
         source_title = source.get("headline", source.get("title_text"))
         source_body = source.get("body", source.get("body_text"))
+        source_has_both_fields = isinstance(source_title, str) and isinstance(source_body, str)
         try:
             source_fields = canonical_source_fields(source_title, source_body)
         except (TypeError, ValueError):
@@ -331,7 +332,7 @@ def build_research_snapshot(
             else:
                 # A legacy single-text derivative cannot satisfy a source
                 # revision that has the two canonical fields required by v1.
-                if source_fields is not None:
+                if source_fields is not None or source_has_both_fields:
                     continue
             eligible_translations.append(row)
         if eligible_translations:
