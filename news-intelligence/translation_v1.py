@@ -173,6 +173,8 @@ async def translate_fields(
         raise PermissionError("translation requires a one-time rights permit")
     if getattr(permit, "operation_id", None) != key:
         raise PermissionError("translation permit is bound to a different operation")
+    if getattr(permit, "operation_kind", None) != "provider_translation":
+        raise PermissionError("translation permit is not authorized for provider translation")
     await permit_service.consume(
         permit, request, rights_attestation, operation_id=key,
         operation_kind="provider_translation", correlation_id=key
@@ -334,6 +336,8 @@ async def append_human_correction_fields(
         raise PermissionError("human correction requires a fresh one-time rights permit")
     if getattr(permit, "operation_id", None) != key:
         raise PermissionError("correction permit is bound to a different operation")
+    if getattr(permit, "operation_kind", None) != "human_correction":
+        raise PermissionError("correction permit is not authorized for human correction")
     permit_request = TranslationFieldsRequest(
         source_id=previous.source_id,
         provider_id=previous.provider_id,
