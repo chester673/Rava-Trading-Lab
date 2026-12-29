@@ -34,6 +34,7 @@ class ProviderOperationStatus:
     source_title_hash: str
     source_body_hash: str
     target_language: str
+    operation_kind: str
     state: str
     created_at: datetime
     updated_at: datetime
@@ -239,6 +240,7 @@ class PostgresTranslationPermitService:
             source_title_hash=row["source_title_hash"],
             source_body_hash=row["source_body_hash"],
             target_language=row["target_language"],
+            operation_kind=row["operation_kind"],
             state=row["state"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
