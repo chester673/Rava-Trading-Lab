@@ -198,9 +198,12 @@ BEGIN
     )::JSONB;
     IF v_attestation_statement->>'predicateType' IS DISTINCT FROM
            'https://ravatronix.dev/attestations/news-rights/v2'
+       OR v_attestation_statement->'predicate'->>'source_contract_version' IS DISTINCT FROM 'rni-canonical-source-v1'
        OR v_attestation_statement->'predicate'->>'decision_id' IS DISTINCT FROM p_decision_id
+       OR v_attestation_statement->'predicate'->'scope'->>'action' IS DISTINCT FROM 'translate'
        OR v_attestation_statement->'predicate'->'scope'->>'operation_kind' IS DISTINCT FROM p_operation_kind
-       OR v_attestation_statement->'predicate'->'scope'->>'target_language' IS DISTINCT FROM p_target_language THEN
+       OR v_attestation_statement->'predicate'->'scope'->>'target_language' IS DISTINCT FROM p_target_language
+       OR v_attestation_statement->'predicate'->>'target_language' IS DISTINCT FROM p_target_language THEN
         RAISE EXCEPTION 'signed v2 attestation scope does not match permit request'
             USING ERRCODE = '42501';
     END IF;
@@ -330,9 +333,12 @@ BEGIN
     )::JSONB;
     IF v_attestation_statement->>'predicateType' IS DISTINCT FROM
            'https://ravatronix.dev/attestations/news-rights/v2'
+       OR v_attestation_statement->'predicate'->>'source_contract_version' IS DISTINCT FROM 'rni-canonical-source-v1'
        OR v_attestation_statement->'predicate'->>'decision_id' IS DISTINCT FROM v_permit.decision_id
+       OR v_attestation_statement->'predicate'->'scope'->>'action' IS DISTINCT FROM 'translate'
        OR v_attestation_statement->'predicate'->'scope'->>'operation_kind' IS DISTINCT FROM p_operation_kind
-       OR v_attestation_statement->'predicate'->'scope'->>'target_language' IS DISTINCT FROM p_target_language THEN
+       OR v_attestation_statement->'predicate'->'scope'->>'target_language' IS DISTINCT FROM p_target_language
+       OR v_attestation_statement->'predicate'->>'target_language' IS DISTINCT FROM p_target_language THEN
         RAISE EXCEPTION 'signed v2 attestation scope does not match consumed permit'
             USING ERRCODE = '42501';
     END IF;
