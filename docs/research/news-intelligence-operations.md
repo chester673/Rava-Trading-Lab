@@ -156,10 +156,11 @@ fields and computes the two SHA-256 digests.
 
 Migration `0008_translation_title_body_contract.sql` adds nullable field-specific
 hashes, outputs and quality/review statuses. Existing single-text records remain
-legacy with NULL v1 fields; they are not split or backfilled. The new-column
-default marks future writes as v1 so an incomplete title/body pair is rejected
-by the database constraint. The migration does not itself activate a provider
-or create a production rights authority.
+legacy with NULL v1 fields; they are not split or backfilled. During the
+staged compatibility rollout, the legacy writer remains unversioned; the v1
+writer must explicitly set its contract marker and provide both fields, and
+incomplete v1 pairs are rejected by the database constraint. The migration does
+not itself activate a provider or create a production rights authority.
 
 The remaining coordinated implementation work is to bind both field hashes in
 the two-subject DSSE statement, carry title/body separately through translation
