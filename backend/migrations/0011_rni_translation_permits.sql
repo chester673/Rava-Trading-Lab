@@ -110,7 +110,7 @@ CREATE OR REPLACE FUNCTION public.rni_issue_translation_permit(
     p_ttl_seconds INTEGER, p_actor_id TEXT, p_correlation_id TEXT
 )
 RETURNS TABLE(permit_id UUID, decision_version INTEGER, expires_at TIMESTAMPTZ)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $fn$
 DECLARE
     v_decision RECORD;
     v_existing public.rni_translation_permits%ROWTYPE;
@@ -230,7 +230,7 @@ CREATE OR REPLACE FUNCTION public.rni_consume_translation_permit(
     p_actor_id TEXT, p_correlation_id TEXT
 )
 RETURNS BOOLEAN
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $fn$
 DECLARE
     v_permit public.rni_translation_permits%ROWTYPE;
     v_current RECORD;
