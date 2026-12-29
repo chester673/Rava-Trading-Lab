@@ -9,7 +9,7 @@ import json
 from typing import Protocol
 from uuid import uuid4
 
-from rights_attestation import verify_translation_rights_attestation_v1
+from rights_attestation import verify_translation_rights_attestation_v2
 from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
 from translation import validate_translation_integrity, _utc_iso
 
@@ -146,8 +146,9 @@ async def translate_fields(
     """Translate both exact fields or record a whole-pair unavailable result."""
     if translation_permitted is not True:
         raise PermissionError("v1 translation requires explicit permitted rights")
-    attestation_json = verify_translation_rights_attestation_v1(
-        rights_attestation, request, trusted_public_keys, now=now
+    attestation_json = verify_translation_rights_attestation_v2(
+        rights_attestation, request, trusted_public_keys,
+        operation_kind="provider_translation", now=now
     )
     fields = canonical_source_fields(title_text, body_text)
     if (
@@ -172,7 +173,10 @@ async def translate_fields(
         raise PermissionError("translation requires a one-time rights permit")
     if getattr(permit, "operation_id", None) != key:
         raise PermissionError("translation permit is bound to a different operation")
-    await permit_service.consume(permit, request, rights_attestation, operation_id=key, correlation_id=key)
+    await permit_service.consume(
+        permit, request, rights_attestation, operation_id=key,
+        operation_kind="provider_translation", correlation_id=key
+    )
     # This durable one-time transition distinguishes a consumed permit from
     # an actual provider dispatch. A retry cannot claim dispatch a second time.
     await permit_service.begin_provider_dispatch(key)
@@ -272,8 +276,9 @@ async def append_human_correction_fields(
         source_language=previous.source_language,
         target_language=previous.target_language,
     )
-    attestation_json = verify_translation_rights_attestation_v1(
-        rights_attestation, request, trusted_public_keys, now=now
+    attestation_json = verify_translation_rights_attestation_v2(
+        rights_attestation, request, trusted_public_keys,
+        operation_kind="human_correction", now=now
     )
     if not isinstance(previous.rights_attestation_json, str):
         raise PermissionError("previous artifact has no auditable rights attestation")
@@ -339,7 +344,10 @@ async def append_human_correction_fields(
         source_language=previous.source_language,
         target_language=previous.target_language,
     )
-    await permit_service.consume(permit, permit_request, rights_attestation, operation_id=key, correlation_id=key)
+    await permit_service.consume(
+        permit, permit_request, rights_attestation, operation_id=key,
+        operation_kind="human_correction", correlation_id=key
+    )
     artifact = TranslationFieldsArtifact(
         translation_id=str(uuid4()),
         idempotency_key=key,
