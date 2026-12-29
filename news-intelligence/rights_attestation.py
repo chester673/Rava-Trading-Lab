@@ -379,6 +379,7 @@ def verify_translation_rights_attestation_v2(
         or set(scope) != {"action", "target_language", "operation_kind"}
         or scope.get("action") != "translate"
         or scope.get("target_language") != request.target_language
+        or not isinstance(scope.get("operation_kind"), str)
         or scope.get("operation_kind") not in {"provider_translation", "human_correction"}
         or (operation_kind is not None and scope.get("operation_kind") != operation_kind)
         or predicate["target_language"] != request.target_language
