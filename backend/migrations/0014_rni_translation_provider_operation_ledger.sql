@@ -90,7 +90,9 @@ BEGIN
     END IF;
 
     -- Keep the global lock order: current decision, then permit, then operation.
-    SELECT c.state AS current_state, d.expires_at, d.decision_version
+    SELECT c.state AS current_state, d.expires_at,
+           d.decision_version AS current_version,
+           p.decision_version AS permit_version
       INTO v_current
       FROM public.rni_translation_permits AS p
       JOIN public.rni_rights_decision_current AS c
@@ -100,7 +102,7 @@ BEGIN
      WHERE p.permit_id = v_permit_id
      FOR UPDATE OF c;
     IF NOT FOUND OR v_current.current_state <> 'approved'
-       OR v_current.decision_version IS NULL
+       OR v_current.current_version IS DISTINCT FROM v_current.permit_version
        OR v_current.expires_at <= clock_timestamp() THEN
         RAISE EXCEPTION 'rights decision revoked, superseded or expired before provider dispatch'
             USING ERRCODE = '42501';
