@@ -14,6 +14,8 @@ import json
 from types import MappingProxyType
 from typing import Any, Mapping
 
+from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
+
 
 @dataclass(frozen=True)
 class NewsResearchQuery:
@@ -297,14 +299,41 @@ def build_research_snapshot(
         translation_rows = candidate.get("translations")
         if not isinstance(translation_rows, (list, tuple)):
             translation_rows = [candidate.get("translation")]
-        eligible_translations = [
-            row for row in translation_rows
-            if rights["translation"] == "permitted"
-            and _derivative_matches_source_identity(
-                row, provider_id, item_id, revision_id
-            )
-            and _derivative_at_or_before(row, cutoff, "created_at")
-        ]
+        source_title = source.get("headline", source.get("title_text"))
+        source_body = source.get("body", source.get("body_text"))
+        try:
+            source_fields = canonical_source_fields(source_title, source_body)
+        except (TypeError, ValueError):
+            source_fields = None
+            limitations.add(f"source_title_body_missing_or_invalid:{provider_id}:{item_id}:{revision_id}")
+
+        eligible_translations = []
+        for row in translation_rows:
+            if (
+                rights["translation"] != "permitted"
+                or not _derivative_matches_source_identity(row, provider_id, item_id, revision_id)
+                or not _derivative_at_or_before(row, cutoff, "created_at")
+            ):
+                continue
+            if row.get("source_contract_version") == SOURCE_CONTRACT_VERSION:
+                if (
+                    source_fields is None
+                    or row.get("source_title_hash") != source_fields.title_sha256
+                    or row.get("source_body_hash") != source_fields.body_sha256
+                    or not isinstance(row.get("translated_title"), str)
+                    or not row.get("translated_title", "").strip()
+                    or not isinstance(row.get("translated_body"), str)
+                    or not row.get("translated_body", "").strip()
+                    or row.get("title_quality_status") == "unavailable"
+                    or row.get("body_quality_status") == "unavailable"
+                ):
+                    continue
+            else:
+                # A legacy single-text derivative cannot satisfy a source
+                # revision that has the two canonical fields required by v1.
+                if source_fields is not None:
+                    continue
+            eligible_translations.append(row)
         if eligible_translations:
             translation = dict(max(
                 eligible_translations,
@@ -455,7 +484,36 @@ class PostgresNewsResearchRepository:
                     l.rationale, l.evidence, l.method_version,
                     l.assessed_at, l.created_at,
                     COALESCE((
-                        SELECT jsonb_agg(to_jsonb(t) ORDER BY t.revision DESC, t.created_at DESC)
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'translation_id', t.translation_id,
+                                'provider_id', t.provider_id,
+                                'provider_item_id', t.provider_item_id,
+                                'source_revision', t.source_revision,
+                                'source_contract_version', t.source_contract_version,
+                                'source_title_hash', t.source_title_hash,
+                                'source_body_hash', t.source_body_hash,
+                                'source_text_hash', t.source_text_hash,
+                                'source_language', t.source_language,
+                                'target_language', t.target_language,
+                                'translated_title', t.translated_title,
+                                'translated_body', t.translated_body,
+                                'title_quality_status', t.title_quality_status,
+                                'body_quality_status', t.body_quality_status,
+                                'title_review_status', t.title_review_status,
+                                'body_review_status', t.body_review_status,
+                                'translated_text', t.translated_text,
+                                'engine_id', t.engine_id,
+                                'engine_version', t.engine_version,
+                                'glossary_version', t.glossary_version,
+                                'translated_at', t.translated_at,
+                                'created_at', t.created_at,
+                                'quality_status', t.quality_status,
+                                'review_status', t.review_status,
+                                'revision', t.revision,
+                                'supersedes_translation_id', t.supersedes_translation_id
+                            ) ORDER BY t.revision DESC, t.created_at DESC
+                        )
                         FROM rni_news_translations t
                         WHERE t.provider_id = r.provider_id
                           AND t.provider_item_id = r.provider_item_id
