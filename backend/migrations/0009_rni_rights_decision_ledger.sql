@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS rni_rights_decisions (
     recorded_by TEXT NOT NULL CHECK (btrim(recorded_by) <> ''),
     correlation_id TEXT NOT NULL CHECK (btrim(correlation_id) <> ''),
     UNIQUE (decision_series_id, decision_version),
+    UNIQUE (decision_id, decision_version),
     CHECK (
         rights_classification ?& ARRAY[
             'collection','storage','internal_research','translation','display','redistribution'
@@ -69,8 +70,8 @@ CREATE TABLE IF NOT EXISTS rni_rights_decision_events (
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb
         CHECK (jsonb_typeof(metadata) = 'object'),
     event_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-    FOREIGN KEY (decision_id)
-        REFERENCES rni_rights_decisions(decision_id)
+    FOREIGN KEY (decision_id, decision_version)
+        REFERENCES rni_rights_decisions(decision_id, decision_version)
 );
 
 CREATE INDEX IF NOT EXISTS rni_rights_decisions_source_idx
