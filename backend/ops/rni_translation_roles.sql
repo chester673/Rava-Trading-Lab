@@ -138,7 +138,9 @@ GRANT SELECT (
 -- to either runtime role. Do not make either runtime login a table owner,
 -- schema owner, superuser, or member of the other runtime role.
 --
--- After creating separate deployment LOGIN roles, a DBA may grant membership:
+-- Only after BOTH backend/ops/rni_translation_roles.sql and
+-- backend/ops/rni_rights_authority_roles.sql have completed successfully may a DBA
+-- create dedicated deployment LOGIN roles and grant the required memberships:
 -- GRANT rni_translation_writer TO <dedicated_writer_login>;
 -- GRANT rni_translation_reader TO <read_api_login>;
 --
