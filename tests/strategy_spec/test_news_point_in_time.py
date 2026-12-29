@@ -318,5 +318,22 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertIn("translated_text", selected)
 
 
+    def test_research_excludes_unknown_translation_contract_versions(self):
+        item = candidate("rev-1", 1)
+        item["source"]["body"] = "USD inflation was 3.2%."
+        fields = canonical_source_fields(item["source"]["headline"], item["source"]["body"])
+        item["translation"].update({
+            "source_contract_version": "rni-canonical-source-v2",
+            "source_title_hash": fields.title_sha256,
+            "source_body_hash": fields.body_sha256,
+            "translated_title": "عنوان 3.2%",
+            "translated_body": "تورم USD برابر 3.2% بود.",
+            "title_quality_status": "integrity_passed",
+            "body_quality_status": "integrity_passed",
+        })
+        snapshot = build_research_snapshot(self.query(), [item])
+        self.assertIsNone(snapshot.items[0]["translation"])
+
+
 if __name__ == "__main__":
     unittest.main()
