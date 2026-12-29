@@ -7,13 +7,62 @@ import asyncio
 import json
 import os
 from datetime import date, datetime, timedelta, timezone
+import base64
 from decimal import Decimal
 import sys
 import unittest
 from pathlib import Path
 from uuid import uuid4
 
-FIXTURE_RIGHTS_ATTESTATION_JSON = '{"payloadType":"application/vnd.in-toto+json","payload":"e30=","signatures":[{"keyid":"integration-fixture","sig":"AA=="}]}'
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+_TEST_RIGHTS_SIGNING_KEY = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+_TEST_RIGHTS_PUBLIC_KEY = _TEST_RIGHTS_SIGNING_KEY.public_key().public_bytes(
+    Encoding.Raw, PublicFormat.Raw
+)
+
+
+def _test_rights_attestation(provider_id, item_id, revision_id, source_hash, target_language="fa"):
+    payload_type = b"application/vnd.in-toto+json"
+    statement = {
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{
+            "name": f"rni://{provider_id}/{item_id}/{revision_id}",
+            "digest": {"sha256": source_hash},
+        }],
+        "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
+        "predicate": {
+            "decision_id": "integration-test-decision",
+            "authorization_document_ref": "urn:test:license:translation",
+            "scope": {"action": "translate", "target_language": target_language},
+            "target_language": target_language,
+            "approver_id": "integration-test-approver",
+            "issued_at": "2026-12-28T00:00:00Z",
+            "expires_at": "2027-12-31T00:00:00Z",
+            "rights_classification": {
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": "unknown", "redistribution": "prohibited",
+            },
+        },
+    }
+    payload = json.dumps(
+        statement, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    pae = (
+        b"DSSEv1 " + str(len(payload_type)).encode("ascii") + b" "
+        + payload_type + b" " + str(len(payload)).encode("ascii") + b" " + payload
+    )
+    envelope = {
+        "payloadType": payload_type.decode("ascii"),
+        "payload": base64.b64encode(payload).decode("ascii"),
+        "signatures": [{
+            "keyid": "integration-test-rights-key",
+            "sig": base64.b64encode(_TEST_RIGHTS_SIGNING_KEY.sign(pae)).decode("ascii"),
+        }],
+    }
+    return json.dumps(envelope, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
@@ -91,6 +140,12 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "headline": f"Headline {item_id}",
             "body": f"Body {item_id}",
         }
+
+    def translation_repository(self):
+        return PostgresTranslationRepository(
+            self.pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+        )
 
     def health(self):
         return {
@@ -189,9 +244,9 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at="2026-12-28T12:00:00Z",
             quality_status="integrity_passed",
             review_status="pending",
-            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
+            rights_attestation_json=_test_rights_attestation(self.provider_id, "story-read", "rev-1", "e" * 64),
         )
-        await PostgresTranslationRepository(self.pool).append_translation(translation)
+        await self.translation_repository().append_translation(translation)
         rows = await reader.list_translations(self.provider_id, "story-read", "rev-1")
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["translated_text"], "ترجمهٔ آزمایشی")
@@ -288,9 +343,9 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at=now.isoformat().replace("+00:00", "Z"),
             quality_status="integrity_passed",
             review_status="pending",
-            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
+            rights_attestation_json=_test_rights_attestation(self.provider_id, "story-research", "rev-1", "a" * 64),
         )
-        await PostgresTranslationRepository(self.pool).append_translation(translation)
+        await self.translation_repository().append_translation(translation)
 
         research_repository = PostgresNewsResearchRepository(self.pool)
         candidates = await research_repository.list_research_candidates("research-fx-eurusd")
@@ -334,7 +389,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.provider_id, [self.record("story-1")], [],
             next_cursor=None, health=self.health(), expected_cursor=None,
         )
-        repository = PostgresTranslationRepository(self.pool)
+        repository = self.translation_repository()
         first = TranslationArtifact(
             translation_id=str(uuid4()),
             idempotency_key="c" * 64,
@@ -352,15 +407,15 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at="2026-12-28T12:00:00Z",
             quality_status="integrity_passed",
             review_status="pending",
-            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
+            rights_attestation_json=_test_rights_attestation(self.provider_id, "story-1", "rev-1", "d" * 64),
         )
         stored = await repository.append_translation(first)
-        self.assertEqual(json.loads(stored.rights_attestation_json), json.loads(FIXTURE_RIGHTS_ATTESTATION_JSON))
+        self.assertEqual(json.loads(stored.rights_attestation_json), json.loads(first.rights_attestation_json))
         retry = await repository.append_translation(
             TranslationArtifact(**{**first.__dict__, "translation_id": str(uuid4())})
         )
         self.assertEqual(retry.translation_id, stored.translation_id)
-        self.assertEqual(json.loads(retry.rights_attestation_json), json.loads(FIXTURE_RIGHTS_ATTESTATION_JSON))
+        self.assertEqual(json.loads(retry.rights_attestation_json), json.loads(first.rights_attestation_json))
 
         correction = TranslationArtifact(
             translation_id=str(uuid4()),
@@ -379,7 +434,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at="2026-12-28T12:05:00Z",
             quality_status="integrity_passed",
             review_status="human_reviewed",
-            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
+            rights_attestation_json=_test_rights_attestation(self.provider_id, "story-1", "rev-1", "d" * 64),
             revision=2,
             supersedes_translation_id=stored.translation_id,
             reviewer_id="reviewer-1",
@@ -399,7 +454,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.provider_id, [self.record("story-2")], [],
             next_cursor=None, health=self.health(), expected_cursor=None,
         )
-        repository = PostgresTranslationRepository(self.pool)
+        repository = self.translation_repository()
         artifact = TranslationArtifact(
             translation_id=str(uuid4()),
             idempotency_key="f" * 64,
@@ -417,7 +472,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             translated_at="2026-12-28T12:00:00Z",
             quality_status="integrity_passed",
             review_status="pending",
-            rights_attestation_json=FIXTURE_RIGHTS_ATTESTATION_JSON,
+            rights_attestation_json=_test_rights_attestation(self.provider_id, "story-2", "rev-1", "a" * 64),
         )
         stored = await repository.append_translation(artifact)
         async with self.pool.acquire() as connection:
