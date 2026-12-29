@@ -2,6 +2,7 @@
 import json
 import sys
 import unittest
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from translation_v1 import TranslationFieldsArtifact
 from translation_repository_v1 import PostgresTranslationV1Repository
+from translation_permit_service import TranslationPermit
 
 
 class NeverAcquirePool:
@@ -43,6 +45,21 @@ def artifact():
 
 class TranslationV1RepositorySecurityTests(unittest.IsolatedAsyncioTestCase):
     async def test_untrusted_two_field_attestation_is_rejected_before_database_access(self):
+        pool = NeverAcquirePool()
+        repository = PostgresTranslationV1Repository(pool)
+        item = artifact()
+        permit = TranslationPermit(
+            permit_id=str(uuid4()),
+            operation_id=item.idempotency_key,
+            decision_id="decision-1",
+            decision_version=1,
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        )
+        with self.assertRaises(PermissionError):
+            await repository.append_translation_v1(item, permit=permit)
+        self.assertEqual(pool.calls, 0)
+
+    async def test_missing_permit_is_rejected_before_database_access(self):
         pool = NeverAcquirePool()
         repository = PostgresTranslationV1Repository(pool)
         with self.assertRaises(PermissionError):
