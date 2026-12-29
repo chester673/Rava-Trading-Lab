@@ -83,7 +83,7 @@ from canonical_source_resolver import PostgresCanonicalSourceResolver
 from rights_authority import RightsAttestationIssuer
 from kms_signer_adapter import KmsRightsSigner
 from rights_signer import KmsSignatureResponse, TrustedKeyVersion
-from rights_attestation import verify_translation_rights_attestation_v1, verify_translation_rights_attestation_v2
+from rights_attestation import verify_translation_rights_attestation_v2
 
 
 
