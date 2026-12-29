@@ -329,7 +329,7 @@ class NewsReadServiceTests(unittest.TestCase):
         ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
         lineage = result["lineages"][0]
         self.assertEqual(lineage["head_state"], "suppressed")
-        self.assertEqual(lineage["suppression_reason"], "broken_lineage")
+        self.assertEqual(lineage["suppression_reason"], "unattributed_artifact_present")
         self.assertIsNone(lineage["candidate"])
 
 
