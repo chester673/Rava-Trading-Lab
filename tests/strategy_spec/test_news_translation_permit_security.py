@@ -64,7 +64,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         self.envelope = self._attestation()
         self.operation_id = "a" * 64
 
-    def _attestation(self, *, decision_id="decision-1", title_hash=None):
+    def _attestation(self, *, decision_id="decision-1", title_hash=None, version=2, operation_kind="provider_translation"):
         identity = base64.urlsafe_b64encode(json.dumps(
             ["provider", "item", "revision-1"], separators=(",", ":")
         ).encode()).decode().rstrip("=")
@@ -77,12 +77,12 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
                 {"name": f"rni://source/{identity}/body",
                  "digest": {"sha256": self.request.source_body_hash}},
             ],
-            "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
+            "predicateType": ("https://ravatronix.dev/attestations/news-rights/v2" if version == 2 else "https://ravatronix.dev/attestations/news-rights/v1"),
             "predicate": {
                 "source_contract_version": "rni-canonical-source-v1",
                 "decision_id": decision_id,
                 "authorization_document_ref": "urn:license:permit-test",
-                "scope": {"action": "translate", "target_language": "fa"},
+                "scope": ({"action": "translate", "target_language": "fa", "operation_kind": operation_kind} if version == 2 else {"action": "translate", "target_language": "fa"}),
                 "approver_id": "permit-approver",
                 "issued_at": (now.replace(microsecond=0)).isoformat().replace("+00:00", "Z"),
                 "expires_at": (now.replace(microsecond=0).replace(year=now.year + 1)).isoformat().replace("+00:00", "Z"),
@@ -129,7 +129,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         service, authority, _ = self._service()
         permit = await service.issue(
             "decision-1", self.operation_id, self.request, self.envelope,
-            actor_id="rights-authority", correlation_id="corr-1",
+            operation_kind="provider_translation", actor_id="rights-authority", correlation_id="corr-1",
         )
         self.assertIsInstance(permit, TranslationPermit)
         self.assertEqual(permit.operation_id, self.operation_id)
@@ -145,8 +145,8 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         service, _, _ = self._service(authority=authority)
         with self.assertRaises(PermissionError):
             await service.issue(
-                "decision-1", self.operation_id, self.request, self.envelope,
-                actor_id="rights-authority", correlation_id="legacy-v1",
+                "decision-1", self.operation_id, self.request, self._attestation(version=1),
+                operation_kind="provider_translation", actor_id="rights-authority", correlation_id="legacy-v1",
             )
         self.assertEqual(authority.acquire_calls, 0)
 
@@ -158,7 +158,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await service.issue(
                 "decision-1", self.operation_id, self.request, bad,
-                actor_id="rights-authority", correlation_id="corr-2",
+                operation_kind="provider_translation", actor_id="rights-authority", correlation_id="corr-2",
             )
         self.assertEqual(authority.acquire_calls, 0)
 
@@ -189,7 +189,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         permit = TranslationPermit(
             str(uuid4()), self.operation_id, "decision-1", 3, self.now
         )
-        result = await service.consume(permit, self.request, self.envelope, operation_id=self.operation_id)
+        result = await service.consume(permit, self.request, self.envelope, operation_id=self.operation_id, operation_kind="provider_translation")
         self.assertTrue(result)
         call = writer.connection.calls[0]
         self.assertIn("rni_consume_translation_permit", call[1])
@@ -205,7 +205,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(PermissionError):
             await service.consume(
-                permit, self.request, self.envelope, operation_id=self.operation_id
+                permit, self.request, self.envelope, operation_id=self.operation_id, operation_kind="provider_translation"
             )
         self.assertEqual(writer.acquire_calls, 1)
 
