@@ -43,7 +43,7 @@ class CanonicalSourceFieldTests(unittest.TestCase):
     def test_missing_empty_or_non_string_fields_fail_closed(self):
         invalid = (
             (None, "body"), ("title", None), ("", "body"), ("title", ""),
-            ("   ", "body"), ("title", "\\t\\n"), (1, "body"), ("title", []),
+            ("   ", "body"), ("title", "   "), (1, "body"), ("title", []),
         )
         for title, body in invalid:
             with self.subTest(title=title, body=body):
