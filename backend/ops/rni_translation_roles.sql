@@ -1,4 +1,4 @@
--- Run once as a PostgreSQL DBA after migration 0008.
+-- Run once as a PostgreSQL DBA after migration 0012.
 -- This is deployment bootstrap, not an application migration.
 -- Keep all LOGIN credentials separate; these are NOLOGIN privilege groups.
 
@@ -24,7 +24,12 @@ GRANT USAGE ON SCHEMA public TO rni_translation_writer, rni_translation_reader;
 
 -- Only the isolated translation-writer service receives this role.
 -- Its repository verifies the DSSE signature and exact revision scope before INSERT.
-GRANT SELECT, INSERT ON TABLE public.rni_news_translations TO rni_translation_writer;
+GRANT SELECT ON TABLE public.rni_news_translations TO rni_translation_writer;
+REVOKE INSERT ON TABLE public.rni_news_translations FROM rni_translation_writer;
+GRANT EXECUTE ON FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
+    TO rni_translation_writer;
+GRANT EXECUTE ON FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
+    TO rni_translation_writer;
 
 -- The read-only API cannot select the private attestation column.
 GRANT SELECT (
