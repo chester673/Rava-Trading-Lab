@@ -23,12 +23,6 @@ from rights_attestation import (
 )
 
 
-@dataclass(frozen=True)
-class RightsSignature:
-    key_id: str
-    signature: bytes
-
-
 class RightsDecisionStore(Protocol):
     async def get_approved_decision(self, decision_id: str): ...
 
