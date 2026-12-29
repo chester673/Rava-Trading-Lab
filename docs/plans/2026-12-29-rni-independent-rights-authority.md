@@ -89,20 +89,27 @@
 ### Task 4: One-time permits and atomic revocation-aware finalization
 
 **Files:**
-- Create: backend/migrations/0011_rni_translation_permit_functions.sql
+- Create: backend/migrations/0011_rni_translation_permits.sql
+- Create: backend/migrations/0012_rni_translation_permit_finalization.sql
 - Create: news-intelligence/translation_permit_service.py
+- Modify: news-intelligence/translation_v1.py
 - Modify: news-intelligence/translation_repository_v1.py
 - Modify: backend/ops/rni_translation_roles.sql
+- Modify: backend/ops/rni_rights_authority_roles.sql
 - Create: tests/strategy_spec/test_news_translation_permit_security.py
+- Modify: tests/strategy_spec/test_news_translation_v1.py
+- Modify: tests/strategy_spec/test_news_translation_repository_v1.py
+- Modify: tests/strategy_spec/test_news_postgres_integration.py
 
 **Interfaces:**
-- Consumes: decision ledger, verify_translation_rights_attestation_v1 and PostgresTranslationV1Repository.append_translation_v1.
-- Produces: TranslationPermitService issue/consume/finalize; narrowly scoped SECURITY DEFINER PostgreSQL functions.
+- Consumes: decision ledger, verify_translation_rights_attestation_v1 and exact operation idempotency key.
+- Produces: PostgresTranslationPermitService.issue/consume, immutable TranslationPermit value, and SECURITY DEFINER functions rni_issue_translation_permit, rni_consume_translation_permit and rni_finalize_translation_permit.
+- The authority deployment receives only the authority pool; the writer deployment receives only the writer pool. No policy row is seeded, so production issuance stays disabled until DBA configuration.
 
-- [ ] **Step 1: Add failing tests.** Test exact one-time binding; replay; cross-operation/source/hash/language reuse; expiry; revoked/superseded decision; version change; consume-before-provider; revocation-before-finalize; finalize-before-revocation; concurrent ordering; conflicting idempotent retry; writer cannot direct INSERT or mutate ledger.
+- [ ] **Step 1: Add failing tests.** Behavioral Red recorded for missing permit before provider invocation, audit-history TRUNCATE and mutable decision inputs. Implemented coverage now includes signed-envelope verification, operation/source/hash binding, consume-before-provider, writer direct-INSERT denial, revocation-before-finalize and atomic audit rollback. Still add expiry, superseded-version, and deterministic finalize-vs-revoke ordering tests.
 - [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_translation_permit_security -v. Expected: permit and atomic finalization behavior absent.
-- [ ] **Step 3: Implement.** Issue short-lived operation-bound permits. Consume only if exact decision version is current, approved and unexpired. Finalize through a fixed SECURITY DEFINER function that locks decision row, validates current status and consumed permit, and inserts translation in the same transaction. Revocation takes a conflicting lock. Pin owner, fixed search_path, qualified object names, revoke PUBLIC EXECUTE and grant writer EXECUTE only. Remove direct writer INSERT if function performs insert.
-- [ ] **Step 4: Verify pass.** Run focused unittest. Expected: replay/stale/revoked/direct-write attempts fail; concurrency tests prove deterministic commit ordering and no finalization after committed revocation.
+- [ ] **Step 3: Implement.** Implemented database-policy-capped operation-bound permits, separate authority/writer pool capabilities, exact decision/source/hash/language/evidence binding, current-version checks, consumed-permit finalization, shared decision-row locking, immutable permit evidence, append-only audit and direct writer INSERT removal. Function owner is the NOLOGIN schema-owner role; fixed search_path, qualified objects and PUBLIC EXECUTE revocation are in place.
+- [ ] **Step 4: Verify pass.** Full PostgreSQL-backed CI is in progress. Revocation-after-consume and audit-failure rollback tests are now present; do not mark complete until exact latest-head CI passes and remaining expiry/supersession/concurrent-ordering tests are added.
 - [ ] **Step 5: Integration.** Run PostgreSQL role-switching, translation repository and full RNI suite. Expected: valid writes only through finalization; legacy reads and v1 idempotency remain correct.
 - [ ] **Step 6: Commit.** git add the five task files; git commit -m "feat(rni): enforce atomic rights permit finalization".
 
