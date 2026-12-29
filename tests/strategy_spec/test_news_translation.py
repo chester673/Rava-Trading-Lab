@@ -88,7 +88,9 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
         statement = {
             "_type": "https://in-toto.io/Statement/v1",
             "subject": [{
-                "name": f"rni://{request.provider_id}/{request.provider_item_id}/{request.source_revision}",
+                "name": source_subject_name(
+                    request.provider_id, request.provider_item_id, request.source_revision
+                ),
                 "digest": {"sha256": request.source_text_hash},
             }],
             "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
