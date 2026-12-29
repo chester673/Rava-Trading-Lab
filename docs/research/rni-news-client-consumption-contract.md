@@ -15,15 +15,16 @@
 
 ## 2. Current read API boundary
 
-The current authenticated HTTP API exposes separate GET-only operations:
+The authenticated HTTP API exposes these GET-only operations:
 
 - Article: GET /v1/news/{provider_id}/{provider_item_id}, with optional revision_id. It returns the canonical article projection and rights_classification. API distribution is permitted only when collection, storage, display, and redistribution are all explicitly permitted.
-- Translations: GET /v1/news/{provider_id}/{provider_item_id}/translations?source_revision=..., separately gated by explicit translation == permitted and an exact source_revision. Returned v1 artifacts preserve title/body integrity and review statuses independently.
+- Legacy translations: GET /v1/news/{provider_id}/{provider_item_id}/translations?source_revision=..., separately gated by explicit translation == permitted and an exact source_revision. Returned v1 artifacts preserve title/body integrity and review statuses independently; this legacy list is not a canonical candidate-selection response.
+- Lineage-aware translations: GET /v2/news/{provider_id}/{provider_item_id}/translation-lineages?source_revision=.... This additive endpoint returns the highest revision per (target_language, engine_id, engine_version, glossary_version) lineage, marks invalid/unsupported heads as suppressed, and never falls back to an older revision within that lineage. It deliberately does not choose a preferred engine/glossary across distinct lineages. A candidate is display-eligible only when source identity and both hashes match, the lineage chain is continuous, both field integrity statuses pass, and both field review statuses are human_reviewed. Pending-review, integrity-failed, malformed, legacy, or unsupported heads do not include translated text in candidate.
 - Both routes require an injected authentication integration with rni:read permission and a separate per-source authorization callback. The API deliberately provides no built-in token/password scheme.
 - Unknown or unsupported translation source-contract versions are omitted rather than interpreted as a known format. Legacy rows without a source-contract version may still appear in the raw response and are not eligible for client display under this contract.
 - Private rights attestations and internal storage fields are not client response fields.
 
-The current service does not return a single computed translation_state, does not expose a provider-job status, and does not implement a client UI. The translation route returns a list without an authoritative marker for the newest stored translation revision. The state model below is therefore a consumer-side contract proposal, not a claim about existing API fields.
+The service does not expose provider-job status or implement a client UI. The legacy translation list still has no authoritative newest-head marker; clients must use the v2 lineage-aware endpoint for candidate discovery. The v2 endpoint intentionally returns separate eligible candidates by lineage and does not select a global winner. Product owners must approve an engine/glossary preference policy before a client can automatically choose among multiple eligible lineages.
 
 ## 3. Identity and provenance binding
 
@@ -69,7 +70,7 @@ The client may derive one of these presentation states after the rights and iden
 - Evaluate the newest translation revision for the exact source revision first. Do not silently fall back to an older translation if the newest revision is pending, failed, malformed, or otherwise ineligible.
 - Important current-API limitation: the read service filters out rows with mismatched source identity/hashes and unsupported source-contract versions. Because the response does not identify the newest stored artifact or explain a suppressed row, a client cannot prove that the first returned row is the current head. A malformed or unsupported newer row could therefore be hidden while an older valid row remains in the response.
 - A second selection ambiguity exists in persistence: revision uniqueness is scoped by source identity/hash, target language, engine ID/version and glossary version. Revision numbers from different engine/glossary lineages are not globally comparable. The current read ordering by revision and translated_at does not define which engine/glossary lineage is preferred, nor prove that one row supersedes another.
-- Until the API returns an authoritative selected candidate (or explicit lineage identifiers, per-lineage heads, a documented engine/glossary preference policy, and suppression/eligibility reasons), clients must not treat the first returned row as safe-to-display merely because it is first. Use source-language fallback. An omitted invalid row is not observable as integrity_failed by the client; it is an unresolved/unavailable result.
+- The v2 endpoint supplies lineage identifiers, per-lineage heads, and suppression reasons, but intentionally does not choose between engines/glossaries. Clients must not treat the first lineage as preferred. If multiple eligible lineages exist and no approved preference policy is configured, use source-language fallback or present an explicit user choice; do not silently select by response order.
 - Do not infer that integrity_passed means semantically correct or human-reviewed.
 - The publication policy must explicitly enumerate accepted review states. Until such a policy is approved, pending is not accepted and automated output is not ready.
 - If any required field or state is unknown, fail closed to source-language fallback (if authorized), never to translated display.
@@ -124,9 +125,10 @@ Before a production client relies on this contract, the API should provide or fo
 3. a documented publication review policy and accepted review-state allowlist;
 4. an explicit provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
 5. cache/offline retention semantics and rights expiry behavior;
-6. an authoritative server-selected translation candidate or explicit lineage identifiers, per-lineage heads, a documented engine/glossary preference policy, and suppression/eligibility reasons; revision numbers across different engine/glossary lineages must not be compared as one global sequence;
-7. a newest-translation/head marker or server-side selection result with explicit suppression reason, so a hidden invalid/unsupported newer artifact cannot cause silent downgrade to an older translation;
-8. contract/schema tests covering rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, suppressed newest artifacts, and source fallback.
+6. a documented engine/glossary preference policy before automatic selection across multiple eligible lineages; revision numbers across different engine/glossary lineages must not be compared as one global sequence;
+7. provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
+8. cache/offline retention semantics and rights expiry behavior;
+9. contract/schema tests covering rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, suppressed newest artifacts, and source fallback.
 
 Until those items are implemented and tested, clients must use the existing separate read operations conservatively and must not invent missing status information.
 
