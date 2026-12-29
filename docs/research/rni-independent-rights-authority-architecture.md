@@ -61,7 +61,7 @@ A simple status check followed later by INSERT has a revocation race. Use a shor
 8. After translation and field-level integrity checks, Writer finalizes through a database function in the same transaction that inserts the artifact. Finalization may return the already stored artifact for an exact idempotent persistence retry, but that path does not re-authorize provider execution. The function locks the decision/current-status row, checks permit state and expiry, rechecks current approval and source binding, and inserts the translation.
 8. Revocation serializes against finalization on the same decision row. If revocation commits first, finalization fails. If finalization commits first, the artifact was authorized at its database commit linearization point; read/display rights remain independently enforced.
 
-The writer must not have direct table INSERT permission if the finalization function performs the insert. Grant only EXECUTE on narrowly scoped SECURITY DEFINER functions. Pin the function owner to a NOLOGIN role, use a fixed safe search_path, fully qualify objects, revoke PUBLIC execution and test role escalation/search_path attacks. No dynamic SQL or caller-supplied identifiers.
+The writer must not have direct table INSERT permission if the finalization function performs the insert. Grant only EXECUTE on narrowly scoped SECURITY DEFINER functions. Pin the function owner to a NOLOGIN role, use `search_path = pg_catalog, public, pg_temp` (temporary schema explicitly last), fully qualify objects, revoke PUBLIC execution and test role escalation/search_path attacks. No dynamic SQL or caller-supplied identifiers.
 
 A consumed permit that expires or is revoked before finalization cannot be finalized. It remains consumed and non-reusable; the Authority API must record the denial as metadata-only audit evidence. It is never silently reset.
 
@@ -126,7 +126,7 @@ Incident response must disable compromised key versions, reject outstanding perm
 1. DBA-reviewed migrations and role bootstrap tested on disposable PostgreSQL.
 2. Source immutability and resolver least-privilege tests pass under actual role switching.
 3. Decision/permit concurrency tests prove revocation/finalization serialization.
-4. KMS/HSM integration passes signature/key-version tests in isolated non-production.
+4. KMS/HSM integration passes signature/key-version and mid-call revocation tests in isolated non-production; the KMS provider must enforce key disablement at signing time.
 5. Writer verifies exact DSSE v1 contract and cannot bypass atomic finalization.
 6. API tests prove private evidence is not exposed.
 7. Backup/restore, migration rollback, key rotation and signer-compromise runbooks are rehearsed.
