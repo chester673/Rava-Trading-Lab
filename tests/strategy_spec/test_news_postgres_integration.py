@@ -1531,9 +1531,12 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             correlation_id=f"retry-{uuid4().hex}",
         )
         self.assertEqual(retry_permit.permit_id, permit.permit_id)
-        self.assertTrue(await service.consume(
-            retry_permit, request, envelope, operation_id=artifact.idempotency_key
-        ))
+        # Re-issuing the same operation is idempotent, but a second consume
+        # must not look like a fresh authorization to call the provider.
+        with self.assertRaises(PermissionError):
+            await service.consume(
+                retry_permit, request, envelope, operation_id=artifact.idempotency_key
+            )
 
         repository = PostgresTranslationV1Repository(
             self.writer_pool,
