@@ -1,0 +1,76 @@
+-- Field-specific source and translation contract for RNI v1.
+-- Legacy single-text rows retain NULL v1 columns; no historical data is inferred.
+ALTER TABLE rni_news_translations
+    ADD COLUMN IF NOT EXISTS source_contract_version TEXT NULL,
+    ADD COLUMN IF NOT EXISTS source_title_hash CHAR(64) NULL,
+    ADD COLUMN IF NOT EXISTS source_body_hash CHAR(64) NULL,
+    ADD COLUMN IF NOT EXISTS translated_title TEXT NULL,
+    ADD COLUMN IF NOT EXISTS translated_body TEXT NULL,
+    ADD COLUMN IF NOT EXISTS title_quality_status TEXT NULL,
+    ADD COLUMN IF NOT EXISTS body_quality_status TEXT NULL,
+    ADD COLUMN IF NOT EXISTS title_review_status TEXT NULL,
+    ADD COLUMN IF NOT EXISTS body_review_status TEXT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'rni_news_translations_source_contract_ck'
+          AND conrelid = 'rni_news_translations'::regclass
+    ) THEN
+        ALTER TABLE rni_news_translations
+            ADD CONSTRAINT rni_news_translations_source_contract_ck
+            CHECK (
+                (
+                    source_contract_version IS NULL
+                    AND source_title_hash IS NULL
+                    AND source_body_hash IS NULL
+                    AND translated_title IS NULL
+                    AND translated_body IS NULL
+                    AND title_quality_status IS NULL
+                    AND body_quality_status IS NULL
+                    AND title_review_status IS NULL
+                    AND body_review_status IS NULL
+                )
+                OR
+                (
+                    source_contract_version = 'rni-canonical-source-v1'
+                    AND source_title_hash IS NOT NULL
+                    AND source_title_hash ~ '^[0-9a-f]{64}$'
+                    AND source_body_hash IS NOT NULL
+                    AND source_body_hash ~ '^[0-9a-f]{64}$'
+                    AND title_quality_status IN ('integrity_passed', 'integrity_failed', 'unavailable')
+                    AND body_quality_status IN ('integrity_passed', 'integrity_failed', 'unavailable')
+                    AND title_review_status IN ('pending', 'needs_review', 'human_reviewed')
+                    AND body_review_status IN ('pending', 'needs_review', 'human_reviewed')
+                    AND (
+                        (
+                            translated_title IS NULL
+                            AND translated_body IS NULL
+                            AND title_quality_status = 'unavailable'
+                            AND body_quality_status = 'unavailable'
+                            AND title_review_status = 'pending'
+                            AND body_review_status = 'pending'
+                        )
+                        OR
+                        (
+                            translated_title IS NOT NULL
+                            AND btrim(translated_title) <> ''
+                            AND translated_body IS NOT NULL
+                            AND btrim(translated_body) <> ''
+                            AND title_quality_status <> 'unavailable'
+                            AND body_quality_status <> 'unavailable'
+                        )
+                    )
+                )
+            ) NOT VALID;
+    END IF;
+END;
+$$;
+
+CREATE INDEX IF NOT EXISTS rni_news_translations_v1_source_idx
+    ON rni_news_translations (
+        provider_id, provider_item_id, source_revision,
+        source_title_hash, source_body_hash, target_language
+    )
+    WHERE source_contract_version = 'rni-canonical-source-v1';
