@@ -103,15 +103,15 @@ class PostgresRightsDecisionStore:
                     record.decision_series_id,
                 )
                 current = await connection.fetchrow(
-                    "SELECT d.decision_version, c.state FROM rni_rights_decision_current AS c "
-                    "JOIN rni_rights_decisions AS d ON d.decision_id = c.decision_id "
+                    "SELECT d.decision_version, c.state FROM public.rni_rights_decision_current AS c "
+                    "JOIN public.rni_rights_decisions AS d ON d.decision_id = c.decision_id "
                     "WHERE c.decision_series_id = $1 FOR UPDATE OF c",
                     record.decision_series_id,
                 )
                 version = (int(current["decision_version"]) + 1) if current else 1
                 await connection.execute(
                     """
-                    INSERT INTO rni_rights_decisions (
+                    INSERT INTO public.rni_rights_decisions (
                         decision_id, decision_series_id, decision_version, provider_id, provider_item_id,
                         source_revision, source_contract_version, source_title_hash,
                         source_body_hash, rights_classification, scope,
@@ -132,7 +132,7 @@ class PostgresRightsDecisionStore:
                 )
                 await connection.execute(
                     """
-                    INSERT INTO rni_rights_decision_current
+                    INSERT INTO public.rni_rights_decision_current
                         (decision_series_id, decision_id, state)
                     VALUES ($1,$2,'approved')
                     ON CONFLICT (decision_series_id) DO UPDATE SET
@@ -144,7 +144,7 @@ class PostgresRightsDecisionStore:
                 )
                 await connection.execute(
                     """
-                    INSERT INTO rni_rights_decision_events
+                    INSERT INTO public.rni_rights_decision_events
                         (decision_id, decision_version, event_type, actor_id,
                          reason_code, correlation_id)
                     VALUES ($1,$2,$3,$4,$5,$6)
@@ -169,7 +169,7 @@ class PostgresRightsDecisionStore:
                        d.rights_classification, d.scope,
                        d.authorization_document_ref, d.approver_id,
                        d.issued_at, d.expires_at
-                FROM rni_rights_decisions AS d
+                FROM public.rni_rights_decisions AS d
                 JOIN rni_rights_decision_current AS c
                   ON c.decision_id = d.decision_id
                 WHERE d.decision_id = $1
@@ -203,11 +203,11 @@ class PostgresRightsDecisionStore:
             async with connection.transaction():
                 row = await connection.fetchrow(
                     """
-                    UPDATE rni_rights_decision_current AS c
+                    UPDATE public.rni_rights_decision_current AS c
                        SET state = 'revoked', updated_at = clock_timestamp()
                      WHERE c.decision_id = $1 AND c.state = 'approved'
                        AND EXISTS (
-                           SELECT 1 FROM rni_rights_decisions AS d
+                           SELECT 1 FROM public.rni_rights_decisions AS d
                             WHERE d.decision_id = c.decision_id
                               AND d.decision_version = $2
                        )
@@ -219,7 +219,7 @@ class PostgresRightsDecisionStore:
                     return False
                 await connection.execute(
                     """
-                    INSERT INTO rni_rights_decision_events
+                    INSERT INTO public.rni_rights_decision_events
                         (decision_id, decision_version, event_type, actor_id,
                          reason_code, correlation_id)
                     VALUES ($1,$2,'revoked',$3,$4,$5)
