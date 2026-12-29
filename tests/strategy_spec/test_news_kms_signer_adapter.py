@@ -121,7 +121,7 @@ class KmsRightsSignerTests(unittest.IsolatedAsyncioTestCase):
             self.key_id, self.public_key, "active", "RSA"
         ))
         kms = FakeKmsClient(KmsSignatureResponse(self.key_id, self.signature))
-        signer = KmsRightsSigner(kms, registry, self.key_id)
+        signer = KmsRightsSigner(kms, registry, self.key_id, hashlib.sha256(self.public_key).hexdigest())
         with self.assertRaises(RightsSigningError):
             await signer.sign_dsse_pae(self.message)
         self.assertEqual(kms.calls, [])
