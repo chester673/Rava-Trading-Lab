@@ -1,5 +1,9 @@
 -- Field-specific source and translation contract for RNI v1.
 -- Legacy single-text rows retain NULL v1 columns; no historical data is inferred.
+-- V1 rows have two field hashes, not a fabricated concatenated source_text_hash.
+ALTER TABLE rni_news_translations
+    ALTER COLUMN source_text_hash DROP NOT NULL;
+
 ALTER TABLE rni_news_translations
     ADD COLUMN IF NOT EXISTS source_contract_version TEXT NULL,
     ADD COLUMN IF NOT EXISTS source_title_hash CHAR(64) NULL,
@@ -27,6 +31,7 @@ BEGIN
             CHECK (
                 (
                     source_contract_version IS NULL
+                    AND source_text_hash IS NOT NULL
                     AND source_title_hash IS NULL
                     AND source_body_hash IS NULL
                     AND translated_title IS NULL
@@ -39,6 +44,7 @@ BEGIN
                 OR
                 (
                     source_contract_version = 'rni-canonical-source-v1'
+                    AND source_text_hash IS NULL
                     AND source_title_hash IS NOT NULL
                     AND source_title_hash ~ '^[0-9a-f]{64}$'
                     AND source_body_hash IS NOT NULL
@@ -76,5 +82,13 @@ CREATE INDEX IF NOT EXISTS rni_news_translations_v1_source_idx
     ON rni_news_translations (
         provider_id, provider_item_id, source_revision,
         source_title_hash, source_body_hash, target_language
+    )
+    WHERE source_contract_version = 'rni-canonical-source-v1';
+
+CREATE UNIQUE INDEX IF NOT EXISTS rni_news_translations_v1_idempotency_identity_uq
+    ON rni_news_translations (
+        provider_id, provider_item_id, source_revision,
+        source_title_hash, source_body_hash, target_language,
+        engine_id, engine_version, glossary_version, revision
     )
     WHERE source_contract_version = 'rni-canonical-source-v1';
