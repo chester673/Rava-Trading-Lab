@@ -172,7 +172,7 @@ async def translate_fields(
         raise PermissionError("translation requires a one-time rights permit")
     if getattr(permit, "operation_id", None) != key:
         raise PermissionError("translation permit is bound to a different operation")
-    await permit_service.consume(permit, request, rights_attestation, correlation_id=key)
+    await permit_service.consume(permit, request, rights_attestation, operation_id=key, correlation_id=key)
 
     translated_title = translated_body = None
     title_quality = body_quality = "unavailable"
@@ -334,7 +334,7 @@ async def append_human_correction_fields(
         source_language=previous.source_language,
         target_language=previous.target_language,
     )
-    await permit_service.consume(permit, permit_request, rights_attestation, correlation_id=key)
+    await permit_service.consume(permit, permit_request, rights_attestation, operation_id=key, correlation_id=key)
     artifact = TranslationFieldsArtifact(
         translation_id=str(uuid4()),
         idempotency_key=key,
