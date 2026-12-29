@@ -250,6 +250,7 @@ class NewsReadServiceTests(unittest.TestCase):
             "body_quality_status": "integrity_passed",
             "title_review_status": "human_reviewed",
             "body_review_status": "human_reviewed",
+            "reviewer_id": "reviewer-1",
             "engine_id": engine,
             "engine_version": "1",
             "glossary_version": "fa-1",
