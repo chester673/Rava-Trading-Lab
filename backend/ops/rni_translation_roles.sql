@@ -1,0 +1,68 @@
+-- Run once as a PostgreSQL DBA after migration 0008.
+-- This is deployment bootstrap, not an application migration.
+-- Keep all LOGIN credentials separate; these are NOLOGIN privilege groups.
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rni_schema_owner') THEN
+        EXECUTE 'CREATE ROLE rni_schema_owner NOLOGIN';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rni_translation_writer') THEN
+        EXECUTE 'CREATE ROLE rni_translation_writer NOLOGIN';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rni_translation_reader') THEN
+        EXECUTE 'CREATE ROLE rni_translation_reader NOLOGIN';
+    END IF;
+END;
+$$;
+
+GRANT USAGE, CREATE ON SCHEMA public TO rni_schema_owner;
+ALTER TABLE public.rni_news_translations OWNER TO rni_schema_owner;
+
+REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO rni_translation_writer, rni_translation_reader;
+
+-- Only the isolated translation-writer service receives this role.
+-- Its repository verifies the DSSE signature and exact revision scope before INSERT.
+GRANT SELECT, INSERT ON TABLE public.rni_news_translations TO rni_translation_writer;
+
+-- The read-only API cannot select the private attestation column.
+GRANT SELECT (
+    translation_id,
+    provider_id,
+    provider_item_id,
+    source_revision,
+    source_contract_version,
+    source_title_hash,
+    source_body_hash,
+    source_text_hash,
+    source_language,
+    target_language,
+    translated_title,
+    translated_body,
+    title_quality_status,
+    body_quality_status,
+    title_review_status,
+    body_review_status,
+    translated_text,
+    engine_id,
+    engine_version,
+    glossary_version,
+    translated_at,
+    quality_status,
+    review_status,
+    revision,
+    supersedes_translation_id
+) ON TABLE public.rni_news_translations TO rni_translation_reader;
+
+-- Intentionally do not grant UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER
+-- to either runtime role. Do not make either runtime login a table owner,
+-- schema owner, superuser, or member of the other runtime role.
+--
+-- After creating separate deployment LOGIN roles, a DBA may grant membership:
+-- GRANT rni_translation_writer TO <dedicated_writer_login>;
+-- GRANT rni_translation_reader TO <read_api_login>;
+--
+-- The migration login may be granted this role and must SET ROLE before schema changes:
+-- GRANT rni_schema_owner TO <dedicated_migration_login>;
+-- Keep migration credentials separate and offline from both runtime services.

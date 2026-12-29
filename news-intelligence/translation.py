@@ -14,6 +14,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 from glossary import Glossary
+from rights_attestation import verify_translation_rights_attestation
 
 
 _DATE_RE = re.compile(r"(?<!\\d)(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4})(?!\\d)")
@@ -72,6 +73,7 @@ class TranslationArtifact:
     revision: int = 1
     supersedes_translation_id: str | None = None
     reviewer_id: str | None = None
+    rights_attestation_json: str | None = None
 
 
 class TranslationProvider(Protocol):
@@ -166,6 +168,8 @@ async def translate_text(
     repository: TranslationRepository,
     *,
     translation_permitted: bool | None,
+    rights_attestation=None,
+    trusted_public_keys=None,
     protected_entities=(),
     now: datetime | None = None,
 ) -> TranslationArtifact:
@@ -177,6 +181,9 @@ async def translate_text(
     """
     if translation_permitted is not True:
         raise PermissionError("translation requires explicit permitted rights")
+    attestation_json = verify_translation_rights_attestation(
+        rights_attestation, request, trusted_public_keys, now=now
+    )
     if not isinstance(source_text, str) or not source_text:
         raise ValueError("source_text must be a non-empty string")
     if _sha256(source_text) != request.source_text_hash:
@@ -213,6 +220,7 @@ async def translate_text(
             translated_at=translated_at,
             quality_status="unavailable",
             review_status="pending",
+            rights_attestation_json=attestation_json,
         )
 
     if not isinstance(translated, str) or not translated.strip():
@@ -233,6 +241,7 @@ async def translate_text(
             translated_at=translated_at,
             quality_status="unavailable",
             review_status="pending",
+            rights_attestation_json=attestation_json,
         )
 
     integrity = validate_translation_integrity(
@@ -255,6 +264,7 @@ async def translate_text(
         translated_at=translated_at,
         quality_status="integrity_passed" if integrity.valid else "integrity_failed",
         review_status="pending" if integrity.valid else "needs_review",
+        rights_attestation_json=attestation_json,
     )
     return await repository.append_translation(artifact)
 
@@ -269,8 +279,28 @@ async def append_human_correction(
     now: datetime,
     protected_entities=(),
     glossary: Glossary | None = None,
+    translation_permitted: bool | None = None,
+    rights_attestation=None,
+    trusted_public_keys=None,
 ) -> TranslationArtifact:
-    """Append a human-reviewed translation revision; never mutate source or prior revision."""
+    """Append a human-reviewed translation revision; never mutate source or prior revision.
+
+    A new derived translation revision requires explicit current permission;
+    an earlier translation's authorization is not carried forward implicitly.
+    """
+    if translation_permitted is not True:
+        raise PermissionError("human translation correction requires explicit permitted rights")
+    from types import SimpleNamespace
+    source_request = SimpleNamespace(
+        provider_id=previous.provider_id,
+        provider_item_id=previous.provider_item_id,
+        source_revision=previous.source_revision,
+        source_text_hash=previous.source_text_hash,
+        target_language=previous.target_language,
+    )
+    attestation_json = verify_translation_rights_attestation(
+        rights_attestation, source_request, trusted_public_keys, now=now
+    )
     if not isinstance(reviewer_id, str) or not reviewer_id.strip():
         raise ValueError("reviewer_id must be a non-empty string")
     if not isinstance(corrected_text, str) or not corrected_text.strip():
@@ -308,5 +338,6 @@ async def append_human_correction(
         revision=previous.revision + 1,
         supersedes_translation_id=previous.translation_id,
         reviewer_id=reviewer_id,
+        rights_attestation_json=attestation_json,
     )
     return await repository.append_translation(artifact)

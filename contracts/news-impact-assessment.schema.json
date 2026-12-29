@@ -5,12 +5,14 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "news_id", "source_revision", "instrument_id", "direction",
+    "news_id", "provider_id", "provider_item_id", "source_revision", "instrument_id", "direction",
     "impact_score", "confidence", "horizon_minutes", "rule_version",
     "evidence", "uncertainty", "assessed_at", "available_at"
   ],
   "properties": {
     "news_id": {"type": "string", "minLength": 1},
+    "provider_id": {"type": "string", "minLength": 1},
+    "provider_item_id": {"type": "string", "minLength": 1},
     "source_revision": {"type": "string", "minLength": 1},
     "instrument_id": {"type": ["string", "null"]},
     "direction": {"type": "string", "enum": ["bullish", "bearish", "neutral", "unknown"]},

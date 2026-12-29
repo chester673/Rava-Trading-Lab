@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
+
 
 # Public article response is intentionally pinned to the canonical article contract.
 # Database JSONB may contain extra operational fields; those are never API output.
@@ -145,6 +147,13 @@ class NewsReadService:
         rows = await self._repository.list_translations(
             provider_id, provider_item_id, source_revision
         )
+        try:
+            source_fields = canonical_source_fields(
+                record.get("headline", record.get("title_text")),
+                record.get("body", record.get("body_text")),
+            )
+        except (TypeError, ValueError):
+            source_fields = None
         result = []
         for row in rows:
             if (
@@ -154,11 +163,28 @@ class NewsReadService:
                 or row.get("source_revision") != source_revision
             ):
                 continue
+            if row.get("source_contract_version") == SOURCE_CONTRACT_VERSION:
+                if (
+                    source_fields is None
+                    or row.get("source_title_hash") != source_fields.title_sha256
+                    or row.get("source_body_hash") != source_fields.body_sha256
+                    or not isinstance(row.get("translated_title"), str)
+                    or not row.get("translated_title", "").strip()
+                    or not isinstance(row.get("translated_body"), str)
+                    or not row.get("translated_body", "").strip()
+                ):
+                    continue
+            elif row.get("source_contract_version") is not None:
+                # Unknown future contracts are never silently interpreted as legacy.
+                continue
             # Explicit response projection: never leak DB internals or source text.
             result.append({
                 key: row.get(key) for key in (
-                    "translation_id", "source_revision", "source_text_hash",
-                    "source_language", "target_language", "translated_text",
+                    "translation_id", "source_revision", "source_contract_version",
+                    "source_text_hash", "source_title_hash", "source_body_hash",
+                    "source_language", "target_language", "translated_title",
+                    "translated_body", "title_quality_status", "body_quality_status",
+                    "title_review_status", "body_review_status", "translated_text",
                     "engine_id", "engine_version", "glossary_version",
                     "translated_at", "quality_status", "review_status",
                     "revision", "supersedes_translation_id",
@@ -236,7 +262,10 @@ class PostgresNewsReadRepository:
             rows = await connection.fetch(
                 """
                 SELECT translation_id, provider_id, provider_item_id, source_revision,
+                       source_contract_version, source_title_hash, source_body_hash,
                        source_text_hash, source_language, target_language,
+                       translated_title, translated_body, title_quality_status,
+                       body_quality_status, title_review_status, body_review_status,
                        translated_text, engine_id, engine_version, glossary_version,
                        translated_at, quality_status, review_status, revision,
                        supersedes_translation_id

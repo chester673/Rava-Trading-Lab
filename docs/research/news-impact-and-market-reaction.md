@@ -3,6 +3,19 @@
 ## Two separate records
 
 RNI keeps a rule-based impact assessment separate from measured market reaction.
+Both persisted derivative contracts carry the canonical source identity
+(`provider_id`, `provider_item_id`, `source_revision`) in addition to the
+human-facing `news_id`. The relational records use the same provider/item/
+revision tuple as their foreign key to the immutable source revision.
+
+An impact assessment records both `assessed_at` and `available_at`; its
+availability cannot precede its assessment. The current deterministic
+assessment implementation marks the result available at its assessment time.
+A market reaction retains `event_time`, `measured_at`, `available_at`,
+market-data source and market-data version so a later consumer can distinguish
+when the event occurred, when it was measured, and when the result became
+available. Missing or ambiguous source identity must fail closed rather than
+fall back to `news_id` alone.
 An impact assessment is a hypothesis derived from an explicitly versioned rule
 and source evidence. A market reaction is an observation calculated from
 market bars actually available after the event. Neither record is an order

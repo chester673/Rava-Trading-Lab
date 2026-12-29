@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+import json
 from uuid import UUID
 
-from translation import TranslationArtifact
+from translation import TranslationArtifact, TranslationRequest
+from rights_attestation import verify_translation_rights_attestation
 
 
 def _timestamp(value: str) -> datetime:
@@ -40,14 +42,23 @@ def _artifact_from_row(row) -> TranslationArtifact:
             if row["supersedes_translation_id"] is not None else None
         ),
         reviewer_id=row["reviewer_id"],
+        rights_attestation_json=(
+            json.dumps(
+                json.loads(row["rights_attestation"])
+                if isinstance(row["rights_attestation"], str) else row["rights_attestation"],
+                sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+            )
+            if row["rights_attestation"] is not None else None
+        ),
     )
 
 
 class PostgresTranslationRepository:
     """Persists immutable translation artifacts with idempotent append semantics."""
 
-    def __init__(self, pool):
+    def __init__(self, pool, *, trusted_public_keys=None):
         self._pool = pool
+        self._trusted_public_keys = trusted_public_keys
 
     async def get_translation(self, idempotency_key: str) -> TranslationArtifact | None:
         async with self._pool.acquire() as connection:
@@ -57,7 +68,7 @@ class PostgresTranslationRepository:
                        source_text_hash, source_language, target_language,
                        translated_text, engine_id, engine_version, glossary_version,
                        translated_at, quality_status, review_status, revision,
-                       supersedes_translation_id, reviewer_id
+                       supersedes_translation_id, reviewer_id, rights_attestation
                 FROM rni_news_translations
                 WHERE idempotency_key = $1
                 """,
@@ -66,6 +77,33 @@ class PostgresTranslationRepository:
         return _artifact_from_row(row) if row is not None else None
 
     async def append_translation(self, artifact: TranslationArtifact) -> TranslationArtifact:
+        if not isinstance(artifact.rights_attestation_json, str):
+            raise ValueError("translation requires a persisted signed rights attestation")
+        try:
+            envelope = json.loads(artifact.rights_attestation_json)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ValueError("translation rights attestation must be valid JSON") from exc
+        if (
+            not isinstance(envelope, dict)
+            or set(envelope) != {"payloadType", "payload", "signatures"}
+            or envelope.get("payloadType") != "application/vnd.in-toto+json"
+            or not isinstance(envelope.get("payload"), str)
+            or not isinstance(envelope.get("signatures"), list)
+            or len(envelope["signatures"]) != 1
+        ):
+            raise ValueError("translation rights attestation must be a DSSE envelope")
+        request = TranslationRequest(
+            source_id=artifact.source_id,
+            provider_id=artifact.provider_id,
+            provider_item_id=artifact.provider_item_id,
+            source_revision=artifact.source_revision,
+            source_text_hash=artifact.source_text_hash,
+            source_language=artifact.source_language,
+            target_language=artifact.target_language,
+        )
+        canonical_rights_attestation = verify_translation_rights_attestation(
+            envelope, request, self._trusted_public_keys
+        )
         try:
             translation_id = UUID(artifact.translation_id)
             supersedes_id = (
@@ -86,10 +124,10 @@ class PostgresTranslationRepository:
                         source_language, target_language,
                         translated_text, engine_id, engine_version, glossary_version,
                         translated_at, quality_status, review_status, revision,
-                        supersedes_translation_id, reviewer_id
+                        supersedes_translation_id, reviewer_id, rights_attestation
                     )
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                            $14, $15, $16, $17, $18, $19)
+                            $14, $15, $16, $17, $18, $19, $20::jsonb)
                     ON CONFLICT (idempotency_key) DO NOTHING
                     """,
                     translation_id,
@@ -111,6 +149,7 @@ class PostgresTranslationRepository:
                     artifact.revision,
                     supersedes_id,
                     artifact.reviewer_id,
+                    canonical_rights_attestation,
                 )
                 row = await connection.fetchrow(
                     """
@@ -118,7 +157,7 @@ class PostgresTranslationRepository:
                            source_text_hash, source_language, target_language,
                            translated_text, engine_id, engine_version, glossary_version,
                            translated_at, quality_status, review_status, revision,
-                           supersedes_translation_id, reviewer_id
+                           supersedes_translation_id, reviewer_id, rights_attestation
                     FROM rni_news_translations
                     WHERE idempotency_key = $1
                     """,
@@ -135,6 +174,9 @@ class PostgresTranslationRepository:
                     "quality_status", "review_status", "revision",
                     "supersedes_translation_id", "reviewer_id",
                 )
-                if any(getattr(stored, field) != getattr(artifact, field) for field in comparable):
+                if (
+                    any(getattr(stored, field) != getattr(artifact, field) for field in comparable)
+                    or stored.rights_attestation_json != canonical_rights_attestation
+                ):
                     raise ValueError("translation idempotency key reused with conflicting artifact")
                 return stored

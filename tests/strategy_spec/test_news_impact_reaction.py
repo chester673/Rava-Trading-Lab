@@ -18,6 +18,8 @@ from impact_reaction import (
 def make_link(instrument_id, evidence, confidence="high"):
     return {
         "news_id": "news-1",
+        "provider_id": "provider-a",
+        "provider_item_id": "item-1",
         "revision_id": "rev-1",
         "instrument_id": instrument_id,
         "relevance_score": 0.9,
@@ -162,6 +164,21 @@ class NewsImpactAssessmentTests(unittest.TestCase):
         self.assertEqual(result.impact_score, 0)
         self.assertEqual(result.confidence, "low")
 
+    def test_impact_assessment_requires_canonical_provider_source_identity(self):
+        event = {
+            "category": "employment", "currency": "USD",
+            "actual": "250000", "forecast": "150000", "unit": "jobs",
+        }
+        for field in ("provider_id", "provider_item_id"):
+            link = make_link("fx-eurusd", ["quote_currency:USD"])
+            link.pop(field)
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, "provider_id"):
+                    assess_news_impact(
+                        event, link, make_rule(),
+                        assessed_at="2026-12-28T10:01:00Z",
+                    )
+
     def test_assessment_retains_rule_version_evidence_and_uncertainty(self):
         event = {
             "category": "employment", "currency": "USD",
@@ -174,6 +191,9 @@ class NewsImpactAssessmentTests(unittest.TestCase):
         )
         self.assertEqual(result.rule_version, "1.0.0")
         self.assertEqual(result.source_revision, "rev-1")
+        self.assertEqual(result.provider_id, "provider-a")
+        self.assertEqual(result.provider_item_id, "item-1")
+        self.assertEqual(result.available_at, "2026-12-28T10:01:00Z")
         self.assertTrue(result.evidence)
         self.assertIsNotNone(result.uncertainty)
 
@@ -252,16 +272,25 @@ class ImpactReactionSchemaTests(unittest.TestCase):
             "surprise_scale": "100000",
             "version": "1.0.0",
         })
-        Draft202012Validator(impact_schema).validate({
-            "news_id": "news-1", "source_revision": "rev-1", "instrument_id": "fx-eurusd",
+        valid_impact = {
+            "news_id": "news-1", "provider_id": "provider-a",
+            "provider_item_id": "item-1", "source_revision": "rev-1",
+            "instrument_id": "fx-eurusd",
             "direction": "bearish", "impact_score": 0.8, "confidence": "medium",
             "horizon_minutes": 60, "rule_version": "1.0.0",
             "evidence": ["currency:USD"], "uncertainty": ["rule_based_estimate_not_market_observation"],
             "assessed_at": "2026-12-28T10:01:00Z", "available_at": "2026-12-28T10:01:00Z",
-        })
+        }
+        Draft202012Validator(impact_schema).validate(valid_impact)
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(impact_schema).validate({
+                key: value for key, value in valid_impact.items()
+                if key != "provider_item_id"
+            })
         valid_reaction = {
-            "news_id": "news-1", "source_revision": "rev-1", "instrument_id": "fx-eurusd",
-            "event_time": "2026-12-28T10:00:00Z", "horizon_minutes": 5,
+            "news_id": "news-1", "provider_id": "provider-a",
+            "provider_item_id": "item-1", "source_revision": "rev-1",
+            "instrument_id": "fx-eurusd", "event_time": "2026-12-28T10:00:00Z", "horizon_minutes": 5,
             "measurement_status": "measured", "direction": "bullish",
             "baseline_close": "1.10000", "observed_close": "1.10110",
             "return_bps": "10.0000", "range_bps": "15.0000",
@@ -271,6 +300,11 @@ class ImpactReactionSchemaTests(unittest.TestCase):
             "available_at": "2026-12-28T10:10:00Z",
         }
         Draft202012Validator(reaction_schema).validate(valid_reaction)
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(reaction_schema).validate({
+                key: value for key, value in valid_reaction.items()
+                if key != "provider_id"
+            })
         invalid_rule = {
             "event_category": "employment",
             "positive_surprise_currency_effect": 0,

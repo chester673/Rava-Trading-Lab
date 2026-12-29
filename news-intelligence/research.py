@@ -14,6 +14,8 @@ import json
 from types import MappingProxyType
 from typing import Any, Mapping
 
+from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
+
 
 @dataclass(frozen=True)
 class NewsResearchQuery:
@@ -102,6 +104,69 @@ def _derivative_at_or_before(item: Any, cutoff: datetime, *fields: str) -> bool:
     return True
 
 
+_RESEARCH_TRANSLATION_FIELDS = frozenset({
+    "translation_id", "provider_id", "provider_item_id", "source_revision",
+    "source_contract_version", "source_title_hash", "source_body_hash",
+    "source_text_hash", "source_language", "target_language",
+    "translated_title", "translated_body", "title_quality_status",
+    "body_quality_status", "title_review_status", "body_review_status",
+    "translated_text", "engine_id", "engine_version", "glossary_version",
+    "translated_at", "created_at", "quality_status", "review_status",
+    "revision", "supersedes_translation_id",
+})
+
+
+def _project_research_translation(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep private DSSE evidence and uncontracted storage columns out of snapshots."""
+    return {key: item[key] for key in _RESEARCH_TRANSLATION_FIELDS if key in item}
+
+
+def _derivative_matches_source_identity(
+    item: Any, provider_id: str, provider_item_id: str, revision_id: str
+) -> bool:
+    """Require a derivative to identify the exact source item and revision."""
+    if not isinstance(item, dict):
+        return False
+    if (
+        item.get("provider_id") != provider_id
+        or item.get("provider_item_id") != provider_item_id
+        or item.get("source_revision") != revision_id
+    ):
+        return False
+    # Impact/reaction rows retain the database revision_id as well as the
+    # normalized source_revision field. If both exist, they must agree.
+    return "revision_id" not in item or item.get("revision_id") == revision_id
+
+
+_REQUIRED_SOURCE_RIGHTS = frozenset({
+    "collection", "storage", "internal_research",
+    "translation", "display", "redistribution",
+})
+
+
+def _source_rights(source: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    rights = source.get("rights_classification")
+    states = {"permitted", "prohibited", "limited", "unknown", "unverified"}
+    if (
+        not isinstance(rights, Mapping)
+        or set(rights) != _REQUIRED_SOURCE_RIGHTS
+        or any(not isinstance(state, str) or state not in states for state in rights.values())
+    ):
+        return None
+    return rights
+
+
+def _relevance_rank(candidate: Mapping[str, Any]) -> tuple[datetime, datetime]:
+    """Rank eligible relevance assessments by their point-in-time recency."""
+    relevance = candidate.get("relevance")
+    minimum = datetime.min.replace(tzinfo=timezone.utc)
+    if not isinstance(relevance, dict):
+        return minimum, minimum
+    assessed_at = _parse_time(relevance.get("assessed_at")) or minimum
+    created_at = _parse_time(relevance.get("created_at")) or minimum
+    return assessed_at, created_at
+
+
 def build_research_snapshot(
     query: NewsResearchQuery,
     candidates,
@@ -121,6 +186,7 @@ def build_research_snapshot(
     cutoff_iso = _iso(cutoff)
     limitations: set[str] = set()
     eligible: dict[tuple[str, str], tuple[int, dict[str, Any], str]] = {}
+    conflicted_items: set[tuple[str, str]] = set()
 
     for candidate in candidates:
         if not isinstance(candidate, dict):
@@ -130,6 +196,16 @@ def build_research_snapshot(
         relevance = candidate.get("relevance")
         if not isinstance(source, dict):
             limitations.add("source_missing")
+            continue
+        rights = _source_rights(source)
+        if rights is None:
+            limitations.add("source_rights_missing_or_invalid")
+            continue
+        if rights["collection"] != "permitted" or rights["storage"] != "permitted":
+            limitations.add("source_collection_or_storage_not_permitted")
+            continue
+        if rights["internal_research"] != "permitted":
+            limitations.add("internal_research_not_permitted")
             continue
         if relevance is not None and not isinstance(relevance, dict):
             limitations.add("invalid_relevance_shape")
@@ -175,14 +251,57 @@ def build_research_snapshot(
         if current is None or sequence > current[0]:
             eligible[key] = (sequence, candidate, candidate_key)
         elif sequence == current[0]:
-            # Same-sequence conflicts are invalid upstream; choose deterministically
-            # here so duplicate delivery order cannot alter a research snapshot.
-            if candidate_key < current[2]:
-                eligible[key] = (sequence, candidate, candidate_key)
+            current_source = current[1]["source"]
+            current_revision = current_source.get("revision_id")
+            current_hash = current_source.get("content_hash")
+            candidate_hash = source.get("content_hash")
+            if revision_id != current_revision or candidate_hash != current_hash:
+                conflicted_items.add(key)
+                eligible.pop(key, None)
+                limitations.add(
+                    f"revision_sequence_conflict:{provider_id}:{item_id}:{sequence}"
+                )
+            elif json.dumps(
+                _jsonable(source), sort_keys=True, ensure_ascii=False,
+                separators=(",", ":"), default=str,
+            ) != json.dumps(
+                _jsonable(current_source), sort_keys=True, ensure_ascii=False,
+                separators=(",", ":"), default=str,
+            ):
+                # A revision identity and content hash are not sufficient if
+                # its immutable publication/availability metadata disagrees.
+                # Fail closed rather than selecting whichever timestamp sorts.
+                conflicted_items.add(key)
+                eligible.pop(key, None)
+                limitations.add(
+                    f"revision_metadata_conflict:{provider_id}:{item_id}:{revision_id}"
+                )
+            elif key not in conflicted_items:
+                current_rank = _relevance_rank(current[1])
+                candidate_rank = _relevance_rank(candidate)
+                if (
+                    candidate_rank > current_rank
+                    or (candidate_rank == current_rank and candidate_key < current[2])
+                ):
+                    # The repository may return multiple relevance assessments
+                    # for the same source revision. Select the newest one that
+                    # survived the cutoff filter, with a stable tie-breaker.
+                    eligible[key] = (sequence, candidate, candidate_key)
 
     items: list[dict[str, Any]] = []
     for (provider_id, item_id), (_, candidate, _) in sorted(eligible.items()):
+        if (provider_id, item_id) in conflicted_items:
+            continue
         source = dict(candidate["source"])
+        rights = _source_rights(source)
+        if (
+            rights is None
+            or rights["collection"] != "permitted"
+            or rights["storage"] != "permitted"
+            or rights["internal_research"] != "permitted"
+        ):
+            limitations.add(f"source_rights_not_permitted:{provider_id}:{item_id}")
+            continue
         revision_id = source["revision_id"]
         relevance = candidate.get("relevance")
         if (
@@ -197,14 +316,47 @@ def build_research_snapshot(
         translation_rows = candidate.get("translations")
         if not isinstance(translation_rows, (list, tuple)):
             translation_rows = [candidate.get("translation")]
-        eligible_translations = [
-            row for row in translation_rows
-            if isinstance(row, dict)
-            and row.get("source_revision") == revision_id
-            and _derivative_at_or_before(row, cutoff, "created_at")
-        ]
+        source_title = source.get("headline", source.get("title_text"))
+        source_body = source.get("body", source.get("body_text"))
+        source_has_both_fields = isinstance(source_title, str) and isinstance(source_body, str)
+        try:
+            source_fields = canonical_source_fields(source_title, source_body)
+        except (TypeError, ValueError):
+            source_fields = None
+            limitations.add(f"source_title_body_missing_or_invalid:{provider_id}:{item_id}:{revision_id}")
+
+        eligible_translations = []
+        for row in translation_rows:
+            if (
+                rights["translation"] != "permitted"
+                or not _derivative_matches_source_identity(row, provider_id, item_id, revision_id)
+                or not _derivative_at_or_before(row, cutoff, "created_at")
+            ):
+                continue
+            if row.get("source_contract_version") == SOURCE_CONTRACT_VERSION:
+                if (
+                    source_fields is None
+                    or row.get("source_title_hash") != source_fields.title_sha256
+                    or row.get("source_body_hash") != source_fields.body_sha256
+                    or not isinstance(row.get("translated_title"), str)
+                    or not row.get("translated_title", "").strip()
+                    or not isinstance(row.get("translated_body"), str)
+                    or not row.get("translated_body", "").strip()
+                    or row.get("title_quality_status") != "integrity_passed"
+                    or row.get("body_quality_status") != "integrity_passed"
+                ):
+                    continue
+            elif row.get("source_contract_version") is None:
+                # A legacy single-text derivative cannot satisfy a source
+                # revision that has the two canonical fields required by v1.
+                if source_fields is not None or source_has_both_fields:
+                    continue
+            else:
+                # Unknown future contracts are excluded until explicitly supported.
+                continue
+            eligible_translations.append(row)
         if eligible_translations:
-            translation = dict(max(
+            translation = _project_research_translation(max(
                 eligible_translations,
                 key=lambda row: (
                     _parse_time(row.get("created_at")),
@@ -214,7 +366,9 @@ def build_research_snapshot(
             ))
         else:
             translation = None
-            if any(row is not None for row in translation_rows):
+            if rights["translation"] != "permitted":
+                limitations.add(f"translation_rights_not_permitted:{provider_id}:{item_id}:{revision_id}")
+            elif any(row is not None for row in translation_rows):
                 limitations.add(f"translation_not_available_for_revision_at_cutoff:{provider_id}:{item_id}:{revision_id}")
 
         impact_rows = candidate.get("impacts")
@@ -222,8 +376,9 @@ def build_research_snapshot(
             impact_rows = [candidate.get("impact")]
         eligible_impacts = [
             row for row in impact_rows
-            if isinstance(row, dict)
-            and row.get("source_revision") == revision_id
+            if _derivative_matches_source_identity(
+                row, provider_id, item_id, revision_id
+            )
             and _derivative_at_or_before(row, cutoff, "available_at", "assessed_at")
         ]
         if eligible_impacts:
@@ -245,8 +400,9 @@ def build_research_snapshot(
         if isinstance(raw_reactions, (list, tuple)):
             for reaction in raw_reactions:
                 if (
-                    isinstance(reaction, dict)
-                    and reaction.get("source_revision") == revision_id
+                    _derivative_matches_source_identity(
+                        reaction, provider_id, item_id, revision_id
+                    )
                     and _derivative_at_or_before(reaction, cutoff, "available_at", "measured_at")
                 ):
                     reactions.append(dict(reaction))
@@ -343,12 +499,42 @@ class PostgresNewsResearchRepository:
                 )
                 SELECT
                     r.provider_id, r.provider_item_id, r.revision_id,
-                    r.revision_sequence, r.record,
+                    r.revision_sequence, r.supersedes_revision_id,
+                    r.content_hash, r.record,
                     l.instrument_id, l.relevance_score, l.confidence,
                     l.rationale, l.evidence, l.method_version,
                     l.assessed_at, l.created_at,
                     COALESCE((
-                        SELECT jsonb_agg(to_jsonb(t) ORDER BY t.revision DESC, t.created_at DESC)
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'translation_id', t.translation_id,
+                                'provider_id', t.provider_id,
+                                'provider_item_id', t.provider_item_id,
+                                'source_revision', t.source_revision,
+                                'source_contract_version', t.source_contract_version,
+                                'source_title_hash', t.source_title_hash,
+                                'source_body_hash', t.source_body_hash,
+                                'source_text_hash', t.source_text_hash,
+                                'source_language', t.source_language,
+                                'target_language', t.target_language,
+                                'translated_title', t.translated_title,
+                                'translated_body', t.translated_body,
+                                'title_quality_status', t.title_quality_status,
+                                'body_quality_status', t.body_quality_status,
+                                'title_review_status', t.title_review_status,
+                                'body_review_status', t.body_review_status,
+                                'translated_text', t.translated_text,
+                                'engine_id', t.engine_id,
+                                'engine_version', t.engine_version,
+                                'glossary_version', t.glossary_version,
+                                'translated_at', t.translated_at,
+                                'created_at', t.created_at,
+                                'quality_status', t.quality_status,
+                                'review_status', t.review_status,
+                                'revision', t.revision,
+                                'supersedes_translation_id', t.supersedes_translation_id
+                            ) ORDER BY t.revision DESC, t.created_at DESC
+                        )
                         FROM rni_news_translations t
                         WHERE t.provider_id = r.provider_id
                           AND t.provider_item_id = r.provider_item_id
@@ -390,6 +576,24 @@ class PostgresNewsResearchRepository:
             source = _decode_jsonb(row["record"], "record")
             if not isinstance(source, dict):
                 raise ValueError("source revision record must be a JSON object")
+
+            # The relational columns are the database identity used by joins
+            # and foreign keys. Never trust a JSONB payload whose duplicated
+            # immutable identity or lineage metadata disagrees with them.
+            for field in (
+                "provider_id", "provider_item_id", "revision_id",
+                "revision_sequence", "supersedes_revision_id", "content_hash",
+            ):
+                relational_value = row[field]
+                record_value = source.get(field)
+                if (
+                    type(record_value) is not type(relational_value)
+                    or record_value != relational_value
+                ):
+                    raise ValueError(
+                        f"source record {field} does not match relational identity"
+                    )
+
             relevance = None
             if row["instrument_id"] is not None:
                 relevance = {
