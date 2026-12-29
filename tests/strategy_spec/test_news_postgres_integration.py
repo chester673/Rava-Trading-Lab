@@ -215,8 +215,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         }
 
     def translation_repository(self):
+        # Legacy non-v1 fixtures use the DBA test connection only. The runtime
+        # translation-writer role is intentionally denied direct INSERT.
         return PostgresTranslationRepository(
-            self.writer_pool,
+            self.pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
         )
 
