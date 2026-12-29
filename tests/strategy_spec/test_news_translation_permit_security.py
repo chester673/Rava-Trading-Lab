@@ -187,6 +187,18 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(self.request.source_title_hash, call[2])
         self.assertIn(self.request.source_body_hash, call[2])
 
+    async def test_consume_rejects_database_replay_signal(self):
+        writer = _Pool(value=False)
+        service, _, _ = self._service(writer=writer)
+        permit = TranslationPermit(
+            str(uuid4()), self.operation_id, "decision-1", 3, self.now
+        )
+        with self.assertRaises(PermissionError):
+            await service.consume(
+                permit, self.request, self.envelope, operation_id=self.operation_id
+            )
+        self.assertEqual(writer.acquire_calls, 1)
+
     async def test_consume_rejects_operation_mismatch_before_database_access(self):
         writer = _Pool(value=True)
         service, _, _ = self._service(writer=writer)
