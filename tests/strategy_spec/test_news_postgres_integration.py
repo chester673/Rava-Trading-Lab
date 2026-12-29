@@ -1048,7 +1048,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256,
         )
-        async with self.writer_pool.acquire() as connection:
+        async with self.pool.acquire() as connection:
             with self.assertRaises(asyncpg.CheckViolationError):
                 await connection.execute(
                     """
