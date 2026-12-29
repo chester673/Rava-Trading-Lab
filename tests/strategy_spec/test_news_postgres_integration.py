@@ -1102,6 +1102,35 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "SELECT has_schema_privilege('rni_schema_owner', 'public', 'CREATE')"
             ))
 
+    async def test_rights_authority_sql_function_rejects_future_issued_decisions(self):
+        import asyncpg
+
+        now = datetime.now(timezone.utc)
+        record = RightsDecisionRecord(
+            decision_id=f"future-issued-{uuid4().hex}",
+            decision_series_id=f"future-issued-series-{uuid4().hex}",
+            provider_id=self.provider_id,
+            provider_item_id="future-issued-item",
+            source_revision="rev-1",
+            source_contract_version="rni-canonical-source-v1",
+            source_title_hash="a" * 64,
+            source_body_hash="b" * 64,
+            rights_classification={
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": "unknown", "redistribution": "prohibited",
+            },
+            scope={"action": "translate", "target_language": "fa"},
+            authorization_document_ref="urn:test:license",
+            approver_id="integration-approver",
+            issued_at=now + timedelta(minutes=5),
+            expires_at=now + timedelta(hours=1),
+            recorded_by="integration-test",
+            correlation_id=f"future-issued-{uuid4().hex}",
+        )
+        with self.assertRaises(asyncpg.PostgresError):
+            await PostgresRightsDecisionStore(self.authority_pool).append_decision_version(record)
+
     async def test_rights_authority_sql_function_rejects_null_rights_values(self):
         import asyncpg
 
