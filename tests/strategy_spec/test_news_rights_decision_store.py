@@ -131,6 +131,11 @@ class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         migrations = sorted((ROOT / "backend" / "migrations").glob("*.sql"))
         async with self.pool.acquire() as connection:
+            # Migration 0015 evolves the getter's OUT row type. This suite replays
+            # the full migration chain per test, so remove the v2 function first.
+            await connection.execute(
+                "DROP FUNCTION IF EXISTS public.rni_get_translation_provider_operation_v1(TEXT)"
+            )
             for migration_path in migrations:
                 await connection.execute(migration_path.read_text(encoding="utf-8"))
 
