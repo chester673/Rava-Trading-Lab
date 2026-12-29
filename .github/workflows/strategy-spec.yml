@@ -1,7 +1,11 @@
 name: Strategy Specification
 
 on:
+  # Push validation is reserved for the default branch. Feature branches are
+  # validated by pull_request, avoiding duplicate push + PR runs per commit.
   push:
+    branches:
+      - main
     paths:
       - "strategy-spec/**"
       - "contracts/**"
@@ -9,12 +13,18 @@ on:
       - "requirements-dev.txt"
       - ".github/workflows/strategy-spec.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "strategy-spec/**"
       - "contracts/**"
       - "tests/strategy_spec/**"
       - "requirements-dev.txt"
       - ".github/workflows/strategy-spec.yml"
+
+# Keep only the newest validation for each PR (or the main branch) active.
+concurrency:
+  group: strategy-spec-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
