@@ -149,4 +149,5 @@ GRANT SELECT ON TABLE public.rni_rights_canonical_source_v1
 
 -- Do not grant INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER.
 -- The source-reader login must not own the schema, view, or underlying table.
--- DBA may grant this role to one dedicated Rights Authority source-reader login.
+-- Only after BOTH role-bootstrap scripts have completed successfully may a DBA
+-- create a dedicated Rights Authority source-reader LOGIN and grant this role.
