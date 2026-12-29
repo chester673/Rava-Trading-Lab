@@ -141,6 +141,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             self.request,self.title,self.body,provider,self.glossary,Repository(),
             translation_permitted=True,rights_attestation=self.attestation(),
             trusted_public_keys=self.trusted,now=self.now,
+            permit_service=self.permit_service,permit=self.permit_for_translation(provider),
         )
         self.assertIsNone(artifact.translated_title)
         self.assertIsNone(artifact.translated_body)
@@ -165,6 +166,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             self.request,self.title,self.body,provider,self.glossary,repo,
             translation_permitted=True,rights_attestation=self.attestation(),
             trusted_public_keys=self.trusted,now=self.now,
+            permit_service=self.permit_service,permit=self.permit_for_translation(provider),
         )
         corrected=await append_human_correction_fields(
             repo,previous,title_text=self.title,body_text=self.body,
@@ -191,6 +193,8 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             Provider(TranslationPair("CPI 3.2%","USD inflation 3.2%")),
             self.glossary,Repository(),translation_permitted=True,
             rights_attestation=self.attestation(),trusted_public_keys=self.trusted,now=self.now,
+            permit_service=self.permit_service,
+            permit=self.permit_for_translation(Provider(TranslationPair("CPI 3.2%","USD inflation 3.2%"))),
         )
         with self.assertRaises(PermissionError):
             await append_human_correction_fields(
