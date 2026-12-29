@@ -140,6 +140,16 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(self.request.source_body_hash, call[2])
         self.assertIn(self.operation_id, call[2])
 
+    async def test_new_permits_reject_legacy_v1_attestations(self):
+        authority = _Pool(row={})
+        service, _, _ = self._service(authority=authority)
+        with self.assertRaises(PermissionError):
+            await service.issue(
+                "decision-1", self.operation_id, self.request, self.envelope,
+                actor_id="rights-authority", correlation_id="legacy-v1",
+            )
+        self.assertEqual(authority.acquire_calls, 0)
+
     async def test_invalid_attestation_is_rejected_before_permit_database_access(self):
         authority = _Pool(row={})
         service, _, _ = self._service(authority=authority)
