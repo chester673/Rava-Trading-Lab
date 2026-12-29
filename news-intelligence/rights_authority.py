@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Mapping, Protocol
 
+from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
+
 from rights_attestation import (
     PAYLOAD_TYPE,
     PREDICATE_TYPE,
@@ -87,6 +89,7 @@ class RightsAttestationIssuer:
             "provider_id": request.provider_id,
             "provider_item_id": request.provider_item_id,
             "source_revision": request.source_revision,
+            "source_contract_version": SOURCE_CONTRACT_VERSION,
             "source_title_hash": request.source_title_hash,
             "source_body_hash": request.source_body_hash,
         }
@@ -104,7 +107,6 @@ class RightsAttestationIssuer:
             or _field(source, "revision_id") != request.source_revision
         ):
             raise PermissionError("canonical source resolver did not return the exact revision")
-        from source_contract import canonical_source_fields
         try:
             fields = canonical_source_fields(
                 _field(source, "title_text"), _field(source, "body_text")
