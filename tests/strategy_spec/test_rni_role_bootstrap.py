@@ -26,33 +26,33 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
         for migration_path in migrations:
             await self.admin.execute(migration_path.read_text(encoding="utf-8"))
 
-        # Establish the expected, safe prerequisite roles and object ownership.
         await self.admin.execute(
             (ROOT / "backend" / "ops" / "rni_translation_roles.sql").read_text(
                 encoding="utf-8"
             )
         )
-        await self.admin.execute(
-            "DROP OWNED BY rni_rights_source_reader"
-        ) if await self.admin.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rni_rights_source_reader')"
-        ) else None
         await self.admin.execute("DROP ROLE IF EXISTS rni_rights_source_reader")
         await self.admin.execute("CREATE ROLE rni_rights_source_reader LOGIN")
 
     async def asyncTearDown(self):
-        await self.admin.execute("DROP OWNED BY rni_rights_source_reader")
+        await self.admin.execute("DROP ROLE IF EXISTS rni_test_login")
+        await self.admin.execute("DROP ROLE IF EXISTS rni_test_nested_group")
         await self.admin.execute("DROP ROLE IF EXISTS rni_rights_source_reader")
         await self.admin.close()
 
-    async def test_authority_bootstrap_rejects_preexisting_login_group_role(self):
-        script = (ROOT / "backend" / "ops" / "rni_rights_authority_roles.sql").read_text(
-            encoding="utf-8"
+    async def _authority_script(self):
+        return await self.admin.execute(
+            (ROOT / "backend" / "ops" / "rni_rights_authority_roles.sql").read_text(
+                encoding="utf-8"
+            )
         )
 
+    async def _assert_bootstrap_rejects(self):
         with self.assertRaises(asyncpg.PostgresError):
-            await self.admin.execute(script)
+            await self._authority_script()
 
+    async def test_authority_bootstrap_rejects_preexisting_login_group_role(self):
+        await self._assert_bootstrap_rejects()
         role = await self.admin.fetchrow(
             "SELECT rolcanlogin, rolsuper, rolbypassrls "
             "FROM pg_roles WHERE rolname = 'rni_rights_source_reader'"
@@ -61,6 +61,53 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(role["rolcanlogin"])
         self.assertFalse(role["rolsuper"])
         self.assertFalse(role["rolbypassrls"])
+
+    async def test_authority_bootstrap_rejects_preexisting_superuser_group_role(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN SUPERUSER"
+        )
+        await self._assert_bootstrap_rejects()
+        role = await self.admin.fetchrow(
+            "SELECT rolcanlogin, rolsuper FROM pg_roles "
+            "WHERE rolname = 'rni_rights_source_reader'"
+        )
+        self.assertFalse(role["rolcanlogin"])
+        self.assertTrue(role["rolsuper"])
+
+    async def test_authority_bootstrap_rejects_preexisting_bypassrls_group_role(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN NOBYPASSRLS"
+        )
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader BYPASSRLS"
+        )
+        await self._assert_bootstrap_rejects()
+        role = await self.admin.fetchrow(
+            "SELECT rolcanlogin, rolbypassrls FROM pg_roles "
+            "WHERE rolname = 'rni_rights_source_reader'"
+        )
+        self.assertFalse(role["rolcanlogin"])
+        self.assertTrue(role["rolbypassrls"])
+
+    async def test_authority_bootstrap_rejects_nested_group_membership(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN"
+        )
+        await self.admin.execute("CREATE ROLE rni_test_nested_group NOLOGIN")
+        await self.admin.execute(
+            "GRANT rni_test_nested_group TO rni_rights_source_reader"
+        )
+        await self._assert_bootstrap_rejects()
+
+    async def test_authority_bootstrap_rejects_membership_admin_option(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN"
+        )
+        await self.admin.execute("CREATE ROLE rni_test_login LOGIN")
+        await self.admin.execute(
+            "GRANT rni_rights_source_reader TO rni_test_login WITH ADMIN OPTION"
+        )
+        await self._assert_bootstrap_rejects()
 
 
 if __name__ == "__main__":
