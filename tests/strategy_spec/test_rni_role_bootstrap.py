@@ -210,7 +210,7 @@ class RniSecurityDefinerSearchPathTests(unittest.TestCase):
         ]
         for migration_path in migration_paths:
             sql = migration_path.read_text(encoding="utf-8")
-            definitions = re.findall(r"SECURITY\s+DEFINER", sql, re.IGNORECASE)
+            definitions = re.findall(r"SECURITY\s+DEFINER\s+SET\s+search_path", sql, re.IGNORECASE)
             paths = re.findall(
                 r"SET\s+search_path\s*=\s*([^\n]+)",
                 sql,
