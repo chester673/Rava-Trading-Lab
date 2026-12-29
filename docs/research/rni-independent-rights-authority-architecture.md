@@ -153,3 +153,25 @@ No production provider integration, translation activation, production key provi
 ## Decision-version identity clarification
 
 The signed PR #12 predicate binds an exact decision_id but does not carry a separate decision_version field. Therefore each immutable approval version MUST receive its own globally unique decision_id. A separate decision_series_id groups successive versions for lifecycle management. The current-state projection points from decision_series_id to the exact current decision_id; permits and DSSE attestations bind that version-specific decision_id. This prevents a signature for one approval version from being interpreted as evidence for another.
+
+
+## Operation-kind separation and signed scope v2
+
+The v1 rights predicate binds only `action=translate` and `target_language`. It cannot distinguish an external provider invocation from a human correction. A database-only operation-kind column or a caller-supplied Python flag is insufficient because neither proves that the approved authority decision covered that operation.
+
+New permits MUST therefore require a versioned signed predicate v2 whose exact scope is:
+- `action=translate`
+- `target_language=<approved language>`
+- `operation_kind=provider_translation|human_correction`
+
+The operation kind is an immutable part of the authority decision, DSSE-signed scope, permit record and durable operation ledger. The v2 verifier rejects v1 predicates for permit issuance; no implicit upgrade or default operation kind is allowed. Existing v1 attestations remain historical evidence only and cannot authorize new v2 permits.
+
+Database state rules:
+- `provider_translation`: consume creates `claimed`; only the one-time rights/expiry-checked dispatch transition may move it to `dispatching`; finalization requires `dispatching`.
+- `human_correction`: consume creates `claimed`; provider-dispatch transition always rejects; finalization may proceed from `claimed` only when correction lineage, reviewer identity and human-correction artifact constraints are satisfied.
+- Both kinds are immutable and may transition to `finalized` once. Neither kind may be changed by runtime roles or through direct table access.
+- Unknown kinds, missing signed scope, mismatched permit/ledger kinds and legacy v1 envelopes fail closed.
+
+The database must compare the v2 signed payload's operation kind with the current approved decision and the immutable permit/ledger value. The Writer independently verifies the DSSE signature and trusted key lifecycle before calling permit functions. Runtime Writer access remains EXECUTE-only; no direct permit or operation-ledger table access is granted.
+
+This is a non-production schema/contract change. It does not provision a signer, provider adapter, translation engine or production key.
