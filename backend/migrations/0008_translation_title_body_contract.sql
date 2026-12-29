@@ -97,9 +97,9 @@ BEGIN
                         OR
                         (
                             translated_title IS NOT NULL
-                            AND btrim(translated_title) <> ''
+                            AND translated_title ~ '[^[:space:]]'
                             AND translated_body IS NOT NULL
-                            AND btrim(translated_body) <> ''
+                            AND translated_body ~ '[^[:space:]]'
                             AND title_quality_status <> 'unavailable'
                             AND body_quality_status <> 'unavailable'
                         )
