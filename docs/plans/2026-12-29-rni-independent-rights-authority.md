@@ -142,3 +142,35 @@
 - Security/product owner selects approver identity provider and authorization workflow; identity is injected, not invented.
 - Security owner sets maximum permit lifetime from measured provider latency and revocation objectives before production. Tests use a short configurable fixture value; no production default is implied.
 - Production provider, translator or signer activation requires separate explicit release authorization.
+
+
+### Task 4A: Bind operation kind to signed authority scope and enforce it in PostgreSQL
+
+**Files:**
+- Add: `backend/migrations/0015_rni_translation_operation_kind.sql`
+- Modify: `news-intelligence/rights_attestation.py`
+- Modify: `news-intelligence/rights_authority.py`
+- Modify: `news-intelligence/rights_decision_store.py`
+- Modify: `news-intelligence/translation_permit_service.py`
+- Modify: `news-intelligence/translation_v1.py`
+- Modify: `backend/ops/rni_translation_roles.sql`
+- Modify: rights-authority, permit, translation and PostgreSQL integration tests.
+
+**Contract:** Introduce a new DSSE predicate type v2. Its exact scope includes `action`, `target_language` and `operation_kind`; the only accepted kinds are `provider_translation` and `human_correction`. No v1 envelope is accepted for new permit issuance. The operation kind is copied only from the approved immutable decision, never from an untrusted caller default.
+
+**Database invariants:**
+1. Migration 0015 upgrades decision scope validation and adds immutable operation-kind binding to permits and operation ledger.
+2. Permit issuance checks the approved decision scope and signed v2 payload agree on operation kind.
+3. Consume copies the immutable kind into the ledger in the same transaction.
+4. Provider dispatch is available only for `provider_translation`.
+5. Finalization requires `dispatching` for provider translations and `claimed` for human corrections; correction artifacts must have reviewer identity and exact predecessor lineage.
+6. Runtime roles retain EXECUTE-only access. Direct INSERT/UPDATE/DELETE/TRUNCATE on the new or existing control tables remains denied.
+7. Unknown, absent, mismatched and legacy kinds fail closed.
+
+**TDD sequence:**
+- [ ] Add focused unit tests for v2 scope acceptance, missing/unknown kind rejection, v1 rejection for new permits, and issuer binding to the approved decision.
+- [ ] Add SQL integration tests proving provider finalization from `claimed` is denied, human correction dispatch is denied, provider finalization from `dispatching` succeeds, human correction from `claimed` succeeds only with correction lineage, and kind tampering/direct table writes are denied.
+- [ ] Observe and record a genuine failing behavioral test before production changes. The test-only commit currently awaits GitHub Actions runner execution; do not treat queued CI as Red.
+- [ ] Implement the smallest Python and SQL changes that make the tests pass.
+- [ ] Run focused unit and PostgreSQL integration tests, then the full strategy-spec workflow on the exact final head.
+- [ ] Update PR metadata only after the final code head is verified; keep PR #14 Draft/open and do not merge.
