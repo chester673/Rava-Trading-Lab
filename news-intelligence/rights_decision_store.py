@@ -14,6 +14,7 @@ _RIGHTS = frozenset({
 })
 _STATES = frozenset({"permitted", "prohibited", "limited", "unknown", "unverified"})
 _HASH = re.compile(r"^[0-9a-f]{64}$")
+_OPERATION_KINDS = frozenset({"provider_translation", "human_correction"})
 
 
 @dataclass(frozen=True)
@@ -65,12 +66,15 @@ def validate_rights_decision(record: RightsDecisionRecord) -> None:
     scope = record.scope
     if (
         not isinstance(scope, Mapping)
-        or set(scope) != {"action", "target_language"}
+        or set(scope) != {"action", "target_language", "operation_kind"}
         or scope.get("action") != "translate"
         or not isinstance(scope.get("target_language"), str)
         or not scope["target_language"].strip()
+        or scope.get("operation_kind") not in _OPERATION_KINDS
     ):
-        raise ValueError("scope must bind translate action and a target language")
+        raise ValueError(
+            "scope must bind translate action, target language and an explicit operation kind"
+        )
     for field in ("issued_at", "expires_at"):
         value = getattr(record, field)
         if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
