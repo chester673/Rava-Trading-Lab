@@ -12,7 +12,7 @@ Components:
 1. **Rights Decision Ledger (PostgreSQL):** versioned approvals, current status, revocation events, one-time permits and append-only audit events. Stores identifiers, hashes, rights and evidence references—not article text.
 2. **Rights Authority Service:** authenticated internal API. Validates decisions, reads exact source revisions, computes title/body digests, obtains a signature and issues a narrowly scoped permit.
 3. **Canonical Source Resolver:** read-only adapter over rni_news_revisions. Selects by the full provider/item/revision primary key, compares row identity, maps headline to title_text and body to body_text, and returns exact strings without trimming, normalization, cleanup or concatenation.
-4. **KMS/HSM signer:** retains Ed25519 private keys outside application, database, repository, logs and CI. Returns signature plus immutable key-version identity.
+4. **KMS/HSM signer:** retains Ed25519 private keys outside application, database, repository, logs and CI. Returns signature plus immutable key-version identity. The adapter checks the pinned active registry record both before and after the remote signing call; the KMS itself must also reject disabled/revoked key versions because a registry recheck alone cannot eliminate a revocation race.
 5. **Translation Writer:** verifies the DSSE envelope against pinned public keys and uses atomic permit consumption/finalization. It cannot write decision or source rows directly.
 6. **Read API/research:** existing projections remain allowlisted. Runtime readers cannot select attestations, private decision references or signer metadata.
 
