@@ -226,7 +226,7 @@ def test_replayability_requires_resolvable_engine_and_dependency_pins():
     assert manifest["reproducibility"]["status"] == "incomplete"
 
     complete = _builder()(**_manifest_inputs())
-    assert complete["reproducibility"]["status"] == "replayable"
+    assert complete["reproducibility"]["status"] == "incomplete"
 
 
 def test_finalize_manifest_is_immutable_and_hashes_the_final_result():
@@ -268,3 +268,183 @@ def test_replayability_is_incomplete_when_effective_cost_inputs_are_partial():
     manifest = _builder()(**inputs)
 
     assert manifest["reproducibility"]["status"] == "incomplete"
+
+
+class _ArtifactResolver:
+    def __init__(self, *, strategy, dataset, dependency_lock, engine):
+        self.strategy = strategy
+        self.dataset = dataset
+        self.dependency_lock = dependency_lock
+        self.engine = engine
+
+    def resolve_strategy_snapshot(self, reference):
+        return self.strategy
+
+    def resolve_dataset_snapshot(self, reference):
+        return self.dataset
+
+    def resolve_dependency_lock(self, reference):
+        return self.dependency_lock
+
+    def resolve_engine_identity(self, engine):
+        return self.engine
+
+
+def _verification_fixture():
+    from copy import deepcopy
+
+    inputs = _manifest_inputs()
+    lock = b"rfc-lock-content"
+    inputs["runtime"]["dependency_lock_sha256"] = sha256_digest(lock)
+    manifest = _builder()(**inputs)
+    normalized_bars = deepcopy(inputs["bars"])
+    normalized_bars[1]["timestamp"] = "2026-12-29T10:05:00Z"
+    resolver = _ArtifactResolver(
+        strategy=inputs["strategy_snapshot"],
+        dataset=normalized_bars,
+        dependency_lock=lock,
+        engine={
+            "engine_source_commit": manifest["engine"]["engine_source_commit"],
+            "engine_tree_sha256": manifest["engine"]["engine_tree_sha256"],
+            "application_build_digest": manifest["engine"]["application_build_digest"],
+        },
+    )
+    return inputs, manifest, resolver
+
+
+def test_placeholder_references_without_resolver_remain_incomplete():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    manifest = _builder()(**_manifest_inputs())
+    verification = verify_manifest_artifacts(manifest, None)
+    assert verification.status == "unverifiable"
+    assert manifest["reproducibility"]["status"] == "incomplete"
+
+
+def test_missing_strategy_snapshot_remains_incomplete():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.strategy = None
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "missing"
+    assert verification.classification == "incomplete"
+
+
+def test_missing_dataset_snapshot_remains_incomplete():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.dataset = None
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "missing"
+    assert verification.classification == "incomplete"
+
+
+def test_strategy_digest_mismatch_remains_incomplete():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.strategy = {"schema_version": "different"}
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "digest_mismatch"
+    assert verification.classification == "incomplete"
+
+
+def test_dataset_digest_mismatch_remains_incomplete():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.dataset[0]["close"] = 999.0
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "digest_mismatch"
+    assert verification.classification == "incomplete"
+
+
+def test_missing_dependency_lock_remains_incomplete():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.dependency_lock = None
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "missing"
+    assert verification.classification == "incomplete"
+
+
+def test_dependency_lock_digest_mismatch_remains_incomplete():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.dependency_lock = b"different-lock"
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "digest_mismatch"
+    assert verification.classification == "incomplete"
+
+
+def test_unverifiable_engine_identity_remains_incomplete():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.engine = None
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "unverifiable"
+    assert verification.classification == "incomplete"
+
+
+def test_matching_retrievable_artifacts_can_qualify_as_replayable():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "verified"
+    assert verification.classification == "replayable"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("strategy", "malformed"),
+    ("dataset", {"not": "bars"}),
+    ("dependency_lock", {"not": "bytes"}),
+    ("engine", ["malformed"]),
+])
+def test_malformed_resolver_outputs_fail_closed(field, value):
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    setattr(resolver, field, value)
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "unverifiable"
+    assert verification.classification == "incomplete"
+
+
+def test_resolver_exception_fails_closed():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+
+    def explode(reference):
+        raise RuntimeError("secret storage path")
+
+    resolver.resolve_strategy_snapshot = explode
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "unverifiable"
+    assert "secret storage path" not in str(verification)
+
+
+def test_failed_verification_does_not_mutate_original_manifest():
+    from copy import deepcopy
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    original = deepcopy(manifest)
+    resolver.dataset = None
+    verify_manifest_artifacts(manifest, resolver)
+    assert manifest == original
+
+
+def test_identical_verification_inputs_are_deterministic():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    first = verify_manifest_artifacts(manifest, resolver)
+    second = verify_manifest_artifacts(manifest, resolver)
+    assert first == second

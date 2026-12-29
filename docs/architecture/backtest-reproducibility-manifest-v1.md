@@ -174,11 +174,13 @@ Do not silently use Python's default `json.dumps` output as a cross-language can
 
 Use an explicit status, not a boolean:
 
-- `incomplete`: one or more required snapshots, engine identity, effective assumptions, or dependency identity are missing.
-- `replayable`: exact strategy and data snapshots are retained; all effective inputs are recorded; the exact engine artifact/source commit and dependency lock are resolvable.
+- `incomplete`: one or more required snapshots, engine identity, effective assumptions, or dependency identity are missing or unverified.
+- `replayable`: structural checks pass and an explicit artifact-verification boundary has verified every required snapshot, dependency lock, and engine identity against retained content.
 - `repeatability_verified`: a second isolated run using the same manifest inputs and pinned artifacts produced the same canonical result digest.
 
-A manifest is not `replayable` merely because its reference fields are non-empty. The effective cost model must contain all required spread, slippage, commission, conversion, and lot constraints; the risk-sizing method and its required value must be present; strategy, dataset, and execution symbol/timeframe/price-basis assumptions must agree; engine adapter identity and runtime/dependency pins must be resolvable. Missing or inconsistent inputs remain `incomplete`.
+A manifest is not `replayable` merely because its reference fields are non-empty or its digests are syntactically valid. Structural validation checks effective inputs and digest shape without I/O. A separate resolver must then retrieve the strategy snapshot, normalized dataset, dependency lock, and immutable engine identity; each retrieved value must match the manifest digest or identity. Missing, malformed, mismatched, or unavailable evidence remains `incomplete`.
+
+The verification boundary returns one safe outcome per artifact: `verified`, `missing`, `digest_mismatch`, or `unverifiable`. Resolver exceptions and malformed outputs fail closed and must not expose storage paths, credentials, or raw exception text. Only `verified` for every required artifact may be passed back to the pure classifier as evidence for `replayable`.
 
 Do not use `repeatability_verified` merely because the first run succeeded. Record each replay attempt as a separate immutable verification event with its own timestamp, runtime identity, and result digest. If the second run differs, record `mismatch` and preserve both results.
 
@@ -225,10 +227,15 @@ Proposed module: `strategy-spec/reproducibility_manifest.py`
 - `build_manifest(...)` — accepts immutable strategy snapshot, normalized bars metadata, effective execution inputs, engine identity, runtime identity, and artifact references; returns a validated manifest dictionary.
 - `canonical_json_bytes(value, *, version)` — returns canonical UTF-8 bytes or raises a specific canonicalization error.
 - `sha256_digest(data: bytes) -> str` — returns lowercase hex SHA-256.
-- `classify_reproducibility(manifest) -> str` — returns only `incomplete` or `replayable`; it checks required effective inputs and immutable pins. Repeatability verification is a separate later operation.
+- `classify_reproducibility(manifest, *, artifact_verification_status=None) -> str` — remains deterministic and I/O-free; without explicit `verified` evidence it returns `incomplete`, even for non-empty references. Repeatability verification is a separate later operation.
 - `finalize_manifest(manifest, *, execution_state, result_digest)` — returns a new finalized manifest; it must not mutate the input object.
 
-Proposed Backend integration: a dedicated adapter constructs the manifest from the exact snapshots and the effective engine arguments. The engine itself should not gain database, filesystem, API, or environment-discovery responsibilities.
+Proposed verification module: `strategy-spec/reproducibility_verification.py`.
+
+- `ArtifactResolver` — explicit adapter boundary for retrieving retained strategy, dataset, lock, and engine evidence; implementations own external I/O.
+- `verify_manifest_artifacts(manifest, resolver) -> ArtifactVerificationResult` — verifies content and digests, returns safe deterministic statuses, and never mutates the manifest.
+
+The Backend/CLI integration should construct the manifest from exact snapshots and effective engine arguments, then invoke the resolver boundary before claiming `replayable`. The pure manifest module and the engine itself must not gain database, filesystem, API, or environment-discovery responsibilities.
 
 ## 8. Test matrix
 
@@ -241,7 +248,9 @@ Focused unit tests must cover:
 - Reordered bars change the dataset digest and are rejected by existing data validation.
 - Non-finite numeric values are rejected before hashing.
 - Missing dataset snapshot, strategy snapshot, engine commit, or dependency lock yields `incomplete`.
-- Complete retained snapshots plus resolvable engine and lock yield `replayable`.
+- Placeholder references without a resolver remain `incomplete`.
+- Missing, malformed, mismatched, or resolver-error evidence remains `incomplete` with a safe verification outcome.
+- Complete retained snapshots plus verified matching artifact content and engine identity yield `replayable`.
 - A result digest is stable for identical canonical report content.
 - A changed result creates a mismatch verification event; the original manifest remains unchanged.
 - Split timestamp, warm-up policy, point size, and every cost-model field affect the execution-input digest.

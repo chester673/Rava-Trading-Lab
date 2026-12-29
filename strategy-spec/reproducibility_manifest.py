@@ -173,8 +173,10 @@ def _is_sha256(value: Any) -> bool:
     return isinstance(value, str) and _SHA256_RE.fullmatch(value) is not None
 
 
-def classify_reproducibility(manifest: Mapping[str, Any]) -> str:
-    """Return replayable only when snapshots and all required pins are resolvable."""
+def classify_reproducibility(
+    manifest: Mapping[str, Any], *, artifact_verification_status: str | None = None
+) -> str:
+    """Classify structural eligibility; replayable requires explicit external verification."""
     try:
         strategy = manifest["strategy"]
         dataset = manifest["dataset"]
@@ -256,6 +258,8 @@ def classify_reproducibility(manifest: Mapping[str, Any]) -> str:
     if not validation.get("strategy_validator_version") or not validation.get("market_data_validator_version"):
         return "incomplete"
     if validation.get("strategy_valid") is not True or validation.get("bars_valid") is not True:
+        return "incomplete"
+    if artifact_verification_status != "verified":
         return "incomplete"
     return "replayable"
 
