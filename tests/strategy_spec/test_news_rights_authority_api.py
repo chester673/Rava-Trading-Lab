@@ -62,6 +62,7 @@ def permit_payload():
         },
         "operation_kind": "provider_translation",
         "correlation_id": "corr-permit-1",
+        "envelope": {"payloadType": "attacker", "payload": "untrusted", "signatures": []},
     }
 
 
@@ -276,6 +277,13 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertIn("person:alice", rendered)
         self.assertNotIn("do-not-log-this-secret", rendered)
         self.assertNotIn("attacker-controlled-approver", rendered)
+
+    def test_missing_correlation_id_is_a_client_error_not_an_internal_error(self):
+        payload = decision_payload()
+        payload.pop("correlation_id")
+        response = self.client.post("/internal/v1/rights-decisions", json=payload)
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.store.appended, [])
 
     def test_invalid_decision_payload_is_rejected_without_store_write(self):
         payload = decision_payload()
