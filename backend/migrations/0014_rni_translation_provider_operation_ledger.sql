@@ -1,8 +1,8 @@
--- Durable, metadata-only provider dispatch ledger.
--- A consumed permit atomically creates a dispatch-intent record. Finalization
--- marks it finalized in the same transaction as the translation artifact.
--- A row left in 'dispatching' after a timeout/crash is ambiguous and MUST be
--- reconciled with the provider using operation_id; it never authorizes replay.
+-- Durable, metadata-only translation operation ledger.
+-- Permit consumption creates a claimed operation. Provider dispatch is a
+-- separate one-time transition. Finalization closes the operation atomically
+-- with artifact persistence. A dispatching row after timeout/crash is
+-- ambiguous and MUST be reconciled upstream by operation_id, never replayed.
 
 CREATE TABLE IF NOT EXISTS public.rni_translation_provider_operations (
     operation_id TEXT PRIMARY KEY
@@ -74,44 +74,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $fn$
 BEGIN
-    IF p_operation_id IS NULL OR p_operation_id !~ '^[0-9a-f]{64}    p_operation_id TEXT
-)
-RETURNS TABLE (
-    operation_id TEXT,
-    permit_id UUID,
-    provider_id TEXT,
-    provider_item_id TEXT,
-    source_revision TEXT,
-    source_title_hash TEXT,
-    source_body_hash TEXT,
-    target_language TEXT,
-    state TEXT,
-    created_at TIMESTAMPTZ,
-    updated_at TIMESTAMPTZ,
-    finalized_translation_id UUID
-)
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
-AS $fn$
-BEGIN
     IF p_operation_id IS NULL OR p_operation_id !~ '^[0-9a-f]{64}$' THEN
-        RAISE EXCEPTION 'invalid provider operation identity' USING ERRCODE = '22023';
-    END IF;
-    RETURN QUERY
-        SELECT o.operation_id, o.permit_id, o.provider_id, o.provider_item_id,
-               o.source_revision, o.source_title_hash, o.source_body_hash,
-               o.target_language, o.state, o.created_at, o.updated_at,
-               o.finalized_translation_id
-          FROM public.rni_translation_provider_operations AS o
-         WHERE o.operation_id = p_operation_id;
-END;
-$fn$;
-
-REVOKE ALL ON TABLE public.rni_translation_provider_operations FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.rni_track_translation_provider_operation_v1() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.rni_get_translation_provider_operation_v1(TEXT) FROM PUBLIC;
- THEN
         RAISE EXCEPTION 'invalid provider operation identity' USING ERRCODE = '22023';
     END IF;
     UPDATE public.rni_translation_provider_operations
@@ -121,8 +84,6 @@ REVOKE ALL ON FUNCTION public.rni_get_translation_provider_operation_v1(TEXT) FR
     RETURN FOUND;
 END;
 $fn$;
-
-REVOKE ALL ON FUNCTION public.rni_mark_translation_provider_dispatch_v1(TEXT) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION public.rni_get_translation_provider_operation_v1(
     p_operation_id TEXT
@@ -161,4 +122,5 @@ $fn$;
 
 REVOKE ALL ON TABLE public.rni_translation_provider_operations FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.rni_track_translation_provider_operation_v1() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.rni_mark_translation_provider_dispatch_v1(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.rni_get_translation_provider_operation_v1(TEXT) FROM PUBLIC;
