@@ -12,7 +12,7 @@ from decimal import Decimal
 import sys
 import unittest
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -916,7 +916,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 FROM rni_news_translations
                 WHERE translation_id = $1
                 """,
-                uuid4() if False else artifact.translation_id,
+                UUID(artifact.translation_id),
             )
             self.assertEqual(row["source_contract_version"], "rni-canonical-source-v1")
             self.assertEqual(row["translated_title"], "عنوان ترجمه")
