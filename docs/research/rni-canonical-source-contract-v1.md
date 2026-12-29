@@ -66,7 +66,7 @@ No migration is to infer title/body from an old concatenated `source_text`, nor 
 
 Public translation projections use an explicit allowlist and may expose translated title/body and their public quality/review statuses only when existing source rights permit translation display. They must never expose the DSSE envelope, private decision references, signer metadata, or internal source text.
 
-Research snapshots may consume title/body derivatives only when both field identities and source hashes match the exact source revision and the derivative was available by the point-in-time cutoff. A v1 derivative is not interchangeable with a legacy single-text derivative. Legacy rows remain distinguishable and cannot silently satisfy v1 title/body requirements.
+Research snapshots may consume title/body derivatives only when both field identities and source hashes match the exact source revision and the derivative was available by the point-in-time cutoff. A v1 derivative is not interchangeable with a legacy single-text derivative. Legacy rows remain distinguishable and cannot silently satisfy v1 title/body requirements. Unknown future contract versions fail closed until an explicit adapter and verification contract are implemented.
 
 ## 7. Required behavioral tests
 
