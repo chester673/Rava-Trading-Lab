@@ -414,6 +414,7 @@ DECLARE
     v_revision INTEGER;
     v_supersedes UUID;
     v_operation public.rni_translation_provider_operations%ROWTYPE;
+    v_prior public.rni_news_translations%ROWTYPE;
 BEGIN
     SELECT * INTO v_permit
       FROM public.rni_translation_permits
@@ -548,7 +549,7 @@ BEGIN
     END IF;
 
     IF v_supersedes IS NOT NULL THEN
-        PERFORM 1
+        SELECT prior.* INTO v_prior
           FROM public.rni_news_translations AS prior
          WHERE prior.translation_id = v_supersedes
            AND prior.source_id = p_artifact->>'source_id'
@@ -620,16 +621,29 @@ BEGIN
             USING ERRCODE = '42501';
     END IF;
     IF v_permit.operation_kind = 'provider_translation'
-       AND v_operation.state <> 'dispatching' THEN
-        RAISE EXCEPTION 'provider translation must claim dispatch before finalization'
+       AND (v_operation.state <> 'dispatching'
+            OR v_revision <> 1
+            OR v_supersedes IS NOT NULL
+            OR NULLIF(p_artifact->>'reviewer_id','') IS NOT NULL
+            OR p_artifact->>'engine_id' = 'human-review') THEN
+        RAISE EXCEPTION 'provider translation must be dispatched and cannot create human-correction lineage'
             USING ERRCODE = '42501';
     ELSIF v_permit.operation_kind = 'human_correction'
        AND (v_operation.state <> 'claimed'
             OR NULLIF(p_artifact->>'reviewer_id','') IS NULL
-            OR COALESCE((p_artifact->>'revision')::INTEGER, 0) < 2
-            OR NULLIF(p_artifact->>'supersedes_translation_id','') IS NULL
-            OR p_artifact->>'engine_id' <> 'human-review') THEN
-        RAISE EXCEPTION 'human correction requires reviewer identity and exact predecessor lineage'
+            OR v_revision < 2
+            OR v_prior.translation_id IS NULL
+            OR p_artifact->>'engine_id' IS DISTINCT FROM 'human-review'
+            OR p_artifact->>'title_quality_status' IS DISTINCT FROM 'integrity_passed'
+            OR p_artifact->>'body_quality_status' IS DISTINCT FROM 'integrity_passed'
+            OR p_artifact->>'title_review_status' IS DISTINCT FROM 'human_reviewed'
+            OR p_artifact->>'body_review_status' IS DISTINCT FROM 'human_reviewed'
+            OR v_prior.rights_attestation IS NULL
+            OR (convert_from(decode(v_prior.rights_attestation->>'payload', 'base64'), 'UTF8')::JSONB
+                ->'predicate'->>'decision_id') IS NOT DISTINCT FROM v_permit.decision_id
+            OR (convert_from(decode(v_permit.attestation_envelope->>'payload', 'base64'), 'UTF8')::JSONB
+                ->'predicate'->>'issued_at')::TIMESTAMPTZ <= v_prior.translated_at) THEN
+        RAISE EXCEPTION 'human correction requires a fresh decision, reviewer identity, integrity review and exact predecessor lineage'
             USING ERRCODE = '42501';
     END IF;
 
