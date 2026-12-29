@@ -244,6 +244,20 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 413)
         self.assertEqual(self.store.appended, [])
 
+    def test_audit_logs_are_metadata_only_and_exclude_request_body(self):
+        import logging
+
+        payload = decision_payload()
+        payload["untrusted_private_marker"] = "do-not-log-this-secret"
+        with self.assertLogs("rights_authority_api", level=logging.INFO) as captured:
+            response = self.client.post("/internal/v1/rights-decisions", json=payload)
+        self.assertEqual(response.status_code, 201)
+        rendered = "\n".join(captured.output)
+        self.assertIn("decision_append", rendered)
+        self.assertIn("person:alice", rendered)
+        self.assertNotIn("do-not-log-this-secret", rendered)
+        self.assertNotIn("attacker-controlled-approver", rendered)
+
     def test_invalid_decision_payload_is_rejected_without_store_write(self):
         payload = decision_payload()
         payload["source_title_hash"] = "not-a-hash"
