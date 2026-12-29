@@ -141,9 +141,20 @@ class RightsAuthorityApiTests(unittest.TestCase):
                 return resource.get("decision_id") == "decision-v1"
             return False
 
-        def authorize_permit_issuer(principal):
-            self.authz_calls.append(("permit", principal["service_id"]))
-            return principal["service_id"] == "service:rni-authority"
+        def authorize_permit_issuer(principal, action=None, resource=None):
+            self.authz_calls.append(
+                ("permit", principal["service_id"], action, dict(resource or {}))
+            )
+            if principal["service_id"] != "service:rni-authority":
+                return False
+            if resource is None:
+                return True
+            return (
+                action == "issue_permit"
+                and resource.get("provider_id") == "provider-a"
+                and resource.get("target_language") == "fa"
+                and resource.get("operation_kind") == "provider_translation"
+            )
 
         self.app = create_app(
             self.store,
@@ -270,6 +281,30 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertEqual(kwargs["actor_id"], "service:rni-authority")
         self.assertEqual(kwargs["operation_kind"], "provider_translation")
         self.assertEqual(response.json()["permit_id"], "permit-1")
+
+    def test_permit_issuer_must_be_authorized_for_the_exact_source_scope(self):
+        payload = permit_payload()
+        payload["request"]["provider_id"] = "provider-outside-permit-scope"
+        response = self.client.post("/internal/v1/translation-permits", json=payload)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.issuer.issued, [])
+        self.assertEqual(self.permits.issued, [])
+        self.assertEqual(self.authz_calls[-1][2], "issue_permit")
+        self.assertEqual(
+            self.authz_calls[-1][3],
+            {
+                "decision_id": "decision-v1",
+                "operation_id": "c" * 64,
+                "provider_id": "provider-outside-permit-scope",
+                "provider_item_id": "item-1",
+                "source_revision": "revision-1",
+                "source_title_hash": "a" * 64,
+                "source_body_hash": "b" * 64,
+                "source_language": "en",
+                "target_language": "fa",
+                "operation_kind": "provider_translation",
+            },
+        )
 
     def test_missing_permit_permission_is_rejected_before_permit_authorizer(self):
         self.principal["permissions"] = ["rni:rights:approve"]
