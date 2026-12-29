@@ -83,6 +83,15 @@ class CanonicalSourceResolverTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("FROM rni_news_revisions", pool.connection.query)
         self.assertEqual(pool.connection.args, ("provider-a", "item-1", "revision-1"))
 
+    async def test_issuer_protocol_resolves_revision_id_alias(self):
+        row = source_row()
+        resolved = await PostgresCanonicalSourceResolver(_Pool(row)).get_exact_source_revision(
+            "provider-a", "item-1", "revision-1"
+        )
+        self.assertEqual(resolved.revision_id, "revision-1")
+        self.assertEqual(resolved.source_revision, "revision-1")
+        self.assertEqual(resolved.title_text, row["title_text"])
+
     async def test_missing_exact_revision_returns_none(self):
         self.assertIsNone(await PostgresCanonicalSourceResolver(_Pool(None)).resolve(
             "provider-a", "item-1", "missing-revision"
