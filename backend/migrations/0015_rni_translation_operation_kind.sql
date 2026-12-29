@@ -646,6 +646,8 @@ BEGIN
             OR v_revision <> 1
             OR v_supersedes IS NOT NULL
             OR NULLIF(p_artifact->>'reviewer_id','') IS NOT NULL
+            OR p_artifact->>'title_review_status' = 'human_reviewed'
+            OR p_artifact->>'body_review_status' = 'human_reviewed'
             OR p_artifact->>'engine_id' = 'human-review') THEN
         RAISE EXCEPTION 'provider translation must be dispatched and cannot create human-correction lineage'
             USING ERRCODE = '42501';
