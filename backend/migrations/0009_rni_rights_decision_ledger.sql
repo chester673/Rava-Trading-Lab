@@ -52,9 +52,7 @@ CREATE TABLE IF NOT EXISTS rni_rights_decision_current (
     decision_series_id TEXT PRIMARY KEY,
     decision_id TEXT NOT NULL UNIQUE REFERENCES rni_rights_decisions(decision_id),
     state TEXT NOT NULL CHECK (state IN ('approved','revoked','superseded')),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-    FOREIGN KEY (decision_id)
-        REFERENCES rni_rights_decisions(decision_id)
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
 CREATE TABLE IF NOT EXISTS rni_rights_decision_events (
