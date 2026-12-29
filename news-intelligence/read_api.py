@@ -249,7 +249,8 @@ class NewsReadService:
         for identity, lineage_rows in sorted(grouped.items()):
             target_language, engine_id, engine_version, glossary_version = identity
             lineage_material = json.dumps(
-                identity, ensure_ascii=False, separators=(",", ":")
+                [provider_id, provider_item_id, source_revision, *identity],
+                ensure_ascii=False, separators=(",", ":"),
             ).encode("utf-8")
             lineage_id = hashlib.sha256(lineage_material).hexdigest()
             valid_revision_rows = [
