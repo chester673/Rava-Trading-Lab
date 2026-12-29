@@ -58,8 +58,9 @@ hash and translated text for historical records. Migration
 `0008_translation_title_body_contract.sql` adds the versioned
 `rni-canonical-source-v1` contract: title and body are independent exact UTF-8
 fields, each with its own SHA-256 digest, translated output, and integrity/review
-statuses. New inserts default to the v1 marker and must provide a complete
-title/body pair; incomplete pairs fail closed. Historical rows retain NULL v1
+statuses. The v1 writer must explicitly set its contract marker and provide a complete
+title/body pair; incomplete v1 pairs fail closed. Legacy compatibility writes
+remain explicitly unversioned during this staged rollout. Historical rows retain NULL v1
 columns and are not rewritten, split, or assigned fabricated field hashes.
 The full contract is documented in
 `docs/research/rni-canonical-source-contract-v1.md`.
