@@ -126,15 +126,15 @@
 - Modify: docs/research/rni-canonical-source-contract-v1.md
 
 **Interfaces:**
-- Consumes: decision store, exact source resolver, signer, permit service and existing v1 issuer.
-- Produces: authenticated internal decision/revocation/permit API, runbooks and deployment gates.
+- Consumes: decision store, v2 Rights Attestation Issuer (which encapsulates exact source resolver and signer), and permit service.
+- Produces: authenticated internal decision/revocation/permit API, operations documentation, vendor-neutral runbook and deployment gates.
 
-- [ ] **Step 1: Add failing tests.** Test missing service authentication; unauthorized approver; decision without required evidence; exact-scope permit issue; revoked/expired denial; source mismatch; repeated invalid requests; metadata-only audit; no public route exposure; no raw text, credentials, signatures or key material in logs.
-- [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_rights_authority_api -v. Expected: API/security boundary absent.
-- [ ] **Step 3: Implement.** Expose internal authenticated routes only. Inject host authentication/approver authorization; do not invent identity provider. Add bounded request sizes, explicit error codes, correlation IDs and metadata-only logs. Document rotation, compromise, backup/restore, migration and rollback.
-- [ ] **Step 4: Verify pass.** Run focused unittest. Expected: authentication, authorization, audit-redaction and fail-closed tests pass.
-- [ ] **Step 5: Integration.** Run full strategy-spec suite and exact final PR CI. Expected: all tests pass; Strategy Specification validation succeeds; no production integration or secret is enabled.
-- [ ] **Step 6: Commit.** git add the four task files; git commit -m "feat(rni): add isolated rights authority service boundary".
+- [x] **Step 1: Add failing tests.** Added API tests for missing service authentication; unauthorized and resource-out-of-scope approvers; decision evidence validation; authority-generated permit evidence; revoked/expired/source-mismatch behavior through the injected issuer boundary; bounded bodies; metadata-only logs; no docs/public read routes; and no actor/signature/key material trust from request bodies.
+- [x] **Step 2: Verify failure.** CI #1844–#1852 recorded behavioral Red results as the API boundary, keyword forwarding, correlation validation and resource-scoped authorization were introduced. In particular, #1852 on test-only commit 859220aca5ef2695184ae35307165a876e3e9d4f failed the new source-scoped authorization tests as expected.
+- [x] **Step 3: Implement.** Added internal authenticated routes, injected host authentication and resource-scoped approver authorization, permit-issuer authorization, 64 KiB JSON body limits, explicit error codes, correlation IDs and metadata-only action logs. Added operations and source-contract documentation plus docs/runbooks/rni-rights-authority-operations.md for key rotation/compromise, backup/restore, migration/forward-fix and ambiguous provider outcomes.
+- [x] **Step 4: Verify pass.** Focused API tests pass as part of the full strategy-spec suite.
+- [x] **Step 5: Integration.** CI #1856 passed on exact head d28dec3317916489e0fc0d438132ceb9d09c5c47: 581 tests, OK; Strategy Specification validation returned VALID: Strategy Specification 1.0.0. PostgreSQL 16 integration ran in the ephemeral CI service. No production integration or secret was enabled.
+- [x] **Step 6: Commit.** API, tests, operations documentation, source-contract documentation, plan checkpoint and runbook are committed on feat/rni-rights-authority-design. PR #14 remains Draft/open and unmerged.
 
 ## Unresolved external operational decisions
 
@@ -168,15 +168,15 @@
 7. Unknown, absent, mismatched and legacy kinds fail closed.
 
 **TDD sequence:**
-- [ ] Add focused unit tests for v2 scope acceptance, missing/unknown kind rejection, v1 rejection for new permits, and issuer binding to the approved decision.
-- [ ] Add SQL integration tests proving provider finalization from `claimed` is denied, human correction dispatch is denied, provider finalization from `dispatching` succeeds, human correction from `claimed` succeeds only with correction lineage, and kind tampering/direct table writes are denied.
-- [ ] Observe and record a genuine failing behavioral test before production changes. The test-only commit currently awaits GitHub Actions runner execution; do not treat queued CI as Red.
-- [ ] Implement the smallest Python and SQL changes that make the tests pass.
-- [ ] Run focused unit and PostgreSQL integration tests, then the full strategy-spec workflow on the exact final head.
-- [ ] Update PR metadata only after the final code head is verified; keep PR #14 Draft/open and do not merge.
+- [x] Add focused unit tests for v2 scope acceptance, missing/unknown kind rejection, v1 rejection for new permits, and issuer binding to the approved decision.
+- [x] Add SQL integration tests proving provider finalization from claimed is denied, human correction dispatch is denied, provider finalization from dispatching succeeds, human correction from claimed succeeds only with correction lineage, and kind tampering/direct table writes are denied.
+- [x] Observe and record a genuine failing behavioral test: CI #1839 failed the new SECURITY DEFINER search_path regression test against the previous writable-schema search_path.
+- [x] Implement the Python and SQL changes. Migrations 0011–0015 pin trusted search_path and enforce operation-kind v2 binding and lifecycle constraints.
+- [x] Run focused unit and PostgreSQL integration tests, then the full strategy-spec workflow. CI #1841 passed 566 tests and the validator on exact head 1411f89a09db28139c21e97fe21984eee805ee85; subsequent full runs #1853 and #1856 also passed.
+- [x] Update PR metadata after verification; PR #14 remains Draft/open and is not merged.
 
 
-### Task 4A implementation checkpoint — not yet verified
+### Task 4A implementation checkpoint — verified; production release gates remain open
 
 Implemented on `feat/rni-rights-authority-design`:
 - Added the v2 DSSE verifier and Rights Authority issuer with exact signed `operation_kind` scope.
@@ -186,7 +186,7 @@ Implemented on `feat/rni-rights-authority-design`:
 - Provider finalization now requires `dispatching`; human correction finalization requires `claimed`, a fresh decision, reviewer identity, integrity/review status and exact predecessor lineage.
 - Runtime role signatures and integration fixtures were updated. Regression tests cover legacy rejection, provider finalization without dispatch, human dispatch denial and successful human-correction finalization.
 
-**Verification remains outstanding:** GitHub Actions runs on the recent branch heads have remained queued without a runner. No Red result, Green result, PostgreSQL migration execution or full-suite pass is claimed. Do not mark Task 4A complete until focused unit tests, real PostgreSQL integration tests and the full strategy-spec workflow execute on the exact final SHA. If Actions remains unavailable, use the project's approved local Termux test path; no production migration or service activation is authorized.
+**Verification evidence:** CI #1839 recorded the expected Red result for the search_path regression. CI #1841 passed on exact head 1411f89a09db28139c21e97fe21984eee805ee85 with 566 tests, PostgreSQL 16 integration and Strategy Specification validation. Later full CI #1856 passed on the updated PR head with 581 tests. This verifies the ephemeral CI environment only; production-like role-catalogue validation, production migrations and service activation remain unauthorized.
 
 
 **Additional security review incorporated after the first implementation pass:**
@@ -205,11 +205,12 @@ Implemented on feat/rni-rights-authority-design:
 - Permit evidence is generated by the injected RightsAttestationIssuer after exact source resolution and independent title/body hashing. Caller-supplied DSSE envelopes are ignored; the permit service independently verifies the authority-generated envelope.
 - Added 64 KiB JSON body bounds, explicit HTTP error mapping, correlation IDs, metadata-only action logs and disabled docs/OpenAPI routes. The deployment path must still be private-network-only; the /internal path itself is not a network security control.
 - Added tests for authentication/authorization denial, source-scoped approver checks, actor provenance, caller-envelope non-trust, bounded bodies, metadata-only logs, route exposure and malformed correlation IDs.
-- Operations and source-contract docs now describe migrations 0009–0015, two-stage role bootstrap, one-to-one LOGIN/group mapping, API callback contract and non-production limits.
+- Operations and source-contract docs now describe migrations 0009–0015, two-stage role bootstrap, one-to-one LOGIN/group mapping and the resource-scoped API callback contract. The vendor-neutral runbook covers key onboarding/rotation/compromise, revocation, ambiguous provider outcomes, backup/restore, migration/forward-fix and audit handling.
 
 TDD evidence:
 - CI run #1852 on test-only commit 859220aca5ef2695184ae35307165a876e3e9d4f produced the expected Red result for the new resource-scoped authorization contract.
 - CI run #1853 passed on exact implementation head d30b4e3de294864da253238517dec89e52e4dd77: 581 tests, OK; Strategy Specification validator returned VALID: Strategy Specification 1.0.0.
+- CI run #1856 passed on exact documentation/runbook head d28dec3317916489e0fc0d438132ceb9d09c5c47: 581 tests, OK; Strategy Specification validator returned VALID: Strategy Specification 1.0.0.
 
 Production release gates still open:
 - Inject and independently review the real host identity provider and approver/revoker policy.
