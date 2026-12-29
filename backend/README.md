@@ -118,8 +118,19 @@ source revision. SQL is parameterized. The HTTP module has no write routes,
 provider connector, strategy authorization or Trading Gateway access.
 
 Migration `0005_translation_source_identity.sql` adds exact provider/item
-foreign-key provenance to translation rows. It is safe to rerun. PostgreSQL
-JSONB reads are decoded explicitly for asyncpg's default text representation.
+foreign-key provenance to translation rows; `0006_translation_rights_attestation.sql`
+persists the signed rights envelope. PostgreSQL JSONB reads are decoded
+explicitly for asyncpg's default text representation.
+
+Before deployment, run `backend/ops/rni_translation_roles.sql` as a DBA after
+all migrations. It separates an offline schema owner, a translation-writer
+runtime role (INSERT/SELECT), and a read-only API role whose column grants exclude
+`rights_attestation`. Use separate LOGIN credentials for the two runtime roles;
+never run either service as table owner or superuser. The writer repository
+re-verifies the signed DSSE envelope against its injected trusted public-key
+registry before opening a database connection. The database role split does not
+cryptographically validate signatures itself; protecting the writer credential
+and keeping it exclusive to that verified service are mandatory.
 
 This is an embeddable API boundary, not a deployed service: production
 authentication, tenant ACL callbacks, rate limits, audit logging, secret
