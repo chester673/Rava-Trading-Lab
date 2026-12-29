@@ -165,11 +165,11 @@ class CanonicalSourceResolverPostgresTests(unittest.IsolatedAsyncioTestCase):
                 """
                 INSERT INTO rni_news_revisions (
                     provider_id, provider_item_id, revision_id, revision_sequence,
-                    supersedes_revision_id, content_hash, record
-                ) VALUES ($1,$2,$3,1,NULL,$4,$5::jsonb)
+                    supersedes_revision_id, content_hash, source_contract_version, record
+                ) VALUES ($1,$2,$3,1,NULL,$4,$5,$6::jsonb)
                 """,
                 "provider-db", "item-db", "revision-db-1", "a" * 64,
-                json.dumps(record, ensure_ascii=False),
+                "rni-canonical-source-v1", json.dumps(record, ensure_ascii=False),
             )
         return record
 
@@ -186,6 +186,33 @@ class CanonicalSourceResolverPostgresTests(unittest.IsolatedAsyncioTestCase):
             resolved.title_sha256,
             hashlib.sha256(record["headline"].encode("utf-8")).hexdigest(),
         )
+
+    async def test_legacy_unversioned_revision_is_not_exposed_for_attestation(self):
+        from canonical_source_resolver import PostgresCanonicalSourceResolver
+
+        record = {
+            "schema_version": "1.0.0",
+            "provider_id": "legacy-provider",
+            "provider_item_id": "legacy-item",
+            "revision_id": "legacy-revision",
+            "headline": "Legacy title",
+            "body": "Legacy body",
+        }
+        async with self.pool.acquire() as connection:
+            await connection.execute(
+                """
+                INSERT INTO rni_news_revisions (
+                    provider_id, provider_item_id, revision_id, revision_sequence,
+                    supersedes_revision_id, content_hash, source_contract_version, record
+                ) VALUES ($1,$2,$3,1,NULL,$4,NULL,$5::jsonb)
+                """,
+                "legacy-provider", "legacy-item", "legacy-revision", "b" * 64,
+                json.dumps(record),
+            )
+        resolved = await PostgresCanonicalSourceResolver(self.pool).resolve(
+            "legacy-provider", "legacy-item", "legacy-revision"
+        )
+        self.assertIsNone(resolved)
 
     async def test_source_revision_rows_are_immutable_including_truncate(self):
         await self._insert_source()
