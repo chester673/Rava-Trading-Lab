@@ -134,3 +134,8 @@ Incident response must disable compromised key versions, reject outstanding perm
 ## 10. Out of scope
 
 No production provider integration, translation activation, production key provisioning, KMS/HSM credentials, live rights decisions, source collection, database deployment, production migration execution or production enablement is authorized by this architecture approval.
+
+
+## Decision-version identity clarification
+
+The signed PR #12 predicate binds an exact decision_id but does not carry a separate decision_version field. Therefore each immutable approval version MUST receive its own globally unique decision_id. A separate decision_series_id groups successive versions for lifecycle management. The current-state projection points from decision_series_id to the exact current decision_id; permits and DSSE attestations bind that version-specific decision_id. This prevents a signature for one approval version from being interpreted as evidence for another.
