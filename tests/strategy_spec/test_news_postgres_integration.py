@@ -5,6 +5,7 @@ isolated PostgreSQL service; ordinary local runs safely skip this module.
 """
 import asyncio
 import json
+import hashlib
 import os
 from datetime import date, datetime, timedelta, timezone
 import base64
