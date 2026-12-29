@@ -262,6 +262,8 @@ async def append_human_correction_fields(
     material = {
         "contract": SOURCE_CONTRACT_VERSION,
         "previous_translation_id": previous.translation_id,
+        "source_title_hash": previous.source_title_hash,
+        "source_body_hash": previous.source_body_hash,
         "translated_title_sha256": hashlib.sha256(corrected_title.encode("utf-8")).hexdigest(),
         "translated_body_sha256": hashlib.sha256(corrected_body.encode("utf-8")).hexdigest(),
         "reviewer_id": reviewer_id,
