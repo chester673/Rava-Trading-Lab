@@ -183,7 +183,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result)
         call = writer.connection.calls[0]
         self.assertIn("rni_consume_translation_permit", call[1])
-        self.assertIn(permit.permit_id, call[2])
+        self.assertEqual(str(call[2][0]), permit.permit_id)
         self.assertIn(self.request.source_title_hash, call[2])
         self.assertIn(self.request.source_body_hash, call[2])
 
