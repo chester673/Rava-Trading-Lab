@@ -226,7 +226,7 @@ Production release gates still open:
 Implemented on `feat/rni-rights-authority-design`:
 - Added migration 0016 with the append-only `rni_security_audit_events` ledger, allowlisted metadata constraints, mutation-rejecting UPDATE/DELETE/TRUNCATE triggers and a narrow SECURITY DEFINER append function.
 - Added `PostgresRejectionAuditSink`; the HTTP boundary requires an injected sink and audits 4xx/5xx responses, including unauthenticated, malformed, oversized, unmatched-route and unhandled-server-error paths.
-- Events contain only UUID, route template, method, status, standardized reason code, validated actor identifier when available, and safe correlation ID. Request bodies, query strings, raw paths, arbitrary headers, source/translation text and credentials are excluded.
+- Events contain only UUID, route template, method, status, standardized reason code, validated actor identifier when available, and a server-generated correlation UUID. Caller-controlled body/header values are never copied into this field. Request bodies, query strings, raw paths, arbitrary headers, source/translation text and credentials are excluded.
 - The runtime Rights Authority role has EXECUTE on the append function but no direct table access. A failed audit append returns a generic 503. An unexpected 500 after a committed side effect is not rolled back by this middleware; existing state ledgers and reconciliation remain necessary.
 - Production still requires independent immutable export, retention, monitoring/alerting, access review and role-catalogue validation.
 
