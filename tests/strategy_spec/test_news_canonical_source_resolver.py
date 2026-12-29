@@ -255,6 +255,7 @@ class CanonicalSourceResolverPostgresTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await connection.execute("RESET ROLE")
         finally:
+            await self.admin.execute(f'DROP OWNED BY "{role}"')
             await self.admin.execute(f'DROP ROLE "{role}"')
 
 
