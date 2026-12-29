@@ -861,6 +861,8 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_v1_writer_persists_independent_fields_and_reader_cannot_read_attestation(self):
+        import asyncpg
+
         item_id = "story-title-body-v1"
         source = self.record(item_id)
         await self.repository.commit_batch(
