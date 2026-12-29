@@ -1740,6 +1740,16 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "SELECT * FROM public.rni_translation_provider_operations WHERE operation_id = $1",
                     artifact.idempotency_key,
                 )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "UPDATE public.rni_translation_provider_operations SET state = 'finalized' WHERE operation_id = $1",
+                    artifact.idempotency_key,
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "DELETE FROM public.rni_translation_provider_operations WHERE operation_id = $1",
+                    artifact.idempotency_key,
+                )
 
     async def test_same_operation_retry_is_idempotent_but_conflicting_artifact_is_rejected(self):
         import asyncpg
