@@ -312,6 +312,18 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 await connection.fetchval(
                     "SELECT permit_id FROM rni_translation_permits LIMIT 1"
                 )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "UPDATE rni_rights_decision_current SET state = 'revoked' WHERE FALSE"
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    """
+                    INSERT INTO rni_rights_decision_events
+                        (decision_id, decision_version, event_type, actor_id, reason_code, correlation_id)
+                    VALUES ('no-access', 1, 'revoked', 'writer', 'test', 'no-access')
+                    """
+                )
 
 
     async def test_postgres_rejects_malformed_dsse_envelope_even_for_writer_role(self):
@@ -1387,6 +1399,38 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
             with self.assertRaises(asyncpg.PostgresError):
                 await connection.execute("TRUNCATE TABLE rni_translation_permits")
+
+    async def test_same_operation_retry_is_idempotent_but_conflicting_artifact_is_rejected(self):
+        import asyncpg
+        from dataclasses import replace
+
+        artifact, permit, decision_id, request, envelope, service, _ = await self._build_consumed_v1_permit_fixture(
+            "story-idempotent-permit-retry"
+        )
+        retry_permit = await service.issue(
+            decision_id, artifact.idempotency_key, request, envelope,
+            actor_id="integration-rights-authority",
+            correlation_id=f"retry-{uuid4().hex}",
+        )
+        self.assertEqual(retry_permit.permit_id, permit.permit_id)
+        self.assertTrue(await service.consume(
+            retry_permit, request, envelope, operation_id=artifact.idempotency_key
+        ))
+
+        repository = PostgresTranslationV1Repository(
+            self.writer_pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+        )
+        await repository.append_translation_v1(artifact, permit=permit)
+        conflicting = replace(artifact, translated_body="محتوای متفاوت")
+        with self.assertRaises(asyncpg.UniqueViolationError):
+            await repository.append_translation_v1(conflicting, permit=permit)
+        async with self.pool.acquire() as connection:
+            row = await connection.fetchrow(
+                "SELECT translated_body FROM rni_news_translations WHERE idempotency_key = $1",
+                artifact.idempotency_key,
+            )
+        self.assertEqual(row["translated_body"], artifact.translated_body)
 
     async def test_v1_database_rejects_field_review_without_reviewer_identity(self):
         import asyncpg
