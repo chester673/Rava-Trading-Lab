@@ -425,6 +425,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "SELECT permit_id FROM rni_translation_permits LIMIT 1"
                 )
             with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchval(
+                    "SELECT operation_id FROM rni_translation_provider_operations LIMIT 1"
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
                 await connection.execute(
                     "UPDATE rni_rights_decision_current SET state = 'revoked' WHERE FALSE"
                 )
@@ -1915,6 +1919,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         status = await service.get_provider_operation_status(artifact.idempotency_key)
         self.assertEqual(status.state, "dispatching")
         async with self.writer_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchrow(
+                    "SELECT permit_id FROM public.rni_translation_permits LIMIT 1"
+                )
             with self.assertRaises(asyncpg.InsufficientPrivilegeError):
                 await connection.fetchrow(
                     "SELECT * FROM public.rni_translation_provider_operations WHERE operation_id = $1",
