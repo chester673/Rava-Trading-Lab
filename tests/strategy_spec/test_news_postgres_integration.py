@@ -1629,7 +1629,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_finalize_commit_linearizes_before_waiting_revocation(self):
         import asyncio
-        from rights_attestation import verify_translation_rights_attestation_v1
+        from rights_attestation import verify_translation_rights_attestation_v2
 
         artifact, permit, decision_id, request, envelope, _, _ = await self._build_consumed_v1_permit_fixture(
             "story-finalize-before-revoke"
