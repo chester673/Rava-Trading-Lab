@@ -185,8 +185,9 @@ class PostgresTranslationV1Repository:
                     artifact.body_review_status,
                 )
                 row = await connection.fetchrow(
-                    f"SELECT {_COLUMNS} FROM rni_news_translations WHERE idempotency_key = $1",
-                    artifact.idempotency_key,
+                    f"SELECT {_COLUMNS} FROM rni_news_translations "
+                    "WHERE idempotency_key = $1 AND source_contract_version = $2",
+                    artifact.idempotency_key, "rni-canonical-source-v1",
                 )
                 if row is None:
                     raise RuntimeError("v1 translation insert did not produce a readable row")
