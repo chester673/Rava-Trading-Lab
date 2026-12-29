@@ -1,4 +1,4 @@
--- Run once as a PostgreSQL DBA after migrations 0013 and 0014.
+-- Run once as a PostgreSQL DBA after migrations 0013, 0014 and 0015.
 -- This is deployment bootstrap, not an application migration.
 -- Keep all LOGIN credentials separate; these are NOLOGIN privilege groups.
 
@@ -33,7 +33,7 @@ GRANT USAGE ON SCHEMA public TO rni_translation_writer, rni_translation_reader;
 -- Its repository verifies the DSSE signature and exact revision scope before INSERT.
 GRANT SELECT ON TABLE public.rni_news_translations TO rni_translation_writer;
 REVOKE INSERT ON TABLE public.rni_news_translations FROM PUBLIC, rni_translation_writer;
-GRANT EXECUTE ON FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
+GRANT EXECUTE ON FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
     TO rni_translation_writer;
 GRANT EXECUTE ON FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
     TO rni_translation_writer;
