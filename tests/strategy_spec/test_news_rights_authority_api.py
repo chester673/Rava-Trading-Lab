@@ -110,11 +110,20 @@ class PermitService:
         )
 
 
+class RejectionAuditSink:
+    def __init__(self):
+        self.events = []
+
+    async def append_rejection(self, event):
+        self.events.append(dict(event))
+
+
 class RightsAuthorityApiTests(unittest.TestCase):
     def setUp(self):
         self.store = DecisionStore()
         self.issuer = AttestationIssuer()
         self.permits = PermitService()
+        self.audit_sink = RejectionAuditSink()
         self.principal = {
             "subject_id": "person:alice",
             "service_id": "service:rni-authority",
@@ -163,6 +172,7 @@ class RightsAuthorityApiTests(unittest.TestCase):
             authenticate=authenticate,
             authorize_approver=authorize_approver,
             authorize_permit_issuer=authorize_permit_issuer,
+            audit_sink=self.audit_sink,
         )
         self.client = TestClient(self.app)
 
@@ -199,6 +209,7 @@ class RightsAuthorityApiTests(unittest.TestCase):
             authenticate=lambda request: None,
             authorize_approver=lambda *args: True,
             authorize_permit_issuer=lambda principal: True,
+            audit_sink=self.audit_sink,
         )
         response = TestClient(app).post(
             "/internal/v1/rights-decisions", json=decision_payload()
