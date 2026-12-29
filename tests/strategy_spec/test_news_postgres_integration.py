@@ -170,7 +170,17 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await self.reader_pool.close()
         await self.ingestion_pool.close()
         async with self.pool.acquire() as connection:
-            # Translation artifacts are finalized by immutable, FK-bound permits; retain test rows.
+            await connection.execute(
+                """
+                DELETE FROM rni_news_translations AS t
+                 WHERE t.provider_id = $1
+                   AND NOT EXISTS (
+                       SELECT 1 FROM rni_translation_permits AS p
+                        WHERE p.translation_id = t.translation_id
+                   )
+                """,
+                self.provider_id,
+            )
             await connection.execute(
                 "DELETE FROM rni_news_impact_assessments WHERE provider_id = $1",
                 self.provider_id,
@@ -893,7 +903,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256,
         )
-        async with self.writer_pool.acquire() as connection:
+        async with self.pool.acquire() as connection:
             with self.assertRaises(asyncpg.CheckViolationError):
                 await connection.execute(
                     """
@@ -997,7 +1007,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             actor_id="integration-rights-authority",
             correlation_id=f"permit-{uuid4().hex}",
         )
-        await permit_service.consume(permit, request, envelope)
+        await permit_service.consume(permit, request, envelope, operation_id=operation_id)
         stored = await repository.append_translation_v1(artifact, permit=permit)
         self.assertEqual(stored.source_title_hash, fields.title_sha256)
         self.assertEqual(stored.source_body_hash, fields.body_sha256)
