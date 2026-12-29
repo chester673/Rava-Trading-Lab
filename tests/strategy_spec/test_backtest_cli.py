@@ -140,5 +140,36 @@ class BacktestCliTests(unittest.TestCase):
                 load_cost_model(path)
 
 
+
+    def test_official_xauusd_example_runs_through_backtest_engine(self):
+        from datetime import datetime, timedelta, timezone
+        from validate import load_strategy
+
+        example_path = ROOT / "strategy-spec" / "examples" / "xauusd_m5_research.json"
+        example = load_strategy(example_path)
+        start = datetime(2026, 1, 5, tzinfo=timezone.utc)
+        bars = []
+        previous = 2000.0
+        for index in range(80):
+            close = 2000.0 + index * 0.15
+            bars.append({
+                "symbol": "XAUUSD",
+                "timeframe": "M5",
+                "timestamp": (start + timedelta(minutes=5 * index)).isoformat().replace("+00:00", "Z"),
+                "open": previous,
+                "high": max(previous, close) + 0.25,
+                "low": min(previous, close) - 0.25,
+                "close": close,
+                "volume": 1000,
+                "is_closed": True,
+            })
+            previous = close
+        report = build_report(
+            example, bars, BacktestCostModel(**costs_payload()),
+            initial_balance=10_000, point_size=None, split_timestamp=None,
+        )
+        self.assertEqual(report["market"]["symbol"], "XAUUSD")
+        self.assertEqual(report["dataset"]["bar_count"], 80)
+
 if __name__ == "__main__":
     unittest.main()
