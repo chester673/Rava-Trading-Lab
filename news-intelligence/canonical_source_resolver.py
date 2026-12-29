@@ -21,11 +21,6 @@ class CanonicalSourceRevision:
     title_sha256: str
     body_sha256: str
 
-    @property
-    def revision_id(self) -> str:
-        """Expose the identity name expected by the Rights Authority protocol."""
-        return self.source_revision
-
 
 class PostgresCanonicalSourceResolver:
     """Read exact title/body fields from the narrow, read-only source view."""
@@ -43,12 +38,6 @@ class PostgresCanonicalSourceResolver:
 
     def __init__(self, pool):
         self._pool = pool
-
-    async def get_exact_source_revision(
-        self, provider_id: str, provider_item_id: str, revision_id: str
-    ) -> CanonicalSourceRevision | None:
-        """Implement the Rights Authority resolver protocol."""
-        return await self.resolve(provider_id, provider_item_id, revision_id)
 
     async def resolve(
         self, provider_id: str, provider_item_id: str, source_revision: str
