@@ -24,12 +24,14 @@ Apply SQL migrations in lexical order using the host migration runner:
 5. `0005_translation_source_identity.sql` — exact provider/item/revision foreign-key provenance.
 6. `0006_translation_rights_attestation.sql` — initial DSSE rights-attestation persistence.
 7. `0007_translation_attestation_shape.sql` — strict DSSE envelope structure constraint.
+8. `0008_translation_title_body_contract.sql` — independent title/body hashes,
+   translated fields and per-field integrity/review status, with legacy compatibility.
 
 Migration 0005 is rerunnable. Integration tests apply the migration set against
 a PostgreSQL service. Production deployments still need a migration ledger,
 backup/restore rehearsal, rollback policy and controlled migration identity.
 
-After migration 0007, a DBA must run `backend/ops/rni_translation_roles.sql`
+After migration 0008, a DBA must run `backend/ops/rni_translation_roles.sql`
 using a privileged deployment session. It creates three NOLOGIN groups, assigns
 table ownership to the offline schema-owner group, grants INSERT/SELECT only to
 the isolated translation-writer group, and grants the read API SELECT only on
