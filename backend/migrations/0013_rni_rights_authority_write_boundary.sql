@@ -46,7 +46,7 @@ BEGIN
         RAISE EXCEPTION 'invalid rights decision append request' USING ERRCODE = '22023';
     END IF;
 
-    IF jsonb_object_length(p_rights_classification) <> 6
+    IF (SELECT count(*) FROM jsonb_object_keys(p_rights_classification)) <> 6
        OR NOT (p_rights_classification ?& ARRAY[
            'collection','storage','internal_research','translation','display','redistribution'
        ])
@@ -63,7 +63,7 @@ BEGIN
        OR p_rights_classification->>'storage' IS DISTINCT FROM 'permitted'
        OR p_rights_classification->>'internal_research' IS DISTINCT FROM 'permitted'
        OR p_rights_classification->>'translation' IS DISTINCT FROM 'permitted'
-       OR jsonb_object_length(p_scope) <> 2
+       OR (SELECT count(*) FROM jsonb_object_keys(p_scope)) <> 2
        OR NOT (p_scope ?& ARRAY['action','target_language'])
        OR p_scope->>'action' IS DISTINCT FROM 'translate'
        OR p_scope->>'target_language' IS NULL
