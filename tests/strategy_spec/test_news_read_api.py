@@ -216,6 +216,11 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertEqual(result[0]["translated_title"], "عنوان ترجمه")
         self.assertEqual(result[0]["translated_body"], "متن ترجمه")
         self.assertEqual(result[0]["source_contract_version"], "rni-canonical-source-v1")
+        # Integrity success is not semantic approval; pending review must remain explicit.
+        self.assertEqual(result[0]["title_quality_status"], "integrity_passed")
+        self.assertEqual(result[0]["body_quality_status"], "integrity_passed")
+        self.assertEqual(result[0]["title_review_status"], "pending")
+        self.assertEqual(result[0]["body_review_status"], "pending")
         self.assertNotIn("rights_attestation", result[0])
         self.assertNotIn("translation_signer_private_metadata", result[0])
 
