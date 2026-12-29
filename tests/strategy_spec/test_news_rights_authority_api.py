@@ -376,5 +376,88 @@ class RightsAuthorityApiTests(unittest.TestCase):
             )
 
 
+    def test_rejected_oversized_request_is_durably_audited_without_request_data(self):
+        secret_marker = "never-persist-this-request-body"
+        response = self.client.post(
+            "/internal/v1/rights-decisions?token=query-secret",
+            content=b'{"padding":"' + secret_marker.encode() + b'"' + b"x" * (70 * 1024) + b'"}',
+            headers={
+                "content-type": "application/json",
+                "x-correlation-id": "safe-correlation-1",
+            },
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(len(self.audit_sink.events), 1)
+        event = self.audit_sink.events[0]
+        self.assertEqual(
+            set(event),
+            {
+                "event_id", "route_template", "http_method", "http_status",
+                "reason_code", "actor_id", "correlation_id",
+            },
+        )
+        self.assertEqual(event["route_template"], "/internal/v1/rights-decisions")
+        self.assertEqual(event["http_method"], "POST")
+        self.assertEqual(event["http_status"], 413)
+        self.assertEqual(event["reason_code"], "payload_too_large")
+        self.assertEqual(event["actor_id"], "person:alice")
+        self.assertEqual(event["correlation_id"], "safe-correlation-1")
+        self.assertNotIn(secret_marker, repr(event))
+        self.assertNotIn("query-secret", repr(event))
+        self.assertEqual(len(event["event_id"]), 36)
+
+    def test_unauthenticated_rejection_is_audited_without_claiming_an_actor(self):
+        app = create_app(
+            self.store,
+            self.issuer,
+            self.permits,
+            authenticate=lambda request: None,
+            authorize_approver=lambda *args: True,
+            authorize_permit_issuer=lambda *args: True,
+            audit_sink=self.audit_sink,
+        )
+        response = TestClient(app).post(
+            "/internal/v1/rights-decisions", json=decision_payload()
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(len(self.audit_sink.events), 1)
+        self.assertIsNone(self.audit_sink.events[0]["actor_id"])
+        self.assertEqual(self.audit_sink.events[0]["http_status"], 401)
+        self.assertEqual(
+            self.audit_sink.events[0]["route_template"],
+            "/internal/v1/rights-decisions",
+        )
+
+    def test_audit_sink_failure_replaces_rejection_response_with_service_unavailable(self):
+        class BrokenAuditSink:
+            async def append_rejection(self, event):
+                raise RuntimeError("sensitive connection details must not escape")
+
+        app = create_app(
+            self.store,
+            self.issuer,
+            self.permits,
+            authenticate=lambda request: self.principal,
+            authorize_approver=lambda *args: True,
+            authorize_permit_issuer=lambda *args: True,
+            audit_sink=BrokenAuditSink(),
+        )
+        response = TestClient(app).post(
+            "/internal/v1/rights-decisions",
+            content=b'{"padding":"' + b"x" * (70 * 1024) + b'"}',
+            headers={"content-type": "application/json"},
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {"detail": "request could not be safely recorded"})
+        self.assertNotIn("sensitive connection details", response.text)
+
+    def test_successful_rights_decision_does_not_create_rejection_audit_event(self):
+        response = self.client.post(
+            "/internal/v1/rights-decisions", json=decision_payload()
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.audit_sink.events, [])
+
+
 if __name__ == "__main__":
     unittest.main()
