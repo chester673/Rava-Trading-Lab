@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS public.rni_translation_permits (
     consumed_at TIMESTAMPTZ NULL,
     finalized_at TIMESTAMPTZ NULL,
     translation_id UUID NULL UNIQUE REFERENCES public.rni_news_translations(translation_id),
-    UNIQUE (decision_id, decision_version, operation_id),
+    CONSTRAINT rni_translation_permits_operation_uq UNIQUE (decision_id, decision_version, operation_id),
     FOREIGN KEY (decision_id, decision_version)
         REFERENCES public.rni_rights_decisions(decision_id, decision_version),
     CHECK (
@@ -187,13 +187,14 @@ BEGIN
         p_source_title_hash, p_source_body_hash, p_target_language,
         p_attestation_sha256, p_signer_key_id, p_attestation_envelope, 'issued', v_expiry
     )
-    ON CONFLICT (decision_id, decision_version, operation_id) DO NOTHING
+    ON CONFLICT ON CONSTRAINT rni_translation_permits_operation_uq DO NOTHING
     RETURNING public.rni_translation_permits.permit_id INTO v_inserted;
 
     IF v_inserted IS NULL THEN
-        SELECT * INTO v_existing FROM public.rni_translation_permits
-         WHERE decision_id = p_decision_id AND decision_version = v_decision.decision_version
-           AND operation_id = p_operation_id FOR UPDATE;
+        SELECT * INTO v_existing FROM public.rni_translation_permits AS existing_permit
+         WHERE existing_permit.decision_id = p_decision_id
+           AND existing_permit.decision_version = v_decision.decision_version
+           AND existing_permit.operation_id = p_operation_id FOR UPDATE;
         IF v_existing.expires_at <= clock_timestamp()
            OR v_existing.provider_id <> p_provider_id
            OR v_existing.provider_item_id <> p_provider_item_id
