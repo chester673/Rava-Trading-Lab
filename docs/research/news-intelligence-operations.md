@@ -162,9 +162,11 @@ writer must explicitly set its contract marker and provide both fields, and
 incomplete v1 pairs are rejected by the database constraint. The migration does
 not itself activate a provider or create a production rights authority.
 
-The remaining coordinated implementation work is to bind both field hashes in
-the two-subject DSSE statement, carry title/body separately through translation
-requests and provider responses, persist complete v1 artifacts, and update the
-read API and point-in-time research projections. Until those boundaries are
-implemented and verified, the v1 persistence migration must be treated as an
-in-progress contract change, not as production-ready translation capability.
+The branch now contains the two-subject DSSE verifier and issuer method,
+field-separated translation request/provider/artifact orchestration, an
+append-only PostgreSQL v1 writer, explicit read API projection, and point-in-time
+research matching against both exact source hashes. Human corrections require
+fresh two-field rights evidence and append a new lineage revision. Focused unit
+and PostgreSQL integration tests cover these boundaries. Current-head CI and
+database integration results remain the verification gate; these changes do not
+provision production rights adapters, signer keys, or translation providers.
