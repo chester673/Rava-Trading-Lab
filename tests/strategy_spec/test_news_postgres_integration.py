@@ -1696,9 +1696,14 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state, "consumed")
         operation = await service.get_provider_operation_status(artifact.idempotency_key)
         self.assertIsNotNone(operation)
-        self.assertEqual(operation.state, "dispatching")
+        self.assertEqual(operation.state, "claimed")
         self.assertEqual(operation.permit_id, permit.permit_id)
         self.assertIsNone(operation.finalized_translation_id)
+        self.assertTrue(await service.begin_provider_dispatch(artifact.idempotency_key))
+        dispatched = await service.get_provider_operation_status(artifact.idempotency_key)
+        self.assertEqual(dispatched.state, "dispatching")
+        with self.assertRaises(PermissionError):
+            await service.begin_provider_dispatch(artifact.idempotency_key)
 
     async def test_translation_writer_uses_status_function_without_table_read_access(self):
         import asyncpg
@@ -1706,6 +1711,9 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         artifact, permit, _, request, envelope, service, _ = await self._build_consumed_v1_permit_fixture(
             "story-provider-operation-status"
         )
+        status = await service.get_provider_operation_status(artifact.idempotency_key)
+        self.assertEqual(status.state, "claimed")
+        self.assertTrue(await service.begin_provider_dispatch(artifact.idempotency_key))
         status = await service.get_provider_operation_status(artifact.idempotency_key)
         self.assertEqual(status.state, "dispatching")
         async with self.writer_pool.acquire() as connection:
