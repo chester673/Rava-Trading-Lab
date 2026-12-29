@@ -1063,6 +1063,9 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "rni_finalize_translation_permit",
             "rni_append_rights_decision_v1",
             "rni_revoke_rights_decision_v1",
+            "rni_track_translation_provider_operation_v1",
+            "rni_mark_translation_provider_dispatch_v1",
+            "rni_get_translation_provider_operation_v1",
         }
         async with self.pool.acquire() as connection:
             rows = await connection.fetch(
@@ -1704,6 +1707,21 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dispatched.state, "dispatching")
         with self.assertRaises(PermissionError):
             await service.begin_provider_dispatch(artifact.idempotency_key)
+
+    async def test_revocation_before_provider_dispatch_blocks_dispatch_claim(self):
+        artifact, permit, decision_id, _, _, service, _ = await self._build_consumed_v1_permit_fixture(
+            "story-revoked-before-provider-dispatch"
+        )
+        revoked = await PostgresRightsDecisionStore(self.authority_pool).revoke_decision(
+            decision_id, permit.decision_version,
+            "integration-rights-authority", "pre_dispatch_revocation",
+            f"revoke-{uuid4().hex}",
+        )
+        self.assertTrue(revoked)
+        with self.assertRaises(PermissionError):
+            await service.begin_provider_dispatch(artifact.idempotency_key)
+        status = await service.get_provider_operation_status(artifact.idempotency_key)
+        self.assertEqual(status.state, "claimed")
 
     async def test_translation_writer_uses_status_function_without_table_read_access(self):
         import asyncpg
