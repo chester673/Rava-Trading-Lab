@@ -1,0 +1,94 @@
+"""Least-privilege resolver for immutable, exact RNI source revisions."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
+
+
+class SourceRevisionIntegrityError(RuntimeError):
+    """Raised when a stored source revision fails identity or field validation."""
+
+
+@dataclass(frozen=True)
+class CanonicalSourceRevision:
+    provider_id: str
+    provider_item_id: str
+    source_revision: str
+    source_contract_version: str
+    title_text: str
+    body_text: str
+    title_sha256: str
+    body_sha256: str
+
+
+class PostgresCanonicalSourceResolver:
+    """Read exact title/body fields from the narrow, read-only source view."""
+
+    _QUERY = """
+        SELECT provider_id, provider_item_id, source_revision,
+               record_schema_version, record_provider_id,
+               record_provider_item_id, record_source_revision,
+               source_contract_version, title_text, body_text
+        FROM rni_rights_canonical_source_v1
+        WHERE provider_id = $1
+          AND provider_item_id = $2
+          AND source_revision = $3
+    """
+
+    def __init__(self, pool):
+        self._pool = pool
+
+    async def resolve(
+        self, provider_id: str, provider_item_id: str, source_revision: str
+    ) -> CanonicalSourceRevision | None:
+        for name, value in (
+            ("provider_id", provider_id),
+            ("provider_item_id", provider_item_id),
+            ("source_revision", source_revision),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+
+        async with self._pool.acquire() as connection:
+            row = await connection.fetchrow(
+                self._QUERY, provider_id, provider_item_id, source_revision
+            )
+        if row is None:
+            return None
+
+        expected = {
+            "provider_id": provider_id,
+            "provider_item_id": provider_item_id,
+            "source_revision": source_revision,
+            "record_provider_id": provider_id,
+            "record_provider_item_id": provider_item_id,
+            "record_source_revision": source_revision,
+        }
+        for field, value in expected.items():
+            if row[field] != value:
+                raise SourceRevisionIntegrityError(
+                    f"canonical source identity mismatch: {field}"
+                )
+        if row["record_schema_version"] != "1.0.0":
+            raise SourceRevisionIntegrityError("unsupported stored article schema version")
+        if row["source_contract_version"] != SOURCE_CONTRACT_VERSION:
+            raise SourceRevisionIntegrityError("unsupported canonical source contract version")
+
+        try:
+            fields = canonical_source_fields(row["title_text"], row["body_text"])
+        except (TypeError, ValueError) as exc:
+            raise SourceRevisionIntegrityError(
+                "canonical source revision lacks valid exact title/body fields"
+            ) from exc
+
+        return CanonicalSourceRevision(
+            provider_id=provider_id,
+            provider_item_id=provider_item_id,
+            source_revision=source_revision,
+            source_contract_version=SOURCE_CONTRACT_VERSION,
+            title_text=fields.title_text,
+            body_text=fields.body_text,
+            title_sha256=fields.title_sha256,
+            body_sha256=fields.body_sha256,
+        )
