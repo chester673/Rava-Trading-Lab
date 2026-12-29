@@ -150,6 +150,17 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(authority.acquire_calls, 0)
 
+    async def test_issue_rejects_operation_kind_mismatch_before_database_access(self):
+        authority = _Pool(row={})
+        service, _, _ = self._service(authority=authority)
+        with self.assertRaises(PermissionError):
+            await service.issue(
+                "decision-1", self.operation_id, self.request, self.envelope,
+                operation_kind="human_correction",
+                actor_id="rights-authority", correlation_id="wrong-kind",
+            )
+        self.assertEqual(authority.acquire_calls, 0)
+
     async def test_invalid_attestation_is_rejected_before_permit_database_access(self):
         authority = _Pool(row={})
         service, _, _ = self._service(authority=authority)
@@ -272,6 +283,20 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(PermissionError):
             await service.consume(permit, self.request, self.envelope, operation_id=self.operation_id, operation_kind="provider_translation")
+        self.assertEqual(writer.acquire_calls, 0)
+
+    async def test_consume_rejects_operation_kind_mismatch_before_database_access(self):
+        writer = _Pool(value=True)
+        service, _, _ = self._service(writer=writer)
+        permit = TranslationPermit(
+            str(uuid4()), self.operation_id, "decision-1", 3, self.now,
+            "provider_translation",
+        )
+        with self.assertRaises(PermissionError):
+            await service.consume(
+                permit, self.request, self.envelope,
+                operation_id=self.operation_id, operation_kind="human_correction",
+            )
         self.assertEqual(writer.acquire_calls, 0)
 
     async def test_consume_rejects_invalid_attestation_before_database_access(self):
