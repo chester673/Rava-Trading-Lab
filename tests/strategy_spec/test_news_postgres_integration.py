@@ -87,9 +87,22 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as connection:
             for migration_path in sorted((ROOT / "backend/migrations").glob("*.sql")):
                 await connection.execute(migration_path.read_text())
+            await connection.execute(
+                (ROOT / "backend/ops/rni_translation_roles.sql").read_text()
+            )
+        self.writer_pool = await asyncpg.create_pool(
+            DATABASE_URL, min_size=1, max_size=2,
+            server_settings={"role": "rni_translation_writer"},
+        )
+        self.reader_pool = await asyncpg.create_pool(
+            DATABASE_URL, min_size=1, max_size=2,
+            server_settings={"role": "rni_translation_reader"},
+        )
         self.provider_id = f"integration-{uuid4().hex}"
 
     async def asyncTearDown(self):
+        await self.writer_pool.close()
+        await self.reader_pool.close()
         async with self.pool.acquire() as connection:
             await connection.execute(
                 "DELETE FROM rni_news_translations WHERE provider_id = $1",
@@ -143,7 +156,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     def translation_repository(self):
         return PostgresTranslationRepository(
-            self.pool,
+            self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
         )
 
@@ -154,6 +167,34 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "last_successful_fetch_at": "2026-12-28T00:00:00Z",
             "last_error": None,
         }
+
+
+    async def test_translation_database_roles_separate_private_evidence_from_read_api(self):
+        async with self.reader_pool.acquire() as connection:
+            await connection.fetchval(
+                "SELECT COUNT(provider_id) FROM rni_news_translations"
+            )
+            with self.assertRaises(Exception):
+                await connection.fetchval(
+                    "SELECT rights_attestation FROM rni_news_translations LIMIT 1"
+                )
+            with self.assertRaises(Exception):
+                await connection.execute(
+                    "DELETE FROM rni_news_translations WHERE FALSE"
+                )
+
+        async with self.writer_pool.acquire() as connection:
+            await connection.fetchval(
+                "SELECT rights_attestation FROM rni_news_translations LIMIT 1"
+            )
+            with self.assertRaises(Exception):
+                await connection.execute(
+                    "UPDATE rni_news_translations SET translated_text = NULL WHERE FALSE"
+                )
+            with self.assertRaises(Exception):
+                await connection.execute(
+                    "DELETE FROM rni_news_translations WHERE FALSE"
+                )
 
     async def test_real_database_commits_revision_and_checkpoint(self):
         result = await self.repository.commit_batch(
