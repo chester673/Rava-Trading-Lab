@@ -14,7 +14,7 @@ CREATE OR REPLACE FUNCTION public.rni_finalize_translation_permit(
 RETURNS UUID
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
     v_permit public.rni_translation_permits%ROWTYPE;
