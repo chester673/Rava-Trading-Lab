@@ -199,6 +199,42 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(writer.acquire_calls, 1)
 
+    async def test_provider_operation_status_is_read_only_metadata_and_validated(self):
+        created = datetime.now(timezone.utc)
+        writer = _Pool(row={
+            "operation_id": self.operation_id,
+            "permit_id": uuid4(),
+            "provider_id": "provider",
+            "provider_item_id": "item",
+            "source_revision": "revision-1",
+            "source_title_hash": self.request.source_title_hash,
+            "source_body_hash": self.request.source_body_hash,
+            "target_language": "fa",
+            "state": "dispatching",
+            "created_at": created,
+            "updated_at": created,
+            "finalized_translation_id": None,
+        })
+        service, _, _ = self._service(writer=writer)
+        status = await service.get_provider_operation_status(self.operation_id)
+        self.assertEqual(status.state, "dispatching")
+        self.assertEqual(status.operation_id, self.operation_id)
+        self.assertIsNone(status.finalized_translation_id)
+        self.assertIn("rni_get_translation_provider_operation_v1", writer.connection.calls[0][1])
+
+    async def test_provider_operation_status_rejects_invalid_id_before_database_access(self):
+        writer = _Pool(row=None)
+        service, _, _ = self._service(writer=writer)
+        with self.assertRaises(ValueError):
+            await service.get_provider_operation_status("not-an-operation-id")
+        self.assertEqual(writer.acquire_calls, 0)
+
+    async def test_provider_operation_status_returns_none_when_no_dispatch_was_claimed(self):
+        writer = _Pool(row=None)
+        service, _, _ = self._service(writer=writer)
+        self.assertIsNone(await service.get_provider_operation_status(self.operation_id))
+        self.assertEqual(writer.acquire_calls, 1)
+
     async def test_consume_rejects_operation_mismatch_before_database_access(self):
         writer = _Pool(value=True)
         service, _, _ = self._service(writer=writer)
