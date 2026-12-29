@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import base64
 import json
 import hashlib
 from uuid import UUID
@@ -110,8 +111,16 @@ class PostgresTranslationV1Repository:
             source_language=artifact.source_language,
             target_language=artifact.target_language,
         )
-        canonical_attestation = verify_translation_rights_attestation_v1(
-            envelope, request, self._trusted_public_keys
+        try:
+            signed_payload = json.loads(base64.b64decode(
+                envelope["payload"], validate=True
+            ))
+            operation_kind = signed_payload["predicate"]["scope"]["operation_kind"]
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise PermissionError("translation artifact lacks a signed operation kind") from exc
+        canonical_attestation = verify_translation_rights_attestation_v2(
+            envelope, request, self._trusted_public_keys,
+            operation_kind=operation_kind,
         )
         try:
             translation_id = UUID(artifact.translation_id)
