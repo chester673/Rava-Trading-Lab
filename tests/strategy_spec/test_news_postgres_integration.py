@@ -1128,8 +1128,34 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             recorded_by="integration-test",
             correlation_id=f"future-issued-{uuid4().hex}",
         )
+        store = PostgresRightsDecisionStore(self.authority_pool)
         with self.assertRaises(asyncpg.PostgresError):
-            await PostgresRightsDecisionStore(self.authority_pool).append_decision_version(record)
+            await store.append_decision_version(record)
+
+        expired = RightsDecisionRecord(
+            decision_id=f"expired-issued-{uuid4().hex}",
+            decision_series_id=f"expired-issued-series-{uuid4().hex}",
+            provider_id=self.provider_id,
+            provider_item_id="expired-issued-item",
+            source_revision="rev-1",
+            source_contract_version="rni-canonical-source-v1",
+            source_title_hash="c" * 64,
+            source_body_hash="d" * 64,
+            rights_classification={
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": "unknown", "redistribution": "prohibited",
+            },
+            scope={"action": "translate", "target_language": "fa"},
+            authorization_document_ref="urn:test:license",
+            approver_id="integration-approver",
+            issued_at=now - timedelta(hours=2),
+            expires_at=now - timedelta(hours=1),
+            recorded_by="integration-test",
+            correlation_id=f"expired-issued-{uuid4().hex}",
+        )
+        with self.assertRaises(asyncpg.PostgresError):
+            await store.append_decision_version(expired)
 
     async def test_rights_authority_sql_function_rejects_null_rights_values(self):
         import asyncpg
