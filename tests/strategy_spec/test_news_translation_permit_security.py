@@ -1,0 +1,211 @@
+"""Unit tests for exact, single-use, operation-bound translation permits."""
+import base64
+import hashlib
+import json
+import sys
+import unittest
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "news-intelligence"))
+
+from translation_permit_service import PostgresTranslationPermitService, TranslationPermit
+from translation_v1 import TranslationFieldsRequest
+
+
+class _Connection:
+    def __init__(self, *, row=None, value=True):
+        self.row = row
+        self.value = value
+        self.calls = []
+
+    async def fetchrow(self, query, *args):
+        self.calls.append(("fetchrow", query, args))
+        return self.row
+
+    async def fetchval(self, query, *args):
+        self.calls.append(("fetchval", query, args))
+        return self.value
+
+
+class _Pool:
+    def __init__(self, *, row=None, value=True):
+        self.connection = _Connection(row=row, value=value)
+        self.acquire_calls = 0
+
+    @asynccontextmanager
+    async def acquire(self):
+        self.acquire_calls += 1
+        yield self.connection
+
+
+class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.private = Ed25519PrivateKey.generate()
+        self.public = self.private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        self.keys = {"permit-test-key": self.public}
+        self.now = datetime.now(timezone.utc)
+        self.request = TranslationFieldsRequest(
+            source_id="provider:item",
+            provider_id="provider",
+            provider_item_id="item",
+            source_revision="revision-1",
+            source_title_hash=hashlib.sha256(b"exact title").hexdigest(),
+            source_body_hash=hashlib.sha256(b"exact body").hexdigest(),
+            source_language="en",
+            target_language="fa",
+        )
+        self.envelope = self._attestation()
+        self.operation_id = "a" * 64
+
+    def _attestation(self, *, decision_id="decision-1", title_hash=None):
+        identity = base64.urlsafe_b64encode(json.dumps(
+            ["provider", "item", "revision-1"], separators=(",", ":")
+        ).encode()).decode().rstrip("=")
+        now = self.now
+        statement = {
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": [
+                {"name": f"rni://source/{identity}/title",
+                 "digest": {"sha256": title_hash or self.request.source_title_hash}},
+                {"name": f"rni://source/{identity}/body",
+                 "digest": {"sha256": self.request.source_body_hash}},
+            ],
+            "predicateType": "https://ravatronix.dev/attestations/news-rights/v1",
+            "predicate": {
+                "source_contract_version": "rni-canonical-source-v1",
+                "decision_id": decision_id,
+                "authorization_document_ref": "urn:license:permit-test",
+                "scope": {"action": "translate", "target_language": "fa"},
+                "approver_id": "permit-approver",
+                "issued_at": (now.replace(microsecond=0)).isoformat().replace("+00:00", "Z"),
+                "expires_at": (now.replace(microsecond=0).replace(year=now.year + 1)).isoformat().replace("+00:00", "Z"),
+                "rights_classification": {
+                    "collection": "permitted", "storage": "permitted",
+                    "internal_research": "permitted", "translation": "permitted",
+                    "display": "unknown", "redistribution": "prohibited",
+                },
+                "target_language": "fa",
+            },
+        }
+        payload_type = b"application/vnd.in-toto+json"
+        payload = json.dumps(statement, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        pae = b"DSSEv1 " + str(len(payload_type)).encode() + b" " + payload_type + b" " + str(len(payload)).encode() + b" " + payload
+        return {
+            "payloadType": payload_type.decode(),
+            "payload": base64.b64encode(payload).decode(),
+            "signatures": [{
+                "keyid": "permit-test-key",
+                "sig": base64.b64encode(self.private.sign(pae)).decode(),
+            }],
+        }
+
+    def _service(self, *, authority=None, writer=None, ttl=120):
+        row = {
+            "permit_id": uuid4(),
+            "decision_version": 3,
+            "expires_at": self.now,
+        }
+        authority = authority or _Pool(row=row)
+        writer = writer or _Pool(value=True)
+        return (
+            PostgresTranslationPermitService(
+                authority_pool=authority,
+                writer_pool=writer,
+                trusted_public_keys=self.keys,
+                max_permit_lifetime_seconds=ttl,
+            ),
+            authority,
+            writer,
+        )
+
+    async def test_issue_creates_permit_bound_to_exact_decision_operation_and_hashes(self):
+        service, authority, _ = self._service()
+        permit = await service.issue(
+            "decision-1", self.operation_id, self.request, self.envelope,
+            actor_id="rights-authority", correlation_id="corr-1",
+        )
+        self.assertIsInstance(permit, TranslationPermit)
+        self.assertEqual(permit.operation_id, self.operation_id)
+        self.assertEqual(permit.decision_id, "decision-1")
+        call = authority.connection.calls[0]
+        self.assertIn("rni_issue_translation_permit", call[1])
+        self.assertIn(self.request.source_title_hash, call[2])
+        self.assertIn(self.request.source_body_hash, call[2])
+        self.assertIn(self.operation_id, call[2])
+
+    async def test_invalid_attestation_is_rejected_before_permit_database_access(self):
+        authority = _Pool(row={})
+        service, _, _ = self._service(authority=authority)
+        bad = dict(self.envelope)
+        bad["signatures"] = [{"keyid": "unknown", "sig": "AA=="}]
+        with self.assertRaises(PermissionError):
+            await service.issue(
+                "decision-1", self.operation_id, self.request, bad,
+                actor_id="rights-authority", correlation_id="corr-2",
+            )
+        self.assertEqual(authority.acquire_calls, 0)
+
+    async def test_decision_id_mismatch_is_rejected_before_database_access(self):
+        authority = _Pool(row={})
+        service, _, _ = self._service(authority=authority)
+        with self.assertRaises(PermissionError):
+            await service.issue(
+                "different-decision", self.operation_id, self.request, self.envelope,
+                actor_id="rights-authority", correlation_id="corr-3",
+            )
+        self.assertEqual(authority.acquire_calls, 0)
+
+    async def test_noncanonical_operation_id_and_invalid_ttl_are_rejected(self):
+        service, authority, _ = self._service(ttl=0)
+        with self.assertRaises(ValueError):
+            await service.issue(
+                "decision-1", "not-an-idempotency-key", self.request, self.envelope,
+                actor_id="rights-authority", correlation_id="corr-4",
+            )
+        self.assertEqual(authority.acquire_calls, 0)
+
+    async def test_consume_binds_exact_permit_operation_source_hashes_and_envelope(self):
+        service, _, writer = self._service()
+        permit = TranslationPermit(
+            str(uuid4()), self.operation_id, "decision-1", 3, self.now
+        )
+        result = await service.consume(permit, self.request, self.envelope)
+        self.assertTrue(result)
+        call = writer.connection.calls[0]
+        self.assertIn("rni_consume_translation_permit", call[1])
+        self.assertIn(permit.permit_id, call[2])
+        self.assertIn(self.request.source_title_hash, call[2])
+        self.assertIn(self.request.source_body_hash, call[2])
+
+    async def test_consume_rejects_operation_mismatch_before_database_access(self):
+        writer = _Pool(value=True)
+        service, _, _ = self._service(writer=writer)
+        permit = TranslationPermit(
+            str(uuid4()), "b" * 64, "decision-1", 3, self.now
+        )
+        with self.assertRaises(PermissionError):
+            await service.consume(permit, self.request, self.envelope)
+        self.assertEqual(writer.acquire_calls, 0)
+
+    async def test_consume_rejects_invalid_attestation_before_database_access(self):
+        writer = _Pool(value=True)
+        service, _, _ = self._service(writer=writer)
+        permit = TranslationPermit(
+            str(uuid4()), self.operation_id, "decision-1", 3, self.now
+        )
+        bad = dict(self.envelope)
+        bad["payload"] = "e30="
+        with self.assertRaises(PermissionError):
+            await service.consume(permit, self.request, bad)
+        self.assertEqual(writer.acquire_calls, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
