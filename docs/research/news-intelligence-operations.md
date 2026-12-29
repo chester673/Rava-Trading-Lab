@@ -28,6 +28,15 @@ Migration 0005 is rerunnable. Integration tests apply the migration set against
 a PostgreSQL service. Production deployments still need a migration ledger,
 backup/restore rehearsal, rollback policy and controlled migration identity.
 
+After migration 0006, a DBA must run `backend/ops/rni_translation_roles.sql`
+using a privileged deployment session. It creates three NOLOGIN groups, assigns
+table ownership to the offline schema-owner group, grants INSERT/SELECT only to
+the isolated translation-writer group, and grants the read API SELECT only on
+non-attestation columns. Create separate LOGIN roles for the writer and read API
+and grant each only its matching group; never reuse the migration or schema-owner
+identity for runtime traffic. The integration suite exercises these restrictions
+with PostgreSQL role switching.
+
 ## Read-only API
 
 The embeddable FastAPI factory is `backend/rni_http_api.py`. The current routes
@@ -94,6 +103,10 @@ simulation.
   public-key registry (prefer KMS/HSM-backed Ed25519 signing); keep private keys
   outside Git and PostgreSQL. No production signer or key is configured by this
   PR, so translation remains unavailable until a trusted registry is supplied.
+- Deploy the writer as an isolated service with its own database LOGIN role and
+  only the trusted public-key registry; keep its credentials out of the read API.
+  The database role split reduces accidental/direct writes from other services,
+  but it is not a substitute for signature verification inside the writer.
 - Integrate the API with the real backend identity provider and tenant/source
   authorization policy; test cross-tenant isolation end to end.
 - Add request rate limits, bounded pagination, audit events, metrics, alerting,
