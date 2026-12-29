@@ -78,7 +78,9 @@ class TwoFieldRightsAttestationTests(unittest.TestCase):
         canonical = verify_translation_rights_attestation_v1(
             self.envelope(request), request, self.public_keys, now=self.now
         )
-        self.assertEqual(json.loads(canonical)["predicate"]["source_contract_version"], "rni-canonical-source-v1")
+        envelope = json.loads(canonical)
+        statement = json.loads(base64.b64decode(envelope["payload"]))
+        self.assertEqual(statement["predicate"]["source_contract_version"], "rni-canonical-source-v1")
 
     def test_verifier_rejects_changed_title_or_body_hash(self):
         request = make_request("CPI rose 3.2%", "USD inflation remains elevated.")
