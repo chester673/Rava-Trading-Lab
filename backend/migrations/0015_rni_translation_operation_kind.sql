@@ -227,13 +227,13 @@ BEGIN
        OR v_decision.source_title_hash <> p_source_title_hash
        OR v_decision.source_body_hash <> p_source_body_hash
        OR v_decision.source_contract_version <> 'rni-canonical-source-v1'
-       OR v_decision.scope->>'action' <> 'translate'
-       OR v_decision.scope->>'target_language' <> p_target_language
-       OR v_decision.scope->>'operation_kind' <> p_operation_kind
-       OR v_decision.rights_classification->>'collection' <> 'permitted'
-       OR v_decision.rights_classification->>'storage' <> 'permitted'
-       OR v_decision.rights_classification->>'internal_research' <> 'permitted'
-       OR v_decision.rights_classification->>'translation' <> 'permitted' THEN
+       OR v_decision.scope->>'action' IS DISTINCT FROM 'translate'
+       OR v_decision.scope->>'target_language' IS DISTINCT FROM p_target_language
+       OR v_decision.scope->>'operation_kind' IS DISTINCT FROM p_operation_kind
+       OR v_decision.rights_classification->>'collection' IS DISTINCT FROM 'permitted'
+       OR v_decision.rights_classification->>'storage' IS DISTINCT FROM 'permitted'
+       OR v_decision.rights_classification->>'internal_research' IS DISTINCT FROM 'permitted'
+       OR v_decision.rights_classification->>'translation' IS DISTINCT FROM 'permitted' THEN
         RAISE EXCEPTION 'permit request does not match current rights decision' USING ERRCODE = '42501';
     END IF;
 
