@@ -6,7 +6,7 @@ import json
 import hashlib
 from uuid import UUID
 
-from rights_attestation import verify_translation_rights_attestation_v1
+from rights_attestation import verify_translation_rights_attestation_v2
 from translation_v1 import TranslationFieldsArtifact, TranslationFieldsRequest
 from translation_permit_service import TranslationPermit
 
