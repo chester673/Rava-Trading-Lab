@@ -401,7 +401,11 @@ class RightsAuthorityApiTests(unittest.TestCase):
         self.assertEqual(event["http_status"], 413)
         self.assertEqual(event["reason_code"], "payload_too_large")
         self.assertEqual(event["actor_id"], "person:alice")
-        self.assertEqual(event["correlation_id"], "safe-correlation-1")
+        self.assertRegex(
+            event["correlation_id"],
+            r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        )
+        self.assertNotEqual(event["correlation_id"], "safe-correlation-1")
         self.assertNotIn(secret_marker, repr(event))
         self.assertNotIn("query-secret", repr(event))
         self.assertEqual(len(event["event_id"]), 36)
