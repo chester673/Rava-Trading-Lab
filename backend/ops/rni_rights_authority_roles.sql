@@ -1,3 +1,69 @@
+-- Fail closed on pre-existing role attributes and unsafe membership topology.
+-- Group roles must be NOLOGIN, non-superuser and must not bypass RLS.
+-- Their members may be dedicated LOGIN roles only; group-to-group nesting and
+-- membership administration are rejected before any ownership or grants change.
+DO $$
+DECLARE
+    v_role_name TEXT;
+    v_role RECORD;
+BEGIN
+    FOR v_role_name IN
+        SELECT role_name
+        FROM (VALUES
+            ('rni_schema_owner'),
+            ('rni_translation_writer'),
+            ('rni_translation_reader'),
+            ('rni_rights_source_reader'),
+            ('rni_news_ingestion_writer'),
+            ('rni_rights_authority_writer')
+        ) AS expected(role_name)
+    LOOP
+        SELECT oid, rolcanlogin, rolsuper, rolbypassrls
+        INTO v_role
+        FROM pg_roles
+        WHERE rolname = v_role_name;
+
+        IF FOUND THEN
+            IF v_role.rolcanlogin OR v_role.rolsuper OR v_role.rolbypassrls THEN
+                RAISE EXCEPTION
+                    'unsafe pre-existing RNI privilege role %: expected NOLOGIN, NOSUPERUSER and NOBYPASSRLS',
+                    v_role_name
+                    USING ERRCODE = '42501';
+            END IF;
+
+            IF EXISTS (
+                SELECT 1
+                FROM pg_auth_members membership
+                JOIN pg_roles member_role ON member_role.oid = membership.member
+                WHERE membership.roleid = v_role.oid
+                  AND (
+                      NOT member_role.rolcanlogin
+                      OR member_role.rolsuper
+                      OR member_role.rolbypassrls
+                      OR membership.admin_option
+                  )
+            ) THEN
+                RAISE EXCEPTION
+                    'unsafe or unexpected member of RNI privilege role %',
+                    v_role_name
+                    USING ERRCODE = '42501';
+            END IF;
+
+            IF EXISTS (
+                SELECT 1
+                FROM pg_auth_members membership
+                WHERE membership.member = v_role.oid
+            ) THEN
+                RAISE EXCEPTION
+                    'RNI privilege role % must not be a member of another role',
+                    v_role_name
+                    USING ERRCODE = '42501';
+            END IF;
+        END IF;
+    END LOOP;
+END;
+$$;
+
 -- Run as DBA after migrations 0013, 0014 and 0015 and backend/ops/rni_translation_roles.sql.
 -- The Rights Authority receives SELECT plus narrow SECURITY DEFINER write capabilities.
 DO $$
