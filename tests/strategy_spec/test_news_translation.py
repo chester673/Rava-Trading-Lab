@@ -397,6 +397,33 @@ class NewsTranslationTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(provider.calls, 0)
 
+
+    async def test_translation_requires_collection_storage_and_internal_research_rights(self):
+        source = "USD rose 2.0%."
+        request = make_request(source)
+        required_rights = ("collection", "storage", "internal_research")
+        for required_right in required_rights:
+            for denied_state in ("prohibited", "limited", "unknown", "unverified"):
+                rights = {
+                    "collection": "permitted",
+                    "storage": "permitted",
+                    "internal_research": "permitted",
+                    "translation": "permitted",
+                    "display": "unknown",
+                    "redistribution": "prohibited",
+                }
+                rights[required_right] = denied_state
+                provider = FakeTranslationProvider("USD دو درصد رشد کرد.")
+                with self.subTest(right=required_right, state=denied_state):
+                    with self.assertRaises(PermissionError):
+                        await translate_text(
+                            request, source, provider, self.glossary,
+                            FakeTranslationRepository(), translation_permitted=True,
+                            rights_attestation=self.rights_attestation(request, rights=rights),
+                            trusted_public_keys=self.trusted_keys, now=self.now,
+                        )
+                    self.assertEqual(provider.calls, 0)
+
     async def test_signed_attestation_requires_explicit_translation_permission(self):
         source = "USD rose 2.0%."
         request = make_request(source)
