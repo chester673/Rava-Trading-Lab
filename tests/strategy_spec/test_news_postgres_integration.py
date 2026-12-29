@@ -137,6 +137,11 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=4)
         self.repository = PostgresNewsRepository(self.pool)
         async with self.pool.acquire() as connection:
+            # Migration 0015 evolves the getter's OUT row type. This suite replays
+            # the full migration chain per test, so remove the v2 function first.
+            await connection.execute(
+                "DROP FUNCTION IF EXISTS public.rni_get_translation_provider_operation_v1(TEXT)"
+            )
             for migration_path in sorted((ROOT / "backend/migrations").glob("*.sql")):
                 await connection.execute(migration_path.read_text())
             await connection.execute(
