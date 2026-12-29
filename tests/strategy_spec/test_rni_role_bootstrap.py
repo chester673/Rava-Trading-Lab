@@ -52,6 +52,13 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
             await self.admin.execute(f"DROP OWNED BY {role_name}")
             await self.admin.execute(f"DROP ROLE {role_name}")
 
+    async def _translation_script(self):
+        return await self.admin.execute(
+            (ROOT / "backend" / "ops" / "rni_translation_roles.sql").read_text(
+                encoding="utf-8"
+            )
+        )
+
     async def _authority_script(self):
         return await self.admin.execute(
             (ROOT / "backend" / "ops" / "rni_rights_authority_roles.sql").read_text(
@@ -75,6 +82,24 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(role["rolcanlogin"])
         self.assertFalse(role["rolsuper"])
         self.assertFalse(role["rolbypassrls"])
+
+    async def test_translation_bootstrap_rejects_unapproved_login_member(self):
+        await self.admin.execute("CREATE ROLE rni_test_login LOGIN")
+        await self.admin.execute(
+            "GRANT rni_translation_writer TO rni_test_login"
+        )
+        with self.assertRaises(asyncpg.PostgresError):
+            await self._translation_script()
+
+    async def test_authority_bootstrap_rejects_unapproved_login_member(self):
+        await self.admin.execute(
+            "ALTER ROLE rni_rights_source_reader NOLOGIN"
+        )
+        await self.admin.execute("CREATE ROLE rni_test_login LOGIN")
+        await self.admin.execute(
+            "GRANT rni_rights_source_reader TO rni_test_login"
+        )
+        await self._assert_bootstrap_rejects()
 
     async def test_authority_bootstrap_rejects_preexisting_login_group_role(self):
         await self._assert_bootstrap_rejects()
