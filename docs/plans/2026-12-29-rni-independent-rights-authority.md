@@ -50,7 +50,10 @@
 - Create: news-intelligence/canonical_source_resolver.py
 - Create: tests/strategy_spec/test_news_canonical_source_resolver.py
 - Create: backend/ops/rni_rights_authority_roles.sql
-- Modify: backend/ops/rni_translation_roles.sql
+- Modify: news-intelligence/news_contracts.py
+- Modify: news-intelligence/postgres_repository.py
+- Modify: tests/strategy_spec/test_news_postgres_integration.py
+- Modify: docs/research/rni-independent-rights-authority-architecture.md
 - Modify: docs/research/news-intelligence-operations.md
 
 **Interfaces:**
