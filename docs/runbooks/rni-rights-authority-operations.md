@@ -246,8 +246,9 @@ Production remains blocked until all applicable items are explicitly approved:
 - [ ] Production-like PostgreSQL role-catalogue validation and least-privilege
       grant review.
 - [ ] Migration, backup/restore and forward-fix rehearsal.
-- [ ] Durable metadata-only rejection audit, monitoring, alerting and incident
-      response runbook.
+- [x] Durable metadata-only rejection ledger and restricted append path implemented and CI-verified on PR #14 (migration 0016; CI #1870/#1874).
+- [ ] Production retention policy, independent immutable export, monitoring/alerting,
+      access review and incident-response ownership for the rejection ledger.
 - [ ] Provider-specific idempotency/status reconciliation and ambiguous-outcome
       procedure.
 - [ ] Independent security review and separate explicit release authorization.
