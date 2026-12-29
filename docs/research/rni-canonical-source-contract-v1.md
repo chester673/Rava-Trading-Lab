@@ -15,6 +15,13 @@ Both values must be non-empty Python strings. Missing, null, empty, or non-strin
 
 The canonical bytes for each field are the UTF-8 encoding of that exact string. No trimming, whitespace rewriting, Unicode normalization, HTML cleanup, or concatenation is permitted between canonical source resolution, digest calculation, rights approval, and translation invocation.
 
+For the current stored source record shape, the trusted resolver maps the
+persisted `headline` value byte-for-byte to `title_text` and the persisted
+`body` value byte-for-byte to `body_text`. It must not derive either field
+from a concatenated or reformatted value. If a future provider schema changes
+the field mapping, that mapping requires a new contract version or a separately
+versioned source adapter.
+
 Compute independent lowercase SHA-256 digests:
 
 - `title_sha256 = SHA256(title_text.encode("utf-8"))`
