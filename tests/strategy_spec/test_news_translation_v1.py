@@ -271,7 +271,7 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
                 corrected_title="CPI revised 3.2%",
                 corrected_body="USD inflation remained at 3.2%.",
                 reviewer_id="reviewer-1",now=self.now+timedelta(seconds=2),
-                rights_attestation=self.attestation(),
+                rights_attestation=self.attestation(operation_kind="human_correction"),
                 trusted_public_keys=self.trusted,glossary=self.glossary,
             )
 
