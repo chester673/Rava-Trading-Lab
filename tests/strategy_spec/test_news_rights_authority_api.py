@@ -60,7 +60,6 @@ def permit_payload():
             "source_language": "en",
             "target_language": "fa",
         },
-        "envelope": {"payloadType": "fixture", "payload": "", "signatures": []},
         "operation_kind": "provider_translation",
         "correlation_id": "corr-permit-1",
     }
@@ -78,6 +77,20 @@ class DecisionStore:
     async def revoke_decision(self, decision_id, version, actor_id, reason_code, correlation_id):
         self.revocations.append((decision_id, version, actor_id, reason_code, correlation_id))
         return True
+
+
+class AttestationIssuer:
+    def __init__(self):
+        self.issued = []
+        self.envelope = {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": "authority-generated-payload",
+            "signatures": [{"keyid": "test-key", "sig": "authority-generated-signature"}],
+        }
+
+    async def issue_translation_attestation_v2(self, decision_id, request, *, operation_kind):
+        self.issued.append((decision_id, request, operation_kind))
+        return self.envelope
 
 
 class PermitService:
@@ -99,6 +112,7 @@ class PermitService:
 class RightsAuthorityApiTests(unittest.TestCase):
     def setUp(self):
         self.store = DecisionStore()
+        self.issuer = AttestationIssuer()
         self.permits = PermitService()
         self.principal = {
             "subject_id": "person:alice",
@@ -124,6 +138,7 @@ class RightsAuthorityApiTests(unittest.TestCase):
 
         self.app = create_app(
             self.store,
+            self.issuer,
             self.permits,
             authenticate=authenticate,
             authorize_approver=authorize_approver,
@@ -133,10 +148,10 @@ class RightsAuthorityApiTests(unittest.TestCase):
 
     def test_api_refuses_to_start_without_all_trusted_authorization_dependencies(self):
         with self.assertRaises(ValueError):
-            create_app(self.store, self.permits)
+            create_app(self.store, self.issuer, self.permits)
         with self.assertRaises(ValueError):
             create_app(
-                self.store, self.permits,
+                self.store, self.issuer, self.permits,
                 authenticate=lambda request: self.principal,
                 authorize_approver=lambda principal: True,
             )
@@ -159,6 +174,7 @@ class RightsAuthorityApiTests(unittest.TestCase):
     def test_unauthenticated_decision_write_is_rejected(self):
         app = create_app(
             self.store,
+            self.issuer,
             self.permits,
             authenticate=lambda request: None,
             authorize_approver=lambda principal: True,
@@ -221,7 +237,10 @@ class RightsAuthorityApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201)
         args, kwargs = self.permits.issued[0]
+        self.assertEqual(self.issuer.issued[0][0], "decision-v1")
+        self.assertEqual(self.issuer.issued[0][2], "provider_translation")
         self.assertEqual(args[0], "decision-v1")
+        self.assertEqual(args[3], self.issuer.envelope)
         self.assertEqual(kwargs["actor_id"], "service:rni-authority")
         self.assertEqual(kwargs["operation_kind"], "provider_translation")
         self.assertEqual(response.json()["permit_id"], "permit-1")
