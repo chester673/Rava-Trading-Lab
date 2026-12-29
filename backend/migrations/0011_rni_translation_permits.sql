@@ -303,3 +303,9 @@ $fn$;
 
 REVOKE ALL PRIVILEGES ON TABLE public.rni_rights_authority_policy FROM PUBLIC;
 REVOKE ALL PRIVILEGES ON TABLE public.rni_translation_permits FROM PUBLIC;
+
+
+REVOKE ALL ON FUNCTION public.rni_issue_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,INTEGER,TEXT,TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.rni_guard_translation_permit_update() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.rni_reject_translation_permit_delete() FROM PUBLIC;
