@@ -79,7 +79,7 @@ class PostgresTranslationV1Repository:
     async def get_translation_v1(self, idempotency_key: str):
         async with self._pool.acquire() as connection:
             row = await connection.fetchrow(
-                f"SELECT {_COLUMNS} FROM rni_news_translations "
+                f"SELECT {_COLUMNS} FROM public.rni_news_translations "
                 "WHERE idempotency_key = $1 AND source_contract_version = $2",
                 idempotency_key, "rni-canonical-source-v1",
             )
@@ -200,7 +200,7 @@ class PostgresTranslationV1Repository:
                         "translation-writer", permit.operation_id,
                     )
                 row = await connection.fetchrow(
-                    f"SELECT {_COLUMNS} FROM rni_news_translations "
+                    f"SELECT {_COLUMNS} FROM public.rni_news_translations "
                     "WHERE idempotency_key = $1 AND source_contract_version = $2",
                     artifact.idempotency_key, "rni-canonical-source-v1",
                 )
