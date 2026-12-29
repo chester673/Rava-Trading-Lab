@@ -4,6 +4,7 @@ import hashlib
 
 import pytest
 
+import reproducibility_manifest as manifest_module
 from reproducibility_manifest import (
     CANONICALIZATION_VERSION,
     ManifestCanonicalizationError,
@@ -79,3 +80,168 @@ def test_sha256_requires_exact_bytes():
 def test_canonicalization_version_is_explicit_and_stable():
     assert CANONICALIZATION_VERSION == "rfc8785-jcs-v1"
     assert canonical_json_bytes({"x": 1}, version=CANONICALIZATION_VERSION) == b'{"x":1}'
+
+
+def _manifest_inputs():
+    strategy = {
+        "schema_version": "1.0.0",
+        "identity": {"id": "manifest-test", "name": "Manifest test", "version": 1},
+        "market": {"symbol": "XAUUSD", "timeframe": "M5", "price_basis": "mid"},
+    }
+    bars = [
+        {
+            "symbol": "XAUUSD", "timeframe": "M5",
+            "timestamp": "2026-12-29T10:00:00Z",
+            "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5,
+            "volume": 10.0, "is_closed": True,
+        },
+        {
+            "symbol": "XAUUSD", "timeframe": "M5",
+            "timestamp": "2026-12-29T10:05:00+00:00",
+            "open": 100.5, "high": 102.0, "low": 100.0, "close": 101.5,
+            "volume": 12.0, "is_closed": True,
+        },
+    ]
+    dataset = {
+        "dataset_id": "dataset-001",
+        "source_kind": "api_payload",
+        "provider": None,
+        "source_name": None,
+        "source_revision": None,
+        "source_artifact_sha256": None,
+        "symbol": "XAUUSD",
+        "timeframe": "M5",
+        "timestamp_policy": "offset-aware ISO-8601 normalized to UTC",
+        "bar_order_policy": "oldest-to-newest",
+        "closed_bar_policy": "completed bars only",
+        "price_basis": "mid",
+        "calendar_timezone": "UTC",
+        "session_calendar_id": None,
+    }
+    engine = {
+        "engine_name": "rava-backtest-engine",
+        "engine_version": "1.0.0",
+        "engine_source_commit": "1" * 40,
+        "engine_tree_sha256": "2" * 64,
+        "application_build_digest": None,
+        "adapter_version": "backend-adapter-1",
+    }
+    runtime = {
+        "python_version": "3.12.16",
+        "implementation": "CPython",
+        "platform_system": "Linux",
+        "platform_release": "test-kernel",
+        "machine_architecture": "x86_64",
+        "dependency_lock_sha256": "3" * 64,
+        "dependency_lock_ref": "requirements.lock",
+        "container_image_digest": None,
+        "locale": "C.UTF-8",
+        "timezone": "UTC",
+        "randomness_policy": "not_used",
+    }
+    execution = {
+        "initial_balance": 10000.0,
+        "account_currency": "USD",
+        "point_size": 0.01,
+        "cost_model": {
+            "spread_price": 0.2, "slippage_price_per_side": 0.05,
+            "commission_per_lot_per_side": 3.0,
+            "price_value_per_unit_per_lot": 100.0,
+            "minimum_lot": 0.01, "lot_step": 0.01, "maximum_lot": 10.0,
+        },
+        "risk_sizing": {"method": "fixed_lot", "fixed_lot": 0.1},
+        "price_basis": "mid",
+        "trade_start_time": None,
+        "split_timestamp": None,
+        "warmup_policy": "engine-v1-first-bar-context",
+        "session_timezone": None,
+        "session_calendar_id": None,
+        "engine_behavior": {
+            "entry": "next_bar_open",
+            "ambiguous_ohlc": "stop_first",
+            "end_of_data": "liquidate_at_final_close",
+        },
+    }
+    validation = {
+        "strategy_validator_version": "1.0.0",
+        "market_data_validator_version": "1.0.0",
+        "strategy_valid": True,
+        "bars_valid": True,
+        "warnings": [],
+    }
+    return {
+        "run_id": "6d2f2d2e-4a89-4c31-9c58-6d9b0f7a1001",
+        "created_at": "2026-12-29T10:10:00Z",
+        "strategy_snapshot": strategy,
+        "strategy_snapshot_ref": "strategy-snapshot-001",
+        "dataset_metadata": dataset,
+        "bars": bars,
+        "dataset_snapshot_ref": "bars-snapshot-001",
+        "engine": engine,
+        "runtime": runtime,
+        "execution": execution,
+        "validation": validation,
+    }
+
+
+def _builder():
+    builder = getattr(manifest_module, "build_manifest", None)
+    assert callable(builder), "build_manifest behavior is not implemented"
+    return builder
+
+
+def test_build_manifest_binds_exact_strategy_and_normalized_bars():
+    inputs = _manifest_inputs()
+    original_strategy = dict(inputs["strategy_snapshot"])
+    manifest = _builder()(**inputs)
+
+    assert manifest["strategy"]["specification_sha256"] == canonical_sha256(
+        inputs["strategy_snapshot"]
+    )
+    assert manifest["strategy"]["snapshot_ref"] == "strategy-snapshot-001"
+    assert manifest["dataset"]["canonical_bars_sha256"]
+    assert manifest["dataset"]["snapshot_ref"] == "bars-snapshot-001"
+    assert manifest["dataset"]["bar_count"] == 2
+    assert manifest["dataset"]["first_timestamp_utc"] == "2026-12-29T10:00:00Z"
+    assert manifest["dataset"]["last_timestamp_utc"] == "2026-12-29T10:05:00Z"
+    assert manifest["reproducibility"]["input_sha256"]
+    assert inputs["strategy_snapshot"] == original_strategy
+
+
+def test_build_manifest_rejects_duplicate_or_out_of_order_bars():
+    inputs = _manifest_inputs()
+    inputs["bars"] = [inputs["bars"][1], inputs["bars"][0]]
+
+    with pytest.raises(ValueError, match="chronological"):
+        _builder()(**inputs)
+
+
+def test_replayability_requires_resolvable_engine_and_dependency_pins():
+    inputs = _manifest_inputs()
+    inputs["runtime"]["dependency_lock_sha256"] = None
+    inputs["runtime"]["dependency_lock_ref"] = None
+
+    manifest = _builder()(**inputs)
+
+    assert manifest["reproducibility"]["status"] == "incomplete"
+
+    complete = _builder()(**_manifest_inputs())
+    assert complete["reproducibility"]["status"] == "replayable"
+
+
+def test_finalize_manifest_is_immutable_and_hashes_the_final_result():
+    manifest = _builder()(**_manifest_inputs())
+    original = canonical_json_bytes(manifest)
+    result_digest = "a" * 64
+
+    finalize = getattr(manifest_module, "finalize_manifest", None)
+    assert callable(finalize), "finalize_manifest behavior is not implemented"
+    finalized = finalize(
+        manifest, execution_state="succeeded", result_digest=result_digest
+    )
+
+    assert canonical_json_bytes(manifest) == original
+    assert finalized["execution_state"] == "succeeded"
+    assert finalized["artifacts"]["result_sha256"] == result_digest
+    assert len(finalized["artifacts"]["manifest_sha256"]) == 64
+    assert finalized["artifacts"]["manifest_sha256"] != result_digest
