@@ -200,11 +200,16 @@ class PostgresTranslationPermitService:
             raise PermissionError("provider dispatch capability is unavailable")
         if not isinstance(operation_id, str) or not _OPERATION_ID.fullmatch(operation_id):
             raise ValueError("operation_id must be a lowercase SHA-256 idempotency key")
-        async with self._writer_pool.acquire() as connection:
-            result = await connection.fetchval(
-                "SELECT public.rni_mark_translation_provider_dispatch_v1($1::text)",
-                operation_id,
-            )
+        try:
+            async with self._writer_pool.acquire() as connection:
+                result = await connection.fetchval(
+                    "SELECT public.rni_mark_translation_provider_dispatch_v1($1::text)",
+                    operation_id,
+                )
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) == "42501":
+                raise PermissionError("provider dispatch is not authorized") from exc
+            raise
         if result is not True:
             raise PermissionError("provider dispatch was already claimed or permit is not consumed")
         return True
