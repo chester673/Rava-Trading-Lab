@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from rights_attestation import source_subject_name, verify_translation_rights_attestation
-from rights_authority import RightsAttestationIssuer
+from rights_authority import RightsAttestationIssuer, RightsSignature
 from translation import TranslationRequest
 
 
@@ -41,12 +41,6 @@ class CanonicalSourceRevision:
     provider_item_id: str
     revision_id: str
     source_text: str
-
-
-@dataclass(frozen=True)
-class SignatureResult:
-    key_id: str
-    signature: bytes
 
 
 class FakeDecisionStore:
@@ -81,7 +75,7 @@ class Ed25519TestSigner:
 
     async def sign_dsse_pae(self, message):
         self.calls.append(message)
-        return SignatureResult("test-authority-key", self.private_key.sign(message))
+        return RightsSignature("test-authority-key", self.private_key.sign(message))
 
 
 class RightsAttestationIssuerTests(unittest.IsolatedAsyncioTestCase):
