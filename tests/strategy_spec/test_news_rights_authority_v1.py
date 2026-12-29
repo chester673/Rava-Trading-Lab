@@ -41,6 +41,7 @@ class Source:
     revision_id: str
     title_text: str
     body_text: str
+    source_contract_version: str = "rni-canonical-source-v1"
 
 
 class Store:
@@ -116,6 +117,36 @@ class RightsAuthorityV1Tests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await issuer.issue_translation_attestation_v1("decision-1", request, now=now)
         self.assertEqual(signer.calls, 0)
+
+
+    async def test_issuer_rejects_source_with_unapproved_contract_marker(self):
+        now = datetime(2026, 12, 29, 3, 0, tzinfo=timezone.utc)
+        fields = canonical_source_fields("Title", "Approved body")
+        decision = Decision(
+            "decision-1", "approved", "provider", "story", "rev-1",
+            "rni-canonical-source-v1", fields.title_sha256, fields.body_sha256,
+            "urn:license:1", "approver-1",
+            (now-timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
+            (now+timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+            {"action":"translate","target_language":"fa"},
+            {"collection":"permitted","storage":"permitted","internal_research":"permitted",
+             "translation":"permitted","display":"unknown","redistribution":"prohibited"},
+        )
+        request = type("Request", (), {
+            "provider_id":"provider", "provider_item_id":"story", "source_revision":"rev-1",
+            "source_title_hash":fields.title_sha256, "source_body_hash":fields.body_sha256,
+            "target_language":"fa",
+        })()
+        signer = Signer()
+        source = Source(
+            "provider", "story", "rev-1", "Title", "Approved body",
+            source_contract_version="legacy-unmarked",
+        )
+        issuer = RightsAttestationIssuer(Store(decision), Resolver(source), signer)
+        with self.assertRaises(PermissionError):
+            await issuer.issue_translation_attestation_v1("decision-1", request, now=now)
+        self.assertEqual(signer.calls, 0)
+
 
 
 if __name__ == "__main__":
