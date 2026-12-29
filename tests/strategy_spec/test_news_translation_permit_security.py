@@ -179,7 +179,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         permit = TranslationPermit(
             str(uuid4()), self.operation_id, "decision-1", 3, self.now
         )
-        result = await service.consume(permit, self.request, self.envelope)
+        result = await service.consume(permit, self.request, self.envelope, operation_id=self.operation_id)
         self.assertTrue(result)
         call = writer.connection.calls[0]
         self.assertIn("rni_consume_translation_permit", call[1])
@@ -206,7 +206,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         bad = dict(self.envelope)
         bad["payload"] = "e30="
         with self.assertRaises(PermissionError):
-            await service.consume(permit, self.request, bad)
+            await service.consume(permit, self.request, bad, operation_id=self.operation_id)
         self.assertEqual(writer.acquire_calls, 0)
 
 
