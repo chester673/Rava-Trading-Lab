@@ -1,4 +1,4 @@
--- Run once as a PostgreSQL DBA after migration 0006.
+-- Run once as a PostgreSQL DBA after migration 0007.
 -- This is deployment bootstrap, not an application migration.
 -- Keep all LOGIN credentials separate; these are NOLOGIN privilege groups.
 
