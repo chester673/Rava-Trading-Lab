@@ -46,21 +46,22 @@
 ### Task 2: Immutable source resolver and database-enforced source protection
 
 **Files:**
-- Create: backend/migrations/0010_rni_source_revision_immutability.sql
-- Create: news-intelligence/postgres_source_resolver.py
-- Create: tests/strategy_spec/test_news_postgres_source_resolver.py
+- Create: backend/migrations/0010_rni_canonical_source_view.sql
+- Create: news-intelligence/canonical_source_resolver.py
+- Create: tests/strategy_spec/test_news_canonical_source_resolver.py
+- Create: backend/ops/rni_rights_authority_roles.sql
 - Modify: backend/ops/rni_translation_roles.sql
 - Modify: docs/research/news-intelligence-operations.md
 
 **Interfaces:**
 - Consumes: CanonicalSourceResolver.get_exact_source_revision(provider_id, provider_item_id, revision_id); canonical_source_fields(title_text, body_text).
-- Produces: PostgreSQL resolver implementing the exact protocol and NOLOGIN group rni_source_resolver.
+- Produces: PostgreSQL resolver over the narrow view and NOLOGIN group rni_rights_source_reader. Ingestion explicitly stamps rni-canonical-source-v1; legacy rows without that marker remain inaccessible to attestation.
 
-- [ ] **Step 1: Add failing tests.** Test exact composite-key selection; mismatched row identity; missing/null/empty/non-string headline/body; title-only/body-only digest changes; byte preservation of whitespace/Unicode; no latest-revision fallback; resolver cannot write source/translation tables; runtime UPDATE/DELETE is rejected.
+- [ ] **Step 1: Add failing tests.** Test exact composite-key selection; mismatched row identity; missing/null/empty/non-string headline/body; title-only/body-only digest changes; byte preservation of whitespace/Unicode; legacy unversioned rows are excluded; no latest-revision fallback; resolver can read only the canonical view; runtime UPDATE/DELETE/TRUNCATE is rejected.
 - [ ] **Step 2: Verify failure.** Run: python -m unittest tests.strategy_spec.test_news_postgres_source_resolver -v. Expected: resolver/migration/role behavior is absent; correct scaffolding errors before evaluating behavioral red.
-- [ ] **Step 3: Implement.** Query by all three primary-key fields, compare identity columns, map headline/body exactly and return immutable values. Add UPDATE/DELETE trigger. Grant resolver SELECT only on minimum source columns; no ledger or signer access.
+- [ ] **Step 3: Implement.** Query the security-barrier view by all three primary-key fields, compare indexed and JSON record identities, require the explicit v1 marker, map headline/body exactly and return immutable values. Add UPDATE/DELETE/TRUNCATE triggers. Grant source-reader SELECT only on the narrow view; no base-table, ledger or signer access. Update ingestion to persist the v1 marker for newly normalized exact source text.
 - [ ] **Step 4: Verify pass.** Run focused unittest. Expected: identity, exact-byte, fail-closed and privilege-denial tests pass.
-- [ ] **Step 5: Integration.** Run PostgreSQL migration and role-switching tests. Expected: ingestion can insert via its dedicated role; resolver reads but cannot write; runtime UPDATE/DELETE fails.
+- [ ] **Step 5: Integration.** Run PostgreSQL migration and role-switching tests. Expected: ingestion writes versioned immutable snapshots; resolver reads the view but cannot read the base table or write; legacy unversioned rows are excluded; runtime UPDATE/DELETE/TRUNCATE fails.
 - [ ] **Step 6: Commit.** git add the five task files; git commit -m "feat(rni): enforce immutable canonical source resolution".
 
 ### Task 3: KMS/HSM signer contract and independently verified adapter
