@@ -13,7 +13,8 @@ from rights_decision_store import RightsDecisionRecord, validate_rights_decision
 def valid_record(**overrides):
     now = datetime(2026, 12, 29, 3, 0, tzinfo=timezone.utc)
     values = dict(
-        decision_id="decision-1",
+        decision_id="decision-version-1",
+        decision_series_id="decision-series-1",
         provider_id="provider",
         provider_item_id="item-1",
         source_revision="revision-1",
