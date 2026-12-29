@@ -85,7 +85,7 @@ The rni_rights_source_reader NOLOGIN group receives SELECT only on the security-
 
 Introduce separate NOLOGIN groups:
 - rni_news_ingestion_writer: SELECT/INSERT on immutable source revisions, SELECT/INSERT/UPDATE on provider checkpoint state, and INSERT on quarantine. No UPDATE/DELETE/TRUNCATE on source revisions.
-- rni_rights_authority_writer: versioned decision/current-state/event writes and EXECUTE on permit issuance only; no translation writes, permit-table access or signer secrets.
+- rni_rights_authority_writer: SELECT on the immutable decision ledger/current projection and EXECUTE on the narrow append/revoke/permit-issuance SECURITY DEFINER functions only; no direct ledger, projection, event, sequence or permit-table writes/reads, no translation writes and no signer secrets. The functions atomically append decision facts, update the current projection and append audit events.
 - rni_rights_source_reader: SELECT on the narrow canonical source view only; no direct base-table access.
 - rni_translation_writer: required translation metadata reads and EXECUTE on consume/finalize functions only; no direct ledger/source writes, permit-table reads or direct translation INSERT.
 - rni_translation_reader: existing public column allowlist only; no attestation or ledger access.
