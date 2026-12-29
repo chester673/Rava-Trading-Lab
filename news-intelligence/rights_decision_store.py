@@ -70,6 +70,7 @@ def validate_rights_decision(record: RightsDecisionRecord) -> None:
         or scope.get("action") != "translate"
         or not isinstance(scope.get("target_language"), str)
         or not scope["target_language"].strip()
+        or not isinstance(scope.get("operation_kind"), str)
         or scope.get("operation_kind") not in _OPERATION_KINDS
     ):
         raise ValueError(
