@@ -130,7 +130,10 @@ runtime role (INSERT/SELECT), and a read-only API role whose column grants exclu
 `rights_attestation`. Use separate LOGIN credentials for the two runtime roles;
 never run either service as table owner or superuser. The `RightsAttestationIssuer` retrieves approved decisions and canonical source
 revisions through injected adapters, recomputes the source digest, and delegates
-DSSE signing to an injected signer. The writer repository re-verifies the signed
+DSSE signing to an injected signer. The resolver must return the exact UTF-8 text
+string passed to translation; do not trim, normalize Unicode or rewrite whitespace
+between hashing and translation. If headline and body are combined, version that
+composition as part of the source-text contract. The writer repository re-verifies the signed
 DSSE envelope against its injected trusted public-key registry before opening a
 database connection. The database role split does not
 cryptographically validate signatures itself; protecting the writer credential
