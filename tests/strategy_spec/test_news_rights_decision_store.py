@@ -299,3 +299,39 @@ class RightsDecisionSnapshotTests(unittest.IsolatedAsyncioTestCase):
         persisted_scope = json.loads(insert_args[10])
         self.assertEqual(persisted_rights["translation"], "permitted")
         self.assertEqual(persisted_scope["target_language"], "fa")
+
+class _CaptureQueryConnection:
+    def __init__(self):
+        self.query = None
+
+    async def fetchrow(self, query, *args):
+        self.query = query
+        return None
+
+
+class _CaptureQueryAcquire:
+    def __init__(self, connection):
+        self.connection = connection
+
+    async def __aenter__(self):
+        return self.connection
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+class _CaptureQueryPool:
+    def __init__(self):
+        self.connection = _CaptureQueryConnection()
+
+    def acquire(self):
+        return _CaptureQueryAcquire(self.connection)
+
+
+class RightsDecisionQueryQualificationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_current_projection_lookup_is_schema_qualified(self):
+        from rights_decision_store import PostgresRightsDecisionStore
+
+        pool = _CaptureQueryPool()
+        await PostgresRightsDecisionStore(pool).get_approved_decision("decision-1")
+        self.assertIn("JOIN public.rni_rights_decision_current", pool.connection.query)
