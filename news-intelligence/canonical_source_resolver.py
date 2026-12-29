@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 from source_contract import SOURCE_CONTRACT_VERSION, canonical_source_fields
 
@@ -30,19 +31,22 @@ class CanonicalSourceRevision:
 class PostgresCanonicalSourceResolver:
     """Read exact title/body fields from the narrow, read-only source view."""
 
-    _QUERY = """
+    _QUERY_TEMPLATE = """
         SELECT provider_id, provider_item_id, source_revision,
                record_schema_version, record_provider_id,
                record_provider_item_id, record_source_revision,
                source_contract_version, title_text, body_text
-        FROM public.rni_rights_canonical_source_v1
+        FROM "{schema}".rni_rights_canonical_source_v1
         WHERE provider_id = $1
           AND provider_item_id = $2
           AND source_revision = $3
     """
 
-    def __init__(self, pool):
+    def __init__(self, pool, *, schema: str = "public"):
+        if not isinstance(schema, str) or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", schema) is None:
+            raise ValueError("schema must be a simple PostgreSQL identifier")
         self._pool = pool
+        self._query = self._QUERY_TEMPLATE.format(schema=schema)
 
     async def get_exact_source_revision(
         self, provider_id: str, provider_item_id: str, revision_id: str
@@ -63,7 +67,7 @@ class PostgresCanonicalSourceResolver:
 
         async with self._pool.acquire() as connection:
             row = await connection.fetchrow(
-                self._QUERY, provider_id, provider_item_id, source_revision
+                self._query, provider_id, provider_item_id, source_revision
             )
         if row is None:
             return None
