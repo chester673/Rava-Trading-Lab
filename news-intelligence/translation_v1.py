@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -244,6 +245,22 @@ async def append_human_correction_fields(
     attestation_json = verify_translation_rights_attestation_v1(
         rights_attestation, request, trusted_public_keys, now=now
     )
+    if not isinstance(previous.rights_attestation_json, str):
+        raise PermissionError("previous artifact has no auditable rights attestation")
+    try:
+        previous_envelope = json.loads(previous.rights_attestation_json)
+        previous_statement = json.loads(base64.b64decode(previous_envelope["payload"], validate=True))
+        new_envelope = json.loads(attestation_json)
+        new_statement = json.loads(base64.b64decode(new_envelope["payload"], validate=True))
+        previous_predicate = previous_statement["predicate"]
+        new_predicate = new_statement["predicate"]
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise PermissionError("could not establish prior and current rights decision lineage") from exc
+    if (
+        new_predicate.get("decision_id") == previous_predicate.get("decision_id")
+        or new_predicate.get("issued_at") == previous_predicate.get("issued_at")
+    ):
+        raise PermissionError("human correction requires a new rights decision and attestation")
     if (
         not isinstance(corrected_title, str) or not corrected_title.strip()
         or not isinstance(corrected_body, str) or not corrected_body.strip()
