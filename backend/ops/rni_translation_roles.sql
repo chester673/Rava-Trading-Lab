@@ -16,7 +16,8 @@ BEGIN
 END;
 $$;
 
-GRANT USAGE, CREATE ON SCHEMA public TO rni_schema_owner;
+-- The SECURITY DEFINER owner needs name resolution, not schema object creation.
+GRANT USAGE ON SCHEMA public TO rni_schema_owner;
 ALTER TABLE public.rni_news_translations OWNER TO rni_schema_owner;
 
 REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations FROM PUBLIC;
