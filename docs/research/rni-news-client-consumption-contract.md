@@ -118,19 +118,16 @@ Impact estimates and reactions may be shown only with their evidence, uncertaint
 
 ## 10. API evolution required before client implementation
 
-Before a production client relies on this contract, the API should provide or formally document:
+The lineage-aware v2 read endpoint now supplies per-lineage heads and fail-closed eligibility metadata. Before a production client relies on it, the remaining requirements are:
 
-1. a versioned response envelope that carries exact article identity and the independent rights projection;
-2. a deterministic translation eligibility/status projection with field-specific quality and review states;
-3. a documented publication review policy and accepted review-state allowlist;
-4. an explicit provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
-5. cache/offline retention semantics and rights expiry behavior;
-6. a documented engine/glossary preference policy before automatic selection across multiple eligible lineages; revision numbers across different engine/glossary lineages must not be compared as one global sequence;
-7. provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
-8. cache/offline retention semantics and rights expiry behavior;
-9. contract/schema tests covering rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, suppressed newest artifacts, and source fallback.
+1. an approved engine/glossary preference policy before automatic selection among multiple eligible lineages; response order is not preference;
+2. a documented publication review policy and accepted review-state allowlist. The current v2 endpoint conservatively exposes a candidate only when both title and body are human-reviewed;
+3. a provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
+4. cache/offline retention semantics and rights-expiry behavior;
+5. contract/schema tests on the exact release commit, including rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, broken lineage, suppressed newest heads, unattributed artifacts, and source fallback.
 
-Until those items are implemented and tested, clients must use the existing separate read operations conservatively and must not invent missing status information.
+If an artifact cannot be assigned to a trustworthy lineage, the v2 response blocks every candidate for that source revision. Clients must honor selection_blocked and must not invent missing status information.
+
 
 ## 11. Release gates
 
