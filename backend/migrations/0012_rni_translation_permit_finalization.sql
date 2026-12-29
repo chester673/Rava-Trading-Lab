@@ -184,6 +184,7 @@ BEGIN
           FROM public.rni_news_translations
          WHERE translation_id = v_permit.translation_id;
         IF NOT FOUND
+           OR v_existing.translation_id IS DISTINCT FROM (p_artifact->>'translation_id')::UUID
            OR v_existing.idempotency_key <> p_operation_id
            OR v_existing.provider_id <> v_permit.provider_id
            OR v_existing.provider_item_id <> v_permit.provider_item_id
@@ -248,6 +249,7 @@ BEGIN
         SELECT * INTO v_existing FROM public.rni_news_translations
          WHERE idempotency_key = p_operation_id FOR UPDATE;
         IF NOT FOUND
+           OR v_existing.translation_id IS DISTINCT FROM (p_artifact->>'translation_id')::UUID
            OR v_existing.source_id <> p_artifact->>'source_id'
            OR v_existing.provider_id <> v_permit.provider_id
            OR v_existing.provider_item_id <> v_permit.provider_item_id
