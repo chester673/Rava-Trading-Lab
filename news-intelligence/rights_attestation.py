@@ -144,8 +144,18 @@ def verify_translation_rights_attestation(
                for value in rights.values())
     ):
         raise PermissionError("rights classification is incomplete or invalid")
-    if rights["translation"] != "permitted":
-        raise PermissionError("source revision is not explicitly permitted for translation")
+    required_for_internal_translation = (
+        "collection", "storage", "internal_research", "translation",
+    )
+    denied = [
+        right for right in required_for_internal_translation
+        if rights[right] != "permitted"
+    ]
+    if denied:
+        raise PermissionError(
+            "source revision lacks explicit permission for internal translation: "
+            + ", ".join(denied)
+        )
     issued = _parse_time(predicate["issued_at"], "issued_at")
     expires = _parse_time(predicate["expires_at"], "expires_at")
     current = now or datetime.now(timezone.utc)
