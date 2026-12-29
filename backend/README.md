@@ -52,6 +52,12 @@ PostgreSQL persistence is provided by
 Apply migrations in lexical order:
 - `0001_news_intelligence.sql` — source revisions, provider state and quarantine.
 - `0002_news_translations.sql` — append-only translation artifacts.
+- `0003_news_instruments.sql` — canonical instruments and relevance.
+- `0004_news_impact_reactions.sql` — impact and reaction snapshots.
+- `0005_translation_source_identity.sql` — exact source identity and revision FK.
+- `0006_translation_rights_attestation.sql` — signed rights evidence.
+- `0007_translation_attestation_shape.sql` — DSSE envelope shape constraint.
+- `0008_translation_title_body_contract.sql` — independent title/body fields.
 
 The legacy translation columns preserve the original single-text source
 hash and translated text for historical records. Migration
