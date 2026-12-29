@@ -1065,6 +1065,50 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "SELECT has_schema_privilege('rni_schema_owner', 'public', 'CREATE')"
             ))
 
+    async def test_rights_authority_sql_function_rejects_null_rights_values(self):
+        import asyncpg
+
+        now = datetime.now(timezone.utc)
+        record = RightsDecisionRecord(
+            decision_id=f"sql-invalid-rights-{uuid4().hex}",
+            decision_series_id=f"sql-invalid-series-{uuid4().hex}",
+            provider_id=self.provider_id,
+            provider_item_id="sql-invalid-rights-item",
+            source_revision="rev-1",
+            source_contract_version="rni-canonical-source-v1",
+            source_title_hash="a" * 64,
+            source_body_hash="b" * 64,
+            rights_classification={
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": None, "redistribution": "prohibited",
+            },
+            scope={"action": "translate", "target_language": "fa"},
+            authorization_document_ref="urn:test:license",
+            approver_id="integration-approver",
+            issued_at=now,
+            expires_at=now + timedelta(hours=1),
+            recorded_by="integration-test",
+            correlation_id=f"invalid-rights-{uuid4().hex}",
+        )
+        async with self.authority_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.PostgresError):
+                await connection.fetchval(
+                    """
+                    SELECT public.rni_append_rights_decision_v1(
+                        $1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,
+                        $11,$12,$13,$14,$15,$16
+                    )
+                    """,
+                    record.decision_id, record.decision_series_id,
+                    record.provider_id, record.provider_item_id, record.source_revision,
+                    record.source_contract_version, record.source_title_hash,
+                    record.source_body_hash, json.dumps(dict(record.rights_classification)),
+                    json.dumps(dict(record.scope)), record.authorization_document_ref,
+                    record.approver_id, record.issued_at, record.expires_at,
+                    record.recorded_by, record.correlation_id,
+                )
+
     async def test_rights_authority_role_cannot_mutate_ledger_or_current_projection_directly(self):
         import asyncpg
 
