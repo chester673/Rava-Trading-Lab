@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from glossary import Glossary
-from translation_v1 import TranslationFieldsRequest, TranslationPair, translate_fields
+from translation_v1 import (TranslationFieldsRequest, TranslationPair, translate_fields, append_human_correction_fields)
 
 
 class Provider:
@@ -113,6 +113,45 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
                 trusted_public_keys=self.trusted,now=self.now,
             )
         self.assertEqual(provider.calls,[])
+
+
+    async def test_human_correction_requires_fresh_two_field_rights_and_preserves_lineage(self):
+        repo=Repository()
+        provider=Provider(TranslationPair("CPI 3.2%","USD inflation 3.2%"))
+        previous=await translate_fields(
+            self.request,self.title,self.body,provider,self.glossary,repo,
+            translation_permitted=True,rights_attestation=self.attestation(),
+            trusted_public_keys=self.trusted,now=self.now,
+        )
+        corrected=await append_human_correction_fields(
+            repo,previous,title_text=self.title,body_text=self.body,
+            corrected_title="CPI revised 3.2%",
+            corrected_body="USD inflation remained at 3.2%.",
+            reviewer_id="reviewer-1",now=self.now,
+            rights_attestation=self.attestation(),trusted_public_keys=self.trusted,
+            glossary=self.glossary,
+        )
+        self.assertEqual(corrected.revision,2)
+        self.assertEqual(corrected.supersedes_translation_id,previous.translation_id)
+        self.assertEqual(corrected.title_review_status,"human_reviewed")
+        self.assertEqual(corrected.body_review_status,"human_reviewed")
+
+    async def test_human_correction_cannot_inherit_prior_attestation(self):
+        previous=await translate_fields(
+            self.request,self.title,self.body,
+            Provider(TranslationPair("CPI 3.2%","USD inflation 3.2%")),
+            self.glossary,Repository(),translation_permitted=True,
+            rights_attestation=self.attestation(),trusted_public_keys=self.trusted,now=self.now,
+        )
+        with self.assertRaises(PermissionError):
+            await append_human_correction_fields(
+                Repository(),previous,title_text=self.title,body_text=self.body,
+                corrected_title="CPI revised 3.2%",
+                corrected_body="USD inflation remained at 3.2%.",
+                reviewer_id="reviewer-1",now=self.now,
+                rights_attestation=None,trusted_public_keys=self.trusted,
+                glossary=self.glossary,
+            )
 
 
 if __name__ == "__main__":
