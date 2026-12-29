@@ -249,7 +249,7 @@ class CanonicalSourceResolverPostgresTests(unittest.IsolatedAsyncioTestCase):
                         "WHERE provider_id = $1 AND provider_item_id = $2",
                         "provider-db", "item-db",
                     )
-                    self.assertEqual(row["title_text"], "  Gold rises\\n")
+                    self.assertEqual(row["title_text"], "  Gold rises\n")
                     with self.assertRaises(self.asyncpg.InsufficientPrivilegeError):
                         await connection.fetchval("SELECT count(*) FROM rni_news_revisions")
                 finally:
