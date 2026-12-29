@@ -105,13 +105,21 @@ simulation.
 
 ## Security and operations still required before production
 
+- `news-intelligence/rights_authority.py` now provides the issuer boundary: it
+  retrieves an approved decision from an injected trusted decision store, fetches
+  the exact revision through an injected canonical source resolver, recomputes the
+  source-text SHA-256, validates scope/rights/expiry, and signs DSSE PAE through an
+  injected signer. Tests use an ephemeral Ed25519 signer only; no private key is
+  shipped in this repository.
 - Establish an independent rights-decision/signing authority and production
   public-key registry (prefer KMS/HSM-backed Ed25519 signing); keep private keys
   outside Git and PostgreSQL. The signer must resolve the canonical provider/item/
   revision from the trusted source store and compute the exact source-text digest
   itself; it must never sign a caller-supplied hash without independently checking
   the underlying revision. No production signer or key is configured by this PR,
-  so translation remains unavailable until a trusted registry is supplied.
+  so translation remains unavailable until a trusted registry is supplied. Production
+  decision-store, canonical-source resolver and KMS signer adapters remain to be
+  provisioned and integrated.
 - Deploy the writer as an isolated service with its own database LOGIN role and
   only the trusted public-key registry; keep its credentials out of the read API.
   The database role split reduces accidental/direct writes from other services,
