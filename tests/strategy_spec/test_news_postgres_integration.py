@@ -1322,6 +1322,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             correlation_id=f"permit-{uuid4().hex}",
         )
         await permit_service.consume(permit, request, envelope, operation_id=operation_id, operation_kind="provider_translation")
+        await permit_service.begin_provider_dispatch(operation_id)
         stored = await repository.append_translation_v1(artifact, permit=permit)
         self.assertEqual(stored.source_title_hash, fields.title_sha256)
         self.assertEqual(stored.source_body_hash, fields.body_sha256)
@@ -1587,9 +1588,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_finalization_audit_failure_rolls_back_artifact_and_permit_state(self):
         import asyncpg
 
-        artifact, permit, _, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
+        artifact, permit, _, _, _, service, _ = await self._build_consumed_v1_permit_fixture(
             "story-permit-audit-rollback"
         )
+        await service.begin_provider_dispatch(artifact.idempotency_key)
         async with self.pool.acquire() as connection:
             await connection.execute(
                 """
@@ -1709,9 +1711,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         import asyncio
         from rights_attestation import verify_translation_rights_attestation_v2
 
-        artifact, permit, decision_id, request, envelope, _, _ = await self._build_consumed_v1_permit_fixture(
+        artifact, permit, decision_id, request, envelope, service, _ = await self._build_consumed_v1_permit_fixture(
             "story-finalize-before-revoke"
         )
+        await service.begin_provider_dispatch(artifact.idempotency_key)
         trusted = {"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY}
         canonical = verify_translation_rights_attestation_v2(envelope, request, trusted, operation_kind="provider_translation")
         envelope_json = json.loads(canonical)
