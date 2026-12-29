@@ -307,5 +307,16 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertIsNone(snapshot.items[0]["translation"])
 
 
+    def test_research_translation_projection_never_exposes_private_rights_evidence(self):
+        item = candidate("rev-1", 1)
+        item["translation"]["rights_attestation"] = {"private": "signed evidence"}
+        item["translation"]["internal_signer_metadata"] = "must not leave storage"
+        snapshot = build_research_snapshot(self.query(), [item])
+        selected = snapshot.items[0]["translation"]
+        self.assertNotIn("rights_attestation", selected)
+        self.assertNotIn("internal_signer_metadata", selected)
+        self.assertIn("translated_text", selected)
+
+
 if __name__ == "__main__":
     unittest.main()
