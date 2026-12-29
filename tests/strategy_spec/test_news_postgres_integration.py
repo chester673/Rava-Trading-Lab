@@ -858,7 +858,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     uuid4(), "d" * 64, f"{self.provider_id}:{item_id}",
                     self.provider_id, item_id,
                     datetime(2026, 12, 29, 1, 0, tzinfo=timezone.utc),
-                    attestation, fields.title_sha256,
+                    json.dumps(attestation, sort_keys=True, ensure_ascii=False), fields.title_sha256,
                 )
 
 
