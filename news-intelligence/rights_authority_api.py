@@ -150,8 +150,9 @@ def create_app(
     authenticate(request) returns a principal with stable subject_id,
     service_id and permissions claims. authorize_approver(principal, action,
     resource) validates the host's resource-scoped approval/revocation
-    entitlement. authorize_permit_issuer(principal)
-    validates the service's permit-issuance entitlement. These callbacks are
+    entitlement. authorize_permit_issuer(principal, action, resource)
+    validates permit issuance for the exact decision, operation, source
+    revision, hashes, languages and operation kind. These callbacks are
     intentionally injected; no identity provider is selected here.
     """
     if not callable(authenticate) or not callable(authorize_approver) or not callable(
@@ -309,9 +310,6 @@ def create_app(
     @app.post("/internal/v1/translation-permits", status_code=201)
     async def issue_permit(request: Request, principal=Depends(require_principal)):
         await require_permission(principal, "rni:permit:issue", "permit_issue")
-        await require_authorization(
-            authorize_permit_issuer, principal, "permit_issue"
-        )
         service_id = _identity(principal, "service_id")
         payload = await _json_body(request)
         correlation_id = None
@@ -324,6 +322,25 @@ def create_app(
             if not isinstance(request_fields, Mapping):
                 raise ValueError("request must be an object")
             translation_request = TranslationFieldsRequest(**request_fields)
+            permit_resource = {
+                "decision_id": decision_id,
+                "operation_id": operation_id,
+                "provider_id": translation_request.provider_id,
+                "provider_item_id": translation_request.provider_item_id,
+                "source_revision": translation_request.source_revision,
+                "source_title_hash": translation_request.source_title_hash,
+                "source_body_hash": translation_request.source_body_hash,
+                "source_language": translation_request.source_language,
+                "target_language": translation_request.target_language,
+                "operation_kind": operation_kind,
+            }
+            await require_authorization(
+                authorize_permit_issuer,
+                principal,
+                "permit_issue",
+                "issue_permit",
+                permit_resource,
+            )
             # Signing is performed inside the trusted authority boundary. The
             # caller cannot submit an envelope or choose the signing key.
             envelope = await _call(
