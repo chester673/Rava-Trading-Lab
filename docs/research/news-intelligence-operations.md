@@ -142,3 +142,28 @@ simulation.
 RNI has no order endpoints, broker credentials, Trading Gateway dependency or
 strategy authorization. No production provider activation or trading behavior
 is implied by a green test suite.
+
+
+## Canonical title/body source contract v1
+
+The approved implementation direction is recorded in
+`docs/research/rni-canonical-source-contract-v1.md`. A source revision has two
+independent required exact strings: `title_text` and `body_text`. Their UTF-8
+bytes are hashed independently; whitespace and Unicode are preserved exactly,
+with no trimming, normalization or title/body concatenation. The pure
+`news-intelligence/source_contract.py` helper currently validates these
+fields and computes the two SHA-256 digests.
+
+Migration `0008_translation_title_body_contract.sql` adds nullable field-specific
+hashes, outputs and quality/review statuses. Existing single-text records remain
+legacy with NULL v1 fields; they are not split or backfilled. The new-column
+default marks future writes as v1 so an incomplete title/body pair is rejected
+by the database constraint. The migration does not itself activate a provider
+or create a production rights authority.
+
+The remaining coordinated implementation work is to bind both field hashes in
+the two-subject DSSE statement, carry title/body separately through translation
+requests and provider responses, persist complete v1 artifacts, and update the
+read API and point-in-time research projections. Until those boundaries are
+implemented and verified, the v1 persistence migration must be treated as an
+in-progress contract change, not as production-ready translation capability.
