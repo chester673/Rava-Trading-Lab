@@ -1056,6 +1056,43 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
+    async def test_security_definer_functions_pin_safe_search_path_and_revoke_public_execute(self):
+        expected = {
+            "rni_issue_translation_permit",
+            "rni_consume_translation_permit",
+            "rni_finalize_translation_permit",
+            "rni_append_rights_decision_v1",
+            "rni_revoke_rights_decision_v1",
+        }
+        async with self.pool.acquire() as connection:
+            rows = await connection.fetch(
+                """
+                SELECT p.proname, p.proconfig,
+                       EXISTS (
+                           SELECT 1
+                             FROM aclexplode(
+                                 COALESCE(p.proacl, acldefault('f', p.proowner))
+                             ) AS privilege
+                            WHERE privilege.grantee = 0
+                              AND privilege.privilege_type = 'EXECUTE'
+                       ) AS public_execute
+                  FROM pg_proc AS p
+                  JOIN pg_namespace AS n ON n.oid = p.pronamespace
+                 WHERE n.nspname = 'public'
+                   AND p.prosecdef
+                   AND p.proname = ANY($1::text[])
+                """,
+                list(expected),
+            )
+        self.assertEqual({row["proname"] for row in rows}, expected)
+        for row in rows:
+            self.assertIn(
+                "search_path=pg_catalog, public, pg_temp",
+                row["proconfig"] or [],
+                row["proname"],
+            )
+            self.assertFalse(row["public_execute"], row["proname"])
+
     async def test_schema_owner_has_no_unneeded_public_schema_create_privilege(self):
         async with self.pool.acquire() as connection:
             self.assertTrue(await connection.fetchval(
