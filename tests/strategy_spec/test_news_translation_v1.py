@@ -127,8 +127,10 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
             repo,previous,title_text=self.title,body_text=self.body,
             corrected_title="CPI revised 3.2%",
             corrected_body="USD inflation remained at 3.2%.",
-            reviewer_id="reviewer-1",now=self.now,
-            rights_attestation=self.attestation("decision-43", self.now),
+            reviewer_id="reviewer-1",now=self.now+timedelta(seconds=2),
+            rights_attestation=self.attestation(
+                "decision-43", self.now+timedelta(seconds=1)
+            ),
             trusted_public_keys=self.trusted, glossary=self.glossary,
         )
         self.assertEqual(corrected.revision,2)
