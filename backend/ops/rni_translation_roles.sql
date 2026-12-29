@@ -26,13 +26,16 @@ ALTER FUNCTION public.rni_get_translation_provider_operation_v1(TEXT) OWNER TO r
 ALTER FUNCTION public.rni_mark_translation_provider_dispatch_v1(TEXT) OWNER TO rni_schema_owner;
 REVOKE CREATE ON SCHEMA public FROM rni_schema_owner;
 
-REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON TABLE public.rni_news_translations
+    FROM PUBLIC, rni_translation_writer, rni_translation_reader;
+REVOKE ALL PRIVILEGES ON TABLE public.rni_translation_permits,
+    public.rni_translation_provider_operations
+    FROM PUBLIC, rni_translation_writer;
 GRANT USAGE ON SCHEMA public TO rni_translation_writer, rni_translation_reader;
 
 -- Only the isolated translation-writer service receives this role.
 -- Its repository verifies the DSSE signature and exact revision scope before INSERT.
 GRANT SELECT ON TABLE public.rni_news_translations TO rni_translation_writer;
-REVOKE INSERT ON TABLE public.rni_news_translations FROM PUBLIC, rni_translation_writer;
 GRANT EXECUTE ON FUNCTION public.rni_consume_translation_permit(UUID,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT)
     TO rni_translation_writer;
 GRANT EXECUTE ON FUNCTION public.rni_finalize_translation_permit(UUID,TEXT,JSONB,TEXT,JSONB,TEXT,TEXT)
