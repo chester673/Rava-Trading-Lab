@@ -1,7 +1,6 @@
--- Fail closed on pre-existing role attributes and unsafe membership topology.
--- Group roles must be NOLOGIN and have no elevated PostgreSQL role attributes.
--- Their members must be dedicated, non-privileged LOGIN roles only; group-to-group
--- nesting and membership administration are rejected before any grants change.
+-- Fail closed on pre-existing role attributes and all existing memberships.
+-- Bootstrap must run before any deployment LOGIN is granted membership in these
+-- NOLOGIN privilege groups. Membership grants are a separate post-bootstrap DBA step.
 DO $$
 DECLARE
     v_role_name TEXT;
@@ -36,20 +35,10 @@ BEGIN
             IF EXISTS (
                 SELECT 1
                 FROM pg_auth_members membership
-                JOIN pg_roles member_role ON member_role.oid = membership.member
                 WHERE membership.roleid = v_role.oid
-                  AND (
-                      NOT member_role.rolcanlogin
-                      OR member_role.rolsuper
-                      OR member_role.rolbypassrls
-                      OR member_role.rolcreaterole
-                      OR member_role.rolcreatedb
-                      OR member_role.rolreplication
-                      OR membership.admin_option
-                  )
             ) THEN
                 RAISE EXCEPTION
-                    'unsafe or unexpected member of RNI privilege role %',
+                    'pre-existing membership in RNI privilege role % is forbidden during bootstrap',
                     v_role_name
                     USING ERRCODE = '42501';
             END IF;
