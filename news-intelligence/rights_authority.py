@@ -212,7 +212,7 @@ class RightsAttestationIssuer:
         }
 
     async def issue_translation_attestation_v1(self, decision_id, request, *, now=None):
-        """Issue a v1 attestation after independently resolving and hashing title/body."""
+        """Legacy v1 evidence issuer; its output cannot authorize new permits."""
         if not isinstance(decision_id, str) or not decision_id.strip():
             raise PermissionError("an approved rights decision identifier is required")
         decision = await _call(self._decision_store.get_approved_decision, decision_id)
