@@ -89,7 +89,7 @@ class TranslationFieldsProvider(Protocol):
 
 class TranslationFieldsRepository(Protocol):
     async def get_translation_v1(self, idempotency_key: str) -> TranslationFieldsArtifact | None: ...
-    async def append_translation_v1(self, artifact: TranslationFieldsArtifact) -> TranslationFieldsArtifact: ...
+    async def append_translation_v1(self, artifact: TranslationFieldsArtifact, *, permit=None) -> TranslationFieldsArtifact: ...
 
 
 def _correction_key(previous, corrected_title, corrected_body, reviewer_id):
@@ -140,6 +140,8 @@ async def translate_fields(
     title_protected_entities=(),
     body_protected_entities=(),
     now: datetime | None = None,
+    permit_service=None,
+    permit=None,
 ) -> TranslationFieldsArtifact:
     """Translate both exact fields or record a whole-pair unavailable result."""
     if translation_permitted is not True:
@@ -241,6 +243,8 @@ async def append_human_correction_fields(
     glossary=None,
     title_protected_entities=(),
     body_protected_entities=(),
+    permit_service=None,
+    permit=None,
 ) -> TranslationFieldsArtifact:
     """Append a two-field human correction with fresh rights evidence and lineage."""
     if previous.source_contract_version != SOURCE_CONTRACT_VERSION:
