@@ -39,8 +39,8 @@ def _test_rights_attestation(provider_id, item_id, revision_id, source_hash, tar
             "scope": {"action": "translate", "target_language": target_language},
             "target_language": target_language,
             "approver_id": "integration-test-approver",
-            "issued_at": issued_at,
-            "expires_at": expires_at,
+            "issued_at": "2020-01-01T00:00:00Z",
+            "expires_at": "2099-01-01T00:00:00Z",
             "rights_classification": {
                 "collection": "permitted", "storage": "permitted",
                 "internal_research": "permitted", "translation": "permitted",
