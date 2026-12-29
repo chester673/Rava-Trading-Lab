@@ -69,8 +69,8 @@ def _audit(action: str, outcome: str, *, actor_id=None, correlation_id=None) -> 
     )
 
 
-async def _call(callback: Callable, *args):
-    value = callback(*args)
+async def _call(callback: Callable, *args, **kwargs):
+    value = callback(*args, **kwargs)
     if inspect.isawaitable(value):
         return await value
     return value
