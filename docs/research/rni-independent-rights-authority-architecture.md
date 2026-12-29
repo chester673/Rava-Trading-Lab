@@ -33,7 +33,7 @@ A changed approval, scope, right or source digest creates a new version; it neve
 
 ### rni_rights_decision_events
 
-Append-only events: approved, revised, revoked, expired_observed, permit_issued, permit_consumed, permit_finalized and permit_rejected. Store actor/service identity, decision/version, permit ID, timestamps, correlation ID and reason code. Never store source text, translated text, private keys, raw provider payloads or authorization-document contents.
+Append-only events currently emitted by the database boundary: approved, revised, revoked, permit_issued, permit_consumed and permit_finalized. Store actor/service identity, decision/version, permit ID, timestamps, correlation ID and reason code. A separate metadata-only audit path for rejected/expired attempts remains a production gate; failed transactions must not silently claim to have recorded a rejection event. Never store source text, translated text, private keys, raw provider payloads or authorization-document contents.
 
 ### rni_translation_permits
 
