@@ -928,5 +928,50 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
+    async def test_v1_database_rejects_field_review_without_reviewer_identity(self):
+        import asyncpg
+
+        item_id = "story-reviewer-required-v1"
+        source = self.record(item_id)
+        await self.repository.commit_batch(
+            self.provider_id, [source], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        fields = canonical_source_fields(source["headline"], source["body"])
+        attestation = _test_rights_attestation_v1(
+            self.provider_id, item_id, "rev-1",
+            fields.title_sha256, fields.body_sha256,
+        )
+        async with self.writer_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.CheckViolationError):
+                await connection.execute(
+                    """
+                    INSERT INTO rni_news_translations (
+                        translation_id, idempotency_key, source_id, provider_id,
+                        provider_item_id, source_revision, source_text_hash,
+                        source_language, target_language, translated_text,
+                        engine_id, engine_version, glossary_version, translated_at,
+                        quality_status, review_status, revision, reviewer_id,
+                        rights_attestation, source_contract_version,
+                        source_title_hash, source_body_hash, translated_title,
+                        translated_body, title_quality_status, body_quality_status,
+                        title_review_status, body_review_status
+                    )
+                    VALUES (
+                        $1,$2,$3,$4,$5,'rev-1',NULL,'en','fa',NULL,
+                        'fixture','1','fa-v1',$6,'integrity_passed','pending',1,NULL,
+                        $7::jsonb,'rni-canonical-source-v1',$8,$9,'عنوان ترجمه',
+                        'متن ترجمه','integrity_passed','integrity_passed',
+                        'human_reviewed','pending'
+                    )
+                    """,
+                    uuid4(), "9" * 64, f"{self.provider_id}:{item_id}",
+                    self.provider_id, item_id,
+                    datetime(2026, 12, 29, 1, 0, tzinfo=timezone.utc),
+                    json.dumps(attestation, sort_keys=True, ensure_ascii=False),
+                    fields.title_sha256, fields.body_sha256,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
