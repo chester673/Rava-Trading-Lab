@@ -378,6 +378,7 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertEqual(lineage["head_revision"], 2)
         self.assertEqual(lineage["head_state"], "eligible")
         self.assertEqual(lineage["candidate"]["engine_id"], "human-review")
+        self.assertNotIn("reviewer_id", lineage["candidate"])
 
 
 if __name__ == "__main__":
