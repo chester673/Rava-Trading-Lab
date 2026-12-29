@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from glossary import Glossary
+from rights_attestation import source_subject_name
 from translation import (
     TranslationRequest,
     append_human_correction,
