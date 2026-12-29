@@ -53,9 +53,13 @@ rehearsal and record the approved change window.
    Verify that no runtime LOGIN has CREATEROLE, CREATEDB, REPLICATION,
    BYPASSRLS or SUPERUSER.
 7. Configure the Rights Authority app with injected host authentication,
-   resource-scoped approver authorization, permit-issuer authorization,
-   decision store, canonical-source resolver/attestation issuer, signer,
-   trusted public-key registry and permit service. No callback may accept
+   resource-scoped approver authorization, and resource-scoped permit-issuer
+   authorization. The permit callback receives the action and exact decision ID,
+   operation ID, provider/item/revision, title/body hashes, source/target languages
+   and operation kind. The host must compare these untrusted selectors with its
+   trusted tenant/source policy before signing; a service-wide permission alone
+   is insufficient. Also inject the decision store, canonical-source
+   resolver/attestation issuer, signer, trusted public-key registry and permit service. No callback may accept
    request-body actor identifiers as trusted identity.
 8. Keep the API behind private ingress and service-to-service network policy.
    Enforce TLS, request limits, host-level rate limits and cross-tenant/source

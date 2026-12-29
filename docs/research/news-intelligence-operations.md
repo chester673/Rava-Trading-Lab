@@ -259,3 +259,8 @@ The API implementation is an injected boundary only. It does not configure a
 real identity provider, KMS/HSM, production database, production approver
 directory or provider. The current CI tests use fakes and ephemeral test keys;
 they do not authorize deployment or production signing.
+
+
+## Resource-scoped permit issuance authorization
+
+The internal Rights Authority API requires the host's permit-issuer authorization callback to receive the action `issue_permit` and a resource descriptor containing the exact decision ID, operation ID, provider/item/revision identity, independent title/body hashes, source and target languages, and operation kind. The host policy must compare this untrusted request selector against its trusted tenant/source authorization records before the Authority signs or the permit service issues anything. A service-wide `rni:permit:issue` permission is necessary but not sufficient. Authorization denial is returned as 403 and must not be converted into a generic service error. The callback is evaluated before signing and permit issuance.
