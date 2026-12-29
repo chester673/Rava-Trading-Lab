@@ -197,10 +197,11 @@ class NewsReadService:
     async def get_translation_lineages(
         self, provider_id: str, provider_item_id: str, source_revision: str
     ) -> dict[str, Any]:
-        """Return lineage-local heads without choosing between engines/glossaries.
+        """Return predecessor-linked translation chains without cross-chain ranking.
 
-        Invalid newest heads remain visible as suppressed metadata so a client
-        cannot silently downgrade to an older artifact in the same lineage.
+        A human correction remains in the chain it supersedes even though its
+        engine_id changes to "human-review". Invalid heads stay visible as
+        suppression metadata so older artifacts cannot silently reappear.
         """
         provider_id = _identity(provider_id, "provider_id")
         provider_item_id = _identity(provider_item_id, "provider_item_id")
@@ -225,7 +226,8 @@ class NewsReadService:
         except (TypeError, ValueError):
             source_fields = None
 
-        grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+        rows_by_id: dict[str, dict[str, Any]] = {}
+        duplicate_ids: set[str] = set()
         unattributed_suppressed_count = 0
         for row in rows:
             if (
@@ -236,64 +238,112 @@ class NewsReadService:
             ):
                 unattributed_suppressed_count += 1
                 continue
-            identity = (
+            translation_id = row.get("translation_id")
+            identity_fields = (
                 row.get("target_language"), row.get("engine_id"),
                 row.get("engine_version"), row.get("glossary_version"),
             )
-            if any(not isinstance(value, str) or not value.strip() for value in identity):
+            if (
+                not isinstance(translation_id, str) or not translation_id.strip()
+                or any(not isinstance(value, str) or not value.strip() for value in identity_fields)
+                or type(row.get("revision")) is not int or row["revision"] < 1
+            ):
                 unattributed_suppressed_count += 1
                 continue
-            grouped.setdefault(identity, []).append(row)
+            if translation_id in rows_by_id:
+                duplicate_ids.add(translation_id)
+                unattributed_suppressed_count += 1
+                continue
+            rows_by_id[translation_id] = row
+
+        root_cache: dict[str, tuple[str, bool]] = {}
+
+        def resolve_root(translation_id: str, visiting: frozenset[str] = frozenset()):
+            cached = root_cache.get(translation_id)
+            if cached is not None:
+                return cached
+            row = rows_by_id[translation_id]
+            if translation_id in visiting:
+                result = (f"broken:{translation_id}", False)
+                root_cache[translation_id] = result
+                return result
+
+            revision = row["revision"]
+            predecessor_id = row.get("supersedes_translation_id")
+            if revision == 1:
+                valid_root = predecessor_id is None and row.get("engine_id") != "human-review"
+                result = (translation_id if valid_root else f"broken:{translation_id}", valid_root)
+                root_cache[translation_id] = result
+                return result
+            if not isinstance(predecessor_id, str) or predecessor_id not in rows_by_id:
+                result = (f"broken:{translation_id}", False)
+                root_cache[translation_id] = result
+                return result
+
+            predecessor = rows_by_id[predecessor_id]
+            same_source = all(
+                row.get(field) == predecessor.get(field)
+                for field in (
+                    "provider_id", "provider_item_id", "source_revision",
+                    "source_language", "target_language",
+                    "source_title_hash", "source_body_hash",
+                )
+            )
+            same_engine = all(
+                row.get(field) == predecessor.get(field)
+                for field in ("engine_id", "engine_version", "glossary_version")
+            )
+            human_correction = (
+                row.get("engine_id") == "human-review"
+                and isinstance(row.get("reviewer_id"), str)
+                and bool(row["reviewer_id"].strip())
+                and row.get("title_quality_status") == "integrity_passed"
+                and row.get("body_quality_status") == "integrity_passed"
+                and row.get("title_review_status") == "human_reviewed"
+                and row.get("body_review_status") == "human_reviewed"
+            )
+            if (
+                predecessor["revision"] != revision - 1
+                or not same_source
+                or not (same_engine or human_correction)
+            ):
+                result = (f"broken:{translation_id}", False)
+                root_cache[translation_id] = result
+                return result
+
+            root_id, parent_valid = resolve_root(
+                predecessor_id, visiting | {translation_id}
+            )
+            result = (root_id, parent_valid)
+            root_cache[translation_id] = result
+            return result
+
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        group_valid: dict[str, bool] = {}
+        for translation_id, row in rows_by_id.items():
+            root_id, chain_valid = resolve_root(translation_id)
+            grouped.setdefault(root_id, []).append(row)
+            group_valid[root_id] = group_valid.get(root_id, True) and chain_valid
 
         lineages = []
-        for identity, lineage_rows in sorted(grouped.items()):
-            target_language, engine_id, engine_version, glossary_version = identity
+        for root_id, lineage_rows in sorted(grouped.items()):
+            lineage_rows.sort(key=lambda row: row["revision"])
+            head = lineage_rows[-1]
+            head_revision = head["revision"]
+            duplicate_revisions = len({
+                row["revision"] for row in lineage_rows
+            }) != len(lineage_rows)
+            chain_valid = group_valid[root_id] and not duplicate_revisions
             lineage_material = json.dumps(
-                [provider_id, provider_item_id, source_revision, *identity],
+                [provider_id, provider_item_id, source_revision, root_id],
                 ensure_ascii=False, separators=(",", ":"),
             ).encode("utf-8")
             lineage_id = hashlib.sha256(lineage_material).hexdigest()
-            valid_revision_rows = [
-                row for row in lineage_rows
-                if type(row.get("revision")) is int and row["revision"] > 0
-            ]
-            if len(valid_revision_rows) != len(lineage_rows):
-                lineages.append({
-                    "lineage_id": lineage_id, "target_language": target_language,
-                    "engine_id": engine_id, "engine_version": engine_version,
-                    "glossary_version": glossary_version, "head_translation_id": None,
-                    "head_revision": None, "head_state": "suppressed",
-                    "suppression_reason": "invalid_revision", "candidate": None,
-                })
-                continue
-
-            valid_revision_rows.sort(key=lambda row: row["revision"])
-            head = valid_revision_rows[-1]
-            head_revision = head["revision"]
-            duplicate_revisions = len({
-                row["revision"] for row in valid_revision_rows
-            }) != len(valid_revision_rows)
-            chain_valid = not duplicate_revisions
-            previous = None
-            if chain_valid:
-                for expected_revision, row in enumerate(valid_revision_rows, start=1):
-                    expected_predecessor = (
-                        previous.get("translation_id") if previous is not None else None
-                    )
-                    if (
-                        row["revision"] != expected_revision
-                        or row.get("supersedes_translation_id") != expected_predecessor
-                    ):
-                        chain_valid = False
-                        break
-                    previous = row
 
             state = "suppressed"
             reason = None
             candidate = None
-            if not chain_valid:
-                reason = "broken_lineage"
-            elif head.get("source_contract_version") != SOURCE_CONTRACT_VERSION:
+            if head.get("source_contract_version") != SOURCE_CONTRACT_VERSION:
                 reason = "unsupported_source_contract"
             elif source_fields is None:
                 reason = "source_fields_unavailable"
@@ -308,6 +358,8 @@ class NewsReadService:
                 or head.get("source_language") != record["source_language"]
             ):
                 reason = "source_language_mismatch"
+            elif not chain_valid:
+                reason = "broken_lineage"
             elif (
                 not isinstance(head.get("translated_title"), str)
                 or not head["translated_title"].strip()
@@ -347,19 +399,19 @@ class NewsReadService:
                 }
 
             lineages.append({
-                "lineage_id": lineage_id, "target_language": target_language,
-                "engine_id": engine_id, "engine_version": engine_version,
-                "glossary_version": glossary_version,
-                "head_translation_id": str(head.get("translation_id"))
-                    if head.get("translation_id") is not None else None,
+                "lineage_id": lineage_id, "root_translation_id": root_id,
+                "target_language": head.get("target_language"),
+                "engine_id": head.get("engine_id"),
+                "engine_version": head.get("engine_version"),
+                "glossary_version": head.get("glossary_version"),
+                "head_translation_id": str(head.get("translation_id")),
                 "head_revision": head_revision, "head_state": state,
                 "suppression_reason": reason, "candidate": candidate,
             })
 
         if unattributed_suppressed_count:
-            # An artifact that cannot be assigned to a trustworthy lineage may
-            # be a newer/corrupt head. Block every candidate rather than risk
-            # presenting an older artifact as current.
+            # An artifact that cannot be assigned to a trustworthy chain may
+            # be a newer/corrupt head. Block every candidate for this revision.
             for lineage in lineages:
                 lineage["head_state"] = "suppressed"
                 lineage["suppression_reason"] = "unattributed_artifact_present"
@@ -449,7 +501,7 @@ class PostgresNewsReadRepository:
                        body_quality_status, title_review_status, body_review_status,
                        translated_text, engine_id, engine_version, glossary_version,
                        translated_at, quality_status, review_status, revision,
-                       supersedes_translation_id
+                       supersedes_translation_id, reviewer_id
                 FROM rni_news_translations
                 WHERE provider_id = $1 AND provider_item_id = $2
                   AND source_revision = $3
@@ -465,6 +517,7 @@ class PostgresNewsReadRepository:
                     str(row["supersedes_translation_id"])
                     if row["supersedes_translation_id"] is not None else None
                 ),
+                "reviewer_id": row["reviewer_id"],
                 "translated_at": row["translated_at"].isoformat().replace("+00:00", "Z"),
             }
             for row in rows
