@@ -80,6 +80,16 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
         return {"payloadType":payload_type.decode(),"payload":base64.b64encode(payload).decode(),
                 "signatures":[{"keyid":"test-key","sig":base64.b64encode(self.key.sign(pae)).decode()}]}
 
+    async def test_missing_single_use_permit_blocks_provider_before_call(self):
+        provider = Provider(TranslationPair("عنوان", "متن"))
+        with self.assertRaises(PermissionError):
+            await translate_fields(
+                self.request, self.title, self.body, provider, self.glossary, Repository(),
+                translation_permitted=True, rights_attestation=self.attestation(),
+                trusted_public_keys=self.trusted, now=self.now,
+            )
+        self.assertEqual(provider.calls, [])
+
     async def test_provider_receives_title_and_body_as_separate_exact_arguments(self):
         provider=Provider(TranslationPair("شاخص قیمت 3.2%", "تورم USD برابر 3.2% باقی ماند."))
         repo=Repository()
