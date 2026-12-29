@@ -168,7 +168,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await service.issue(
                 "different-decision", self.operation_id, self.request, self.envelope,
-                actor_id="rights-authority", correlation_id="corr-3",
+                operation_kind="provider_translation", actor_id="rights-authority", correlation_id="corr-3",
             )
         self.assertEqual(authority.acquire_calls, 0)
 
@@ -270,7 +270,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
             str(uuid4()), "b" * 64, "decision-1", 3, self.now
         )
         with self.assertRaises(PermissionError):
-            await service.consume(permit, self.request, self.envelope, operation_id=self.operation_id)
+            await service.consume(permit, self.request, self.envelope, operation_id=self.operation_id, operation_kind="provider_translation")
         self.assertEqual(writer.acquire_calls, 0)
 
     async def test_consume_rejects_invalid_attestation_before_database_access(self):
