@@ -217,8 +217,11 @@ the app can be constructed:
 
 - authenticate(request) — host authentication; returns a validated principal
   with stable subject_id, service_id and permissions claims.
-- authorize_approver(principal) — checks the authenticated person's
-  approval/revocation entitlement.
+- authorize_approver(principal, action, resource) — checks the authenticated
+  person's resource-scoped approval/revocation entitlement. The action is
+  approve or revoke. Approval resource metadata includes provider, item, exact
+  source revision, decision series, target language and operation kind;
+  revocation metadata includes the exact decision ID and version.
 - authorize_permit_issuer(principal) — checks the service's permit issuance
   entitlement.
 - A decision store, v2 attestation issuer and permit service.
