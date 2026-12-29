@@ -144,6 +144,7 @@ def create_app(
     authenticate=None,
     authorize_approver=None,
     authorize_permit_issuer=None,
+    audit_sink=None,
 ) -> FastAPI:
     """Create the internal API only with trusted host authentication integrations.
 
@@ -159,6 +160,8 @@ def create_app(
         authorize_permit_issuer
     ):
         raise ValueError("Rights Authority API requires explicit authentication and authorization")
+    if not callable(getattr(audit_sink, "append_rejection", None)):
+        raise ValueError("Rights Authority API requires a durable rejection audit sink")
     if not callable(getattr(decision_store, "append_decision_version", None)) or not callable(
         getattr(decision_store, "revoke_decision", None)
     ):
