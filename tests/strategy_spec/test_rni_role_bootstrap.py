@@ -31,8 +31,7 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
                 encoding="utf-8"
             )
         )
-        await self.admin.execute("DROP OWNED BY rni_rights_source_reader")
-        await self.admin.execute("DROP ROLE IF EXISTS rni_rights_source_reader")
+        await self._drop_role_if_exists("rni_rights_source_reader")
         await self.admin.execute("CREATE ROLE rni_rights_source_reader LOGIN")
 
     async def asyncTearDown(self):
@@ -41,9 +40,17 @@ class RniRoleBootstrapTests(unittest.IsolatedAsyncioTestCase):
             "rni_test_nested_group",
             "rni_rights_source_reader",
         ):
-            await self.admin.execute(f"DROP OWNED BY {role_name}")
-            await self.admin.execute(f"DROP ROLE IF EXISTS {role_name}")
+            await self._drop_role_if_exists(role_name)
         await self.admin.close()
+
+    async def _drop_role_if_exists(self, role_name):
+        exists = await self.admin.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)",
+            role_name,
+        )
+        if exists:
+            await self.admin.execute(f"DROP OWNED BY {role_name}")
+            await self.admin.execute(f"DROP ROLE {role_name}")
 
     async def _authority_script(self):
         return await self.admin.execute(
