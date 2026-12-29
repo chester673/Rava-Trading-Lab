@@ -233,6 +233,14 @@ def create_app(
         raise ValueError("Rights Authority API requires a permit service")
 
 
+    app = FastAPI(
+        title="RNI Internal Rights Authority API",
+        version="1.0.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+
     @app.middleware("http")
     async def durable_rejection_audit(request: Request, call_next):
         try:
@@ -264,14 +272,6 @@ def create_app(
                     content={"detail": "request could not be safely recorded"},
                 )
         return response
-
-    app = FastAPI(
-        title="RNI Internal Rights Authority API",
-        version="1.0.0",
-        docs_url=None,
-        redoc_url=None,
-        openapi_url=None,
-    )
 
     async def require_principal(request: Request):
         try:
