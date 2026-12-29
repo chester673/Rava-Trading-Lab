@@ -6,6 +6,7 @@ permission for the exact source revision.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -191,6 +192,169 @@ class NewsReadService:
                 )
             })
         return result
+
+
+    async def get_translation_lineages(
+        self, provider_id: str, provider_item_id: str, source_revision: str
+    ) -> dict[str, Any]:
+        """Return lineage-local heads without choosing between engines/glossaries.
+
+        Invalid newest heads remain visible as suppressed metadata so a client
+        cannot silently downgrade to an older artifact in the same lineage.
+        """
+        provider_id = _identity(provider_id, "provider_id")
+        provider_item_id = _identity(provider_item_id, "provider_item_id")
+        source_revision = _identity(source_revision, "source_revision")
+        record = await self._repository.get_revision(
+            provider_id, provider_item_id, source_revision
+        )
+        rights = _require_source(record, provider_id, provider_item_id)
+        if record.get("revision_id") != source_revision:
+            raise NewsReadAccessError("source revision not found")
+        if rights["translation"] != "permitted":
+            raise NewsReadAccessError("source is not licensed for translation display")
+
+        rows = await self._repository.list_translations(
+            provider_id, provider_item_id, source_revision
+        )
+        try:
+            source_fields = canonical_source_fields(
+                record.get("headline", record.get("title_text")),
+                record.get("body", record.get("body_text")),
+            )
+        except (TypeError, ValueError):
+            source_fields = None
+
+        grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+        unattributed_suppressed_count = 0
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or row.get("provider_id") != provider_id
+                or row.get("provider_item_id") != provider_item_id
+                or row.get("source_revision") != source_revision
+            ):
+                unattributed_suppressed_count += 1
+                continue
+            identity = (
+                row.get("target_language"), row.get("engine_id"),
+                row.get("engine_version"), row.get("glossary_version"),
+            )
+            if any(not isinstance(value, str) or not value.strip() for value in identity):
+                unattributed_suppressed_count += 1
+                continue
+            grouped.setdefault(identity, []).append(row)
+
+        lineages = []
+        for identity, lineage_rows in sorted(grouped.items()):
+            target_language, engine_id, engine_version, glossary_version = identity
+            lineage_material = json.dumps(
+                identity, ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")
+            lineage_id = hashlib.sha256(lineage_material).hexdigest()
+            valid_revision_rows = [
+                row for row in lineage_rows
+                if type(row.get("revision")) is int and row["revision"] > 0
+            ]
+            if len(valid_revision_rows) != len(lineage_rows):
+                lineages.append({
+                    "lineage_id": lineage_id, "target_language": target_language,
+                    "engine_id": engine_id, "engine_version": engine_version,
+                    "glossary_version": glossary_version, "head_translation_id": None,
+                    "head_revision": None, "head_state": "suppressed",
+                    "suppression_reason": "invalid_revision", "candidate": None,
+                })
+                continue
+
+            valid_revision_rows.sort(key=lambda row: row["revision"])
+            head = valid_revision_rows[-1]
+            head_revision = head["revision"]
+            duplicate_revisions = len({
+                row["revision"] for row in valid_revision_rows
+            }) != len(valid_revision_rows)
+            chain_valid = not duplicate_revisions
+            previous = None
+            if chain_valid:
+                for expected_revision, row in enumerate(valid_revision_rows, start=1):
+                    expected_predecessor = (
+                        previous.get("translation_id") if previous is not None else None
+                    )
+                    if (
+                        row["revision"] != expected_revision
+                        or row.get("supersedes_translation_id") != expected_predecessor
+                    ):
+                        chain_valid = False
+                        break
+                    previous = row
+
+            state = "suppressed"
+            reason = None
+            candidate = None
+            if not chain_valid:
+                reason = "broken_lineage"
+            elif head.get("source_contract_version") != SOURCE_CONTRACT_VERSION:
+                reason = "unsupported_source_contract"
+            elif source_fields is None:
+                reason = "source_fields_unavailable"
+            elif (
+                head.get("source_title_hash") != source_fields.title_sha256
+                or head.get("source_body_hash") != source_fields.body_sha256
+            ):
+                reason = "source_hash_mismatch"
+            elif (
+                not isinstance(head.get("translated_title"), str)
+                or not head["translated_title"].strip()
+                or not isinstance(head.get("translated_body"), str)
+                or not head["translated_body"].strip()
+            ):
+                reason = "translation_fields_unavailable"
+            elif (
+                head.get("title_quality_status") == "integrity_failed"
+                or head.get("body_quality_status") == "integrity_failed"
+            ):
+                state, reason = "integrity_failed", "field_integrity_failed"
+            elif (
+                head.get("title_quality_status") != "integrity_passed"
+                or head.get("body_quality_status") != "integrity_passed"
+                or head.get("title_review_status") not in {"pending", "needs_review", "human_reviewed"}
+                or head.get("body_review_status") not in {"pending", "needs_review", "human_reviewed"}
+            ):
+                reason = "unknown_quality_or_review_state"
+            elif (
+                head.get("title_review_status") != "human_reviewed"
+                or head.get("body_review_status") != "human_reviewed"
+            ):
+                state, reason = "pending_review", "human_review_required"
+            else:
+                state = "eligible"
+                candidate = {
+                    key: head.get(key) for key in (
+                        "translation_id", "source_revision", "source_contract_version",
+                        "source_title_hash", "source_body_hash", "source_language",
+                        "target_language", "translated_title", "translated_body",
+                        "title_quality_status", "body_quality_status",
+                        "title_review_status", "body_review_status", "engine_id",
+                        "engine_version", "glossary_version", "translated_at",
+                        "revision", "supersedes_translation_id",
+                    )
+                }
+
+            lineages.append({
+                "lineage_id": lineage_id, "target_language": target_language,
+                "engine_id": engine_id, "engine_version": engine_version,
+                "glossary_version": glossary_version,
+                "head_translation_id": str(head.get("translation_id"))
+                    if head.get("translation_id") is not None else None,
+                "head_revision": head_revision, "head_state": state,
+                "suppression_reason": reason, "candidate": candidate,
+            })
+
+        return {
+            "schema_version": "rni-translation-lineages-v1",
+            "source_revision": source_revision,
+            "lineages": lineages,
+            "unattributed_suppressed_count": unattributed_suppressed_count,
+        }
 
 
 class PostgresNewsReadRepository:
