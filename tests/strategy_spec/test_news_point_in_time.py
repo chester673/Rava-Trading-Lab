@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from research import NewsResearchQuery, build_research_snapshot
+from source_contract import canonical_source_fields
 
 
 CUTOFF = datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc)
@@ -264,6 +265,41 @@ class NewsPointInTimeTests(unittest.TestCase):
     def test_decision_time_must_be_timezone_aware(self):
         with self.assertRaises(ValueError):
             NewsResearchQuery("fx-eurusd", datetime(2026, 12, 28, 10, 0))
+
+
+    def test_v1_translation_requires_both_exact_source_field_hashes(self):
+        item = candidate("rev-1", 1)
+        item["source"]["body"] = "USD inflation was 3.2%."
+        fields = canonical_source_fields(item["source"]["headline"], item["source"]["body"])
+        item["translation"] = {
+            "provider_id": "licensed-fixture",
+            "provider_item_id": "story-1",
+            "source_revision": "rev-1",
+            "source_contract_version": "rni-canonical-source-v1",
+            "source_title_hash": fields.title_sha256,
+            "source_body_hash": fields.body_sha256,
+            "translated_title": "عنوان 3.2%",
+            "translated_body": "تورم USD برابر 3.2% بود.",
+            "title_quality_status": "integrity_passed",
+            "body_quality_status": "integrity_passed",
+            "created_at": "2026-12-28T09:10:00Z",
+            "revision": 1,
+        }
+        snapshot = build_research_snapshot(self.query(), [item])
+        self.assertEqual(len(snapshot.items), 1)
+        self.assertEqual(snapshot.items[0]["translation"]["translated_title"], "عنوان 3.2%")
+
+        item["translation"]["source_body_hash"] = "0" * 64
+        rejected = build_research_snapshot(self.query(), [item])
+        self.assertEqual(len(rejected.items), 1)
+        self.assertIsNone(rejected.items[0]["translation"])
+
+    def test_legacy_single_text_translation_cannot_satisfy_v1_source(self):
+        item = candidate("rev-1", 1)
+        item["source"]["body"] = "USD inflation was 3.2%."
+        snapshot = build_research_snapshot(self.query(), [item])
+        self.assertEqual(len(snapshot.items), 1)
+        self.assertIsNone(snapshot.items[0]["translation"])
 
 
 if __name__ == "__main__":
