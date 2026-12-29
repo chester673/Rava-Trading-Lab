@@ -17,6 +17,16 @@ CREATE TRIGGER rni_news_revisions_no_truncate_trg
 BEFORE TRUNCATE ON rni_news_revisions
 FOR EACH STATEMENT EXECUTE FUNCTION rni_reject_source_revision_mutation();
 
+ALTER TABLE rni_news_revisions
+    ADD COLUMN IF NOT EXISTS source_contract_version TEXT NULL;
+
+ALTER TABLE rni_news_revisions
+    DROP CONSTRAINT IF EXISTS rni_news_revisions_source_contract_version_ck;
+ALTER TABLE rni_news_revisions
+    ADD CONSTRAINT rni_news_revisions_source_contract_version_ck
+    CHECK (source_contract_version IS NULL OR
+           source_contract_version = 'rni-canonical-source-v1') NOT VALID;
+
 CREATE OR REPLACE VIEW rni_rights_canonical_source_v1
 WITH (security_barrier = true)
 AS
@@ -30,6 +40,7 @@ SELECT
     record->>'revision_id' AS record_source_revision,
     record->>'headline' AS title_text,
     record->>'body' AS body_text,
-    'rni-canonical-source-v1'::TEXT AS source_contract_version
+    source_contract_version
 FROM rni_news_revisions
-WHERE record->>'schema_version' = '1.0.0';
+WHERE record->>'schema_version' = '1.0.0'
+  AND source_contract_version = 'rni-canonical-source-v1';
