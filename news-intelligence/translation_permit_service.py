@@ -124,6 +124,11 @@ class PostgresTranslationPermitService:
         self, permit: TranslationPermit, request, envelope,
         *, operation_id: str, actor_id: str = "translation-writer", correlation_id: str | None = None,
     ) -> bool:
+        """Atomically claim a permit; return only for the first issued->consumed transition.
+
+        Replays return false at the database boundary and are rejected here, so
+        callers cannot mistake an idempotent retry for permission to call a provider.
+        """
         if self._writer_pool is None:
             raise PermissionError("permit consumption capability is unavailable")
         if not isinstance(permit, TranslationPermit):
