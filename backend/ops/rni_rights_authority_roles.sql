@@ -1,7 +1,7 @@
 -- Fail closed on pre-existing role attributes and unsafe membership topology.
--- Group roles must be NOLOGIN, non-superuser and must not bypass RLS.
--- Their members may be dedicated LOGIN roles only; group-to-group nesting and
--- membership administration are rejected before any ownership or grants change.
+-- Group roles must be NOLOGIN and have no elevated PostgreSQL role attributes.
+-- Their members must be dedicated, non-privileged LOGIN roles only; group-to-group
+-- nesting and membership administration are rejected before any grants change.
 DO $$
 DECLARE
     v_role_name TEXT;
@@ -18,15 +18,17 @@ BEGIN
             ('rni_rights_authority_writer')
         ) AS expected(role_name)
     LOOP
-        SELECT oid, rolcanlogin, rolsuper, rolbypassrls
+        SELECT oid, rolcanlogin, rolsuper, rolbypassrls,
+               rolcreaterole, rolcreatedb, rolreplication
         INTO v_role
         FROM pg_roles
         WHERE rolname = v_role_name;
 
         IF FOUND THEN
-            IF v_role.rolcanlogin OR v_role.rolsuper OR v_role.rolbypassrls THEN
+            IF v_role.rolcanlogin OR v_role.rolsuper OR v_role.rolbypassrls
+               OR v_role.rolcreaterole OR v_role.rolcreatedb OR v_role.rolreplication THEN
                 RAISE EXCEPTION
-                    'unsafe pre-existing RNI privilege role %: expected NOLOGIN, NOSUPERUSER and NOBYPASSRLS',
+                    'unsafe pre-existing RNI privilege role %: elevated role attributes are forbidden',
                     v_role_name
                     USING ERRCODE = '42501';
             END IF;
@@ -40,6 +42,9 @@ BEGIN
                       NOT member_role.rolcanlogin
                       OR member_role.rolsuper
                       OR member_role.rolbypassrls
+                      OR member_role.rolcreaterole
+                      OR member_role.rolcreatedb
+                      OR member_role.rolreplication
                       OR membership.admin_option
                   )
             ) THEN
