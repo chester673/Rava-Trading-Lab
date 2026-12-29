@@ -198,6 +198,43 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "DELETE FROM rni_news_translations WHERE FALSE"
                 )
 
+
+    async def test_postgres_rejects_malformed_dsse_envelope_even_for_writer_role(self):
+        import asyncpg
+
+        await self.repository.commit_batch(
+            self.provider_id, [self.record("story-malformed-envelope")], [],
+            next_cursor=None, health=self.health(), expected_cursor=None,
+        )
+        malformed = {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": "e30=",
+            "signatures": [],
+        }
+        async with self.writer_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.CheckViolationError):
+                await connection.execute(
+                    """
+                    INSERT INTO rni_news_translations (
+                        translation_id, idempotency_key, source_id, provider_id,
+                        provider_item_id, source_revision, source_text_hash,
+                        source_language, target_language, translated_text,
+                        engine_id, engine_version, glossary_version, translated_at,
+                        quality_status, review_status, revision, rights_attestation
+                    )
+                    VALUES (
+                        $1, $2, $3, $4, $5, 'rev-1', $6, 'en', 'fa', 'ترجمه',
+                        'fixture', '1', 'fa-1', $7, 'integrity_passed',
+                        'pending', 1, $8::jsonb
+                    )
+                    """,
+                    uuid4(), "b" * 64,
+                    f"{self.provider_id}:story-malformed-envelope",
+                    self.provider_id, "story-malformed-envelope", "c" * 64,
+                    datetime(2026, 12, 29, 1, 0, tzinfo=timezone.utc),
+                    json.dumps(malformed),
+                )
+
     async def test_real_database_commits_revision_and_checkpoint(self):
         result = await self.repository.commit_batch(
             self.provider_id, [self.record("story-1")], [],
