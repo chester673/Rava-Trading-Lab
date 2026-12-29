@@ -1327,7 +1327,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "supersedes_translation_id": artifact.supersedes_translation_id,
             "reviewer_id": artifact.reviewer_id,
         }
-        connection = await self.pool.acquire()
+        connection = await self.writer_pool.acquire()
         transaction = connection.transaction()
         await transaction.start()
         committed = False
