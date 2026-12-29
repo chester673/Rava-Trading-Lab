@@ -1034,6 +1034,167 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
+    async def _build_consumed_v1_permit_fixture(self, item_id):
+        source = self.record(item_id)
+        await self.repository.commit_batch(
+            self.provider_id, [source], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        fields = canonical_source_fields(source["headline"], source["body"])
+        request = TranslationFieldsRequest(
+            source_id=f"{self.provider_id}:{item_id}",
+            provider_id=self.provider_id, provider_item_id=item_id,
+            source_revision="rev-1",
+            source_title_hash=fields.title_sha256,
+            source_body_hash=fields.body_sha256,
+            source_language="en", target_language="fa",
+        )
+        decision_id = f"permit-integration-{uuid4().hex}"
+        envelope = _test_rights_attestation_v1(
+            self.provider_id, item_id, "rev-1",
+            fields.title_sha256, fields.body_sha256, decision_id=decision_id,
+        )
+        operation_id = hashlib.sha256(
+            f"{self.provider_id}:{item_id}:{uuid4().hex}".encode("utf-8")
+        ).hexdigest()
+        now = datetime.now(timezone.utc)
+        decision = RightsDecisionRecord(
+            decision_id=decision_id,
+            decision_series_id=f"series-{uuid4().hex}",
+            provider_id=self.provider_id, provider_item_id=item_id,
+            source_revision="rev-1",
+            source_contract_version="rni-canonical-source-v1",
+            source_title_hash=fields.title_sha256,
+            source_body_hash=fields.body_sha256,
+            rights_classification={
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": "unknown", "redistribution": "prohibited",
+            },
+            scope={"action": "translate", "target_language": "fa"},
+            authorization_document_ref="urn:test:license:title-body",
+            approver_id="integration-v1-approver",
+            issued_at=now - timedelta(minutes=1),
+            expires_at=now + timedelta(hours=1),
+            recorded_by="integration-test",
+            correlation_id=f"decision-{uuid4().hex}",
+        )
+        await PostgresRightsDecisionStore(self.pool).append_decision_version(decision)
+        artifact = TranslationFieldsArtifact(
+            translation_id=str(uuid4()), idempotency_key=operation_id,
+            source_id=request.source_id, provider_id=request.provider_id,
+            provider_item_id=request.provider_item_id, source_revision=request.source_revision,
+            source_contract_version="rni-canonical-source-v1",
+            source_title_hash=fields.title_sha256, source_body_hash=fields.body_sha256,
+            source_language="en", target_language="fa",
+            translated_title="عنوان مجاز", translated_body="متن مجاز",
+            engine_id="fixture-v1", engine_version="1", glossary_version="fa-v1",
+            translated_at=now.isoformat().replace("+00:00", "Z"),
+            title_quality_status="integrity_passed", body_quality_status="integrity_passed",
+            title_review_status="pending", body_review_status="pending",
+            rights_attestation_json=json.dumps(envelope, sort_keys=True, ensure_ascii=False),
+        )
+        service = PostgresTranslationPermitService(
+            authority_pool=self.pool, writer_pool=self.writer_pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+            max_permit_lifetime_seconds=120,
+        )
+        permit = await service.issue(
+            decision_id, operation_id, request, envelope,
+            actor_id="integration-rights-authority",
+            correlation_id=f"permit-{uuid4().hex}",
+        )
+        await service.consume(permit, request, envelope, operation_id=operation_id)
+        return artifact, permit, decision_id, request, envelope, service
+
+    async def test_revocation_after_consume_blocks_translation_finalization(self):
+        import asyncpg
+
+        artifact, permit, decision_id, _, _, _ = await self._build_consumed_v1_permit_fixture(
+            "story-revoked-before-finalize"
+        )
+        store = PostgresRightsDecisionStore(self.pool)
+        self.assertTrue(await store.revoke_decision(
+            decision_id, 1, "integration-rights-authority",
+            "license_revoked", f"revoke-{uuid4().hex}",
+        ))
+        repository = PostgresTranslationV1Repository(
+            self.writer_pool,
+            trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+        )
+        with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+            await repository.append_translation_v1(artifact, permit=permit)
+        async with self.pool.acquire() as connection:
+            self.assertEqual(
+                await connection.fetchval(
+                    "SELECT COUNT(*) FROM rni_news_translations WHERE idempotency_key = $1",
+                    artifact.idempotency_key,
+                ),
+                0,
+            )
+            state = await connection.fetchval(
+                "SELECT state FROM rni_translation_permits WHERE permit_id = $1",
+                UUID(permit.permit_id),
+            )
+            self.assertEqual(state, "consumed")
+
+    async def test_finalization_audit_failure_rolls_back_artifact_and_permit_state(self):
+        import asyncpg
+
+        artifact, permit, _, _, _, _ = await self._build_consumed_v1_permit_fixture(
+            "story-permit-audit-rollback"
+        )
+        async with self.pool.acquire() as connection:
+            await connection.execute(
+                """
+                CREATE FUNCTION reject_permit_finalized_insert()
+                RETURNS trigger LANGUAGE plpgsql AS $
+                BEGIN
+                    IF NEW.event_type = 'permit_finalized' THEN
+                        RAISE EXCEPTION 'injected permit audit failure';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $
+                """
+            )
+            await connection.execute(
+                """
+                CREATE TRIGGER reject_permit_finalized_insert_trg
+                BEFORE INSERT ON rni_rights_decision_events
+                FOR EACH ROW EXECUTE FUNCTION reject_permit_finalized_insert()
+                """
+            )
+        try:
+            repository = PostgresTranslationV1Repository(
+                self.writer_pool,
+                trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
+            )
+            with self.assertRaises(asyncpg.PostgresError):
+                await repository.append_translation_v1(artifact, permit=permit)
+        finally:
+            async with self.pool.acquire() as connection:
+                await connection.execute(
+                    "DROP TRIGGER IF EXISTS reject_permit_finalized_insert_trg ON rni_rights_decision_events"
+                )
+                await connection.execute(
+                    "DROP FUNCTION IF EXISTS reject_permit_finalized_insert()"
+                )
+        async with self.pool.acquire() as connection:
+            self.assertEqual(
+                await connection.fetchval(
+                    "SELECT COUNT(*) FROM rni_news_translations WHERE idempotency_key = $1",
+                    artifact.idempotency_key,
+                ),
+                0,
+            )
+            row = await connection.fetchrow(
+                "SELECT state, translation_id FROM rni_translation_permits WHERE permit_id = $1",
+                UUID(permit.permit_id),
+            )
+            self.assertEqual(row["state"], "consumed")
+            self.assertIsNone(row["translation_id"])
+
     async def test_v1_database_rejects_field_review_without_reviewer_identity(self):
         import asyncpg
 
