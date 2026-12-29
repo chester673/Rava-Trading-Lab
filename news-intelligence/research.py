@@ -104,6 +104,23 @@ def _derivative_at_or_before(item: Any, cutoff: datetime, *fields: str) -> bool:
     return True
 
 
+_RESEARCH_TRANSLATION_FIELDS = frozenset({
+    "translation_id", "provider_id", "provider_item_id", "source_revision",
+    "source_contract_version", "source_title_hash", "source_body_hash",
+    "source_text_hash", "source_language", "target_language",
+    "translated_title", "translated_body", "title_quality_status",
+    "body_quality_status", "title_review_status", "body_review_status",
+    "translated_text", "engine_id", "engine_version", "glossary_version",
+    "translated_at", "created_at", "quality_status", "review_status",
+    "revision", "supersedes_translation_id",
+})
+
+
+def _project_research_translation(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep private DSSE evidence and uncontracted storage columns out of snapshots."""
+    return {key: item[key] for key in _RESEARCH_TRANSLATION_FIELDS if key in item}
+
+
 def _derivative_matches_source_identity(
     item: Any, provider_id: str, provider_item_id: str, revision_id: str
 ) -> bool:
@@ -336,7 +353,7 @@ def build_research_snapshot(
                     continue
             eligible_translations.append(row)
         if eligible_translations:
-            translation = dict(max(
+            translation = _project_research_translation(max(
                 eligible_translations,
                 key=lambda row: (
                     _parse_time(row.get("created_at")),
