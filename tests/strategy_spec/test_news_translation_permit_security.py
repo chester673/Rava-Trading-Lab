@@ -187,7 +187,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_consume_binds_exact_permit_operation_source_hashes_and_envelope(self):
         service, _, writer = self._service()
         permit = TranslationPermit(
-            str(uuid4()), self.operation_id, "decision-1", 3, self.now
+            str(uuid4()), self.operation_id, "decision-1", 3, self.now, "provider_translation"
         )
         result = await service.consume(permit, self.request, self.envelope, operation_id=self.operation_id, operation_kind="provider_translation")
         self.assertTrue(result)
@@ -268,7 +268,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
         writer = _Pool(value=True)
         service, _, _ = self._service(writer=writer)
         permit = TranslationPermit(
-            str(uuid4()), "b" * 64, "decision-1", 3, self.now
+            str(uuid4()), "b" * 64, "decision-1", 3, self.now, "provider_translation"
         )
         with self.assertRaises(PermissionError):
             await service.consume(permit, self.request, self.envelope, operation_id=self.operation_id, operation_kind="provider_translation")
