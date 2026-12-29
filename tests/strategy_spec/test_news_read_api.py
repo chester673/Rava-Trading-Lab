@@ -304,5 +304,31 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertIsNone(lineage["candidate"])
 
 
+    def test_v2_translation_lineage_pending_review_is_not_display_eligible(self):
+        row = self._lineage_row(engine="engine-a", revision=1)
+        row["body_review_status"] = "pending"
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [row])
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_state"], "pending_review")
+        self.assertEqual(lineage["suppression_reason"], "human_review_required")
+        self.assertIsNone(lineage["candidate"])
+
+    def test_v2_translation_lineage_rejects_cross_revision_predecessor(self):
+        rows = [
+            self._lineage_row(engine="engine-a", revision=1),
+            self._lineage_row(engine="engine-a", revision=2,
+                              supersedes="translation-from-another-lineage"),
+        ]
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), rows)
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_state"], "suppressed")
+        self.assertEqual(lineage["suppression_reason"], "broken_lineage")
+        self.assertIsNone(lineage["candidate"])
+
+
 if __name__ == "__main__":
     unittest.main()
