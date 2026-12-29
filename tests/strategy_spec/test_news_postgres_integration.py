@@ -1263,15 +1263,19 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             source_language="en", target_language="fa",
         )
         decision_id = f"integration-v1-{uuid4().hex}"
+        now = datetime.now(timezone.utc)
+        issued_at = now - timedelta(minutes=1)
+        expires_at = now + timedelta(hours=1)
         envelope = _test_rights_attestation_v1(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256, decision_id=decision_id,
-            operation_kind=operation_kind,
+            operation_kind="provider_translation",
+            issued_at=issued_at.isoformat().replace("+00:00", "Z"),
+            expires_at=expires_at.isoformat().replace("+00:00", "Z"),
         )
         operation_id = hashlib.sha256(
             f"{self.provider_id}:{item_id}:translation-v1".encode("utf-8")
         ).hexdigest()
-        now = datetime.now(timezone.utc)
         decision = RightsDecisionRecord(
             decision_id=decision_id,
             decision_series_id=f"series-{uuid4().hex}",
@@ -1286,11 +1290,11 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "internal_research": "permitted", "translation": "permitted",
                 "display": "unknown", "redistribution": "prohibited",
             },
-            scope={"action": "translate", "target_language": "fa", "operation_kind": operation_kind},
+            scope={"action": "translate", "target_language": "fa", "operation_kind": "provider_translation"},
             authorization_document_ref="urn:test:license:title-body",
             approver_id="integration-v1-approver",
-            issued_at=now - timedelta(minutes=1),
-            expires_at=now + timedelta(hours=1),
+            issued_at=issued_at,
+            expires_at=expires_at,
             recorded_by="integration-test",
             correlation_id=f"corr-{uuid4().hex}",
         )
@@ -1369,15 +1373,19 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             source_language="en", target_language="fa",
         )
         decision_id = f"permit-integration-{uuid4().hex}"
+        now = datetime.now(timezone.utc)
+        issued_at = now - timedelta(minutes=1)
+        expires_at = now + timedelta(hours=1)
         envelope = _test_rights_attestation_v1(
             self.provider_id, item_id, "rev-1",
             fields.title_sha256, fields.body_sha256, decision_id=decision_id,
             operation_kind=operation_kind,
+            issued_at=issued_at.isoformat().replace("+00:00", "Z"),
+            expires_at=expires_at.isoformat().replace("+00:00", "Z"),
         )
         operation_id = hashlib.sha256(
             f"{self.provider_id}:{item_id}:{uuid4().hex}".encode("utf-8")
         ).hexdigest()
-        now = datetime.now(timezone.utc)
         decision = RightsDecisionRecord(
             decision_id=decision_id,
             decision_series_id=f"series-{uuid4().hex}",
@@ -1394,8 +1402,8 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             scope={"action": "translate", "target_language": "fa", "operation_kind": operation_kind},
             authorization_document_ref="urn:test:license:title-body",
             approver_id="integration-v1-approver",
-            issued_at=now - timedelta(minutes=1),
-            expires_at=now + timedelta(hours=1),
+            issued_at=issued_at,
+            expires_at=expires_at,
             recorded_by="integration-test",
             correlation_id=f"decision-{uuid4().hex}",
         )
