@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import hashlib
 from uuid import UUID
 
 from rights_attestation import verify_translation_rights_attestation_v1
 from translation_v1 import TranslationFieldsArtifact, TranslationFieldsRequest
+from translation_permit_service import TranslationPermit
 
 
 def _timestamp(value: str) -> datetime:
@@ -83,13 +85,17 @@ class PostgresTranslationV1Repository:
             )
         return _artifact(row) if row is not None else None
 
-    async def append_translation_v1(self, artifact: TranslationFieldsArtifact):
+    async def append_translation_v1(self, artifact: TranslationFieldsArtifact, *, permit: TranslationPermit | None = None):
         if not isinstance(artifact, TranslationFieldsArtifact):
             raise TypeError("artifact must be a TranslationFieldsArtifact")
         if artifact.source_contract_version != "rni-canonical-source-v1":
             raise ValueError("unsupported translation source contract")
         if not isinstance(artifact.rights_attestation_json, str):
             raise ValueError("v1 translation requires signed rights evidence")
+        if not isinstance(permit, TranslationPermit):
+            raise PermissionError("v1 translation persistence requires a consumed one-time permit")
+        if permit.operation_id != artifact.idempotency_key:
+            raise PermissionError("translation permit is bound to a different operation")
         try:
             envelope = json.loads(artifact.rights_attestation_json)
         except (TypeError, json.JSONDecodeError) as exc:
@@ -153,37 +159,46 @@ class PostgresTranslationV1Repository:
 
         async with self._pool.acquire() as connection:
             async with connection.transaction():
-                await connection.execute(
-                    """
-                    INSERT INTO rni_news_translations (
-                        translation_id, idempotency_key, source_id, provider_id,
-                        provider_item_id, source_revision, source_text_hash,
-                        source_language, target_language, translated_text,
-                        engine_id, engine_version, glossary_version, translated_at,
-                        quality_status, review_status, revision,
-                        supersedes_translation_id, reviewer_id, rights_attestation,
-                        source_contract_version, source_title_hash, source_body_hash,
-                        translated_title, translated_body, title_quality_status,
-                        body_quality_status, title_review_status, body_review_status
+                artifact_payload = {
+                    "translation_id": artifact.translation_id,
+                    "idempotency_key": artifact.idempotency_key,
+                    "source_id": artifact.source_id,
+                    "provider_id": artifact.provider_id,
+                    "provider_item_id": artifact.provider_item_id,
+                    "source_revision": artifact.source_revision,
+                    "source_contract_version": artifact.source_contract_version,
+                    "source_title_hash": artifact.source_title_hash,
+                    "source_body_hash": artifact.source_body_hash,
+                    "source_language": artifact.source_language,
+                    "target_language": artifact.target_language,
+                    "translated_title": artifact.translated_title,
+                    "translated_body": artifact.translated_body,
+                    "engine_id": artifact.engine_id,
+                    "engine_version": artifact.engine_version,
+                    "glossary_version": artifact.glossary_version,
+                    "translated_at": artifact.translated_at,
+                    "title_quality_status": artifact.title_quality_status,
+                    "body_quality_status": artifact.body_quality_status,
+                    "title_review_status": artifact.title_review_status,
+                    "body_review_status": artifact.body_review_status,
+                    "revision": artifact.revision,
+                    "supersedes_translation_id": artifact.supersedes_translation_id,
+                    "reviewer_id": artifact.reviewer_id,
+                }
+                async with connection.transaction():
+                    await connection.fetchval(
+                        """
+                        SELECT public.rni_finalize_translation_permit(
+                            $1::uuid, $2::text, $3::jsonb, $4::text,
+                            $5::jsonb, $6::text, $7::text
+                        )
+                        """,
+                        UUID(permit.permit_id), permit.operation_id,
+                        json.dumps(artifact_payload, ensure_ascii=False, separators=(",", ":")),
+                        hashlib.sha256(canonical_attestation.encode("utf-8")).hexdigest(),
+                        json.dumps(envelope, ensure_ascii=False, separators=(",", ":")),
+                        "translation-writer", permit.operation_id,
                     )
-                    VALUES (
-                        $1,$2,$3,$4,$5,$6,NULL,$7,$8,NULL,$9,$10,$11,$12,
-                        $13,$14,$15,$16,$17,$18::jsonb,$19,$20,$21,$22,$23,$24,$25,$26,$27
-                    )
-                    ON CONFLICT (idempotency_key) DO NOTHING
-                    """,
-                    translation_id, artifact.idempotency_key, artifact.source_id,
-                    artifact.provider_id, artifact.provider_item_id, artifact.source_revision,
-                    artifact.source_language, artifact.target_language, artifact.engine_id,
-                    artifact.engine_version, artifact.glossary_version, translated_at,
-                    quality_status, review_status, artifact.revision, supersedes_id,
-                    artifact.reviewer_id, canonical_attestation,
-                    artifact.source_contract_version, artifact.source_title_hash,
-                    artifact.source_body_hash, artifact.translated_title,
-                    artifact.translated_body, artifact.title_quality_status,
-                    artifact.body_quality_status, artifact.title_review_status,
-                    artifact.body_review_status,
-                )
                 row = await connection.fetchrow(
                     f"SELECT {_COLUMNS} FROM rni_news_translations "
                     "WHERE idempotency_key = $1 AND source_contract_version = $2",
