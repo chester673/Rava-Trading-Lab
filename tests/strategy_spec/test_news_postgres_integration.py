@@ -151,6 +151,10 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         updated_by = EXCLUDED.updated_by
                 """
             )
+        self.authority_pool = await asyncpg.create_pool(
+            DATABASE_URL, min_size=1, max_size=2,
+            server_settings={"role": "rni_rights_authority_writer"},
+        )
         self.writer_pool = await asyncpg.create_pool(
             DATABASE_URL, min_size=1, max_size=2,
             server_settings={"role": "rni_translation_writer"},
@@ -166,6 +170,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.provider_id = f"integration-{uuid4().hex}"
 
     async def asyncTearDown(self):
+        await self.authority_pool.close()
         await self.writer_pool.close()
         await self.reader_pool.close()
         await self.ingestion_pool.close()
@@ -928,6 +933,20 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
+    async def test_rights_authority_role_cannot_write_translations_or_read_permits(self):
+        import asyncpg
+
+        async with self.authority_pool.acquire() as connection:
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.execute(
+                    "INSERT INTO rni_news_translations (translation_id) VALUES ($1)",
+                    uuid4(),
+                )
+            with self.assertRaises(asyncpg.InsufficientPrivilegeError):
+                await connection.fetchval(
+                    "SELECT permit_id FROM rni_translation_permits LIMIT 1"
+                )
+
     async def test_v1_writer_persists_independent_fields_and_reader_cannot_read_attestation(self):
         import asyncpg
 
@@ -977,7 +996,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             recorded_by="integration-test",
             correlation_id=f"corr-{uuid4().hex}",
         )
-        await PostgresRightsDecisionStore(self.pool).append_decision_version(decision)
+        await PostgresRightsDecisionStore(self.authority_pool).append_decision_version(decision)
         artifact = TranslationFieldsArtifact(
             translation_id=str(uuid4()), idempotency_key=operation_id,
             source_id=request.source_id, provider_id=request.provider_id,
@@ -1095,7 +1114,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             rights_attestation_json=json.dumps(envelope, sort_keys=True, ensure_ascii=False),
         )
         service = PostgresTranslationPermitService(
-            authority_pool=self.pool, writer_pool=self.writer_pool,
+            authority_pool=self.authority_pool, writer_pool=self.writer_pool,
             trusted_public_keys={"integration-test-rights-key": _TEST_RIGHTS_PUBLIC_KEY},
             max_permit_lifetime_seconds=ttl,
         )
