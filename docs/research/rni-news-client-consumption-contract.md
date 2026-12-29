@@ -58,7 +58,7 @@ The client may derive one of these presentation states after the rights and iden
 | State | Derivation | Presentation |
 |---|---|---|
 | not_permitted | Article rights explicitly say translation is not permitted, or translation read is denied for that reason | Source text only, if source display rights independently allow it. No translation attempt. |
-| integrity_failed | The selected exact-revision artifact has a title or body quality status of integrity_failed, or fails required source/hash/identity validation | Do not render translated text. Show source text if allowed and a neutral unavailable/review-required explanation. |
+| integrity_failed | The API explicitly returns integrity_failed for either title or body on the selected artifact | Do not render translated text. Show source text if allowed and a neutral unavailable/review-required explanation. |
 | pending_review | Integrity checks pass but either title or body review status is not explicitly accepted by the active publication policy (including pending) | Do not present as approved translation. Source fallback remains available if allowed. |
 | ready | Exact identity and both hashes match; contract version is supported; title and body are non-empty; both quality statuses pass; both review statuses satisfy the explicitly configured publication policy | Translation may be shown with source/target language and provenance. |
 | unavailable | Translation is permitted but no eligible artifact is available, the translation read is temporarily unavailable, or a supported translation has not yet been produced | Show source text if allowed and label the translation as unavailable. Do not imply a provider failure unless a separate operation-status source confirms one. |
@@ -66,6 +66,8 @@ The client may derive one of these presentation states after the rights and iden
 ### Selection and downgrade rules
 
 - Evaluate the newest translation revision for the exact source revision first. Do not silently fall back to an older translation if the newest revision is pending, failed, malformed, or otherwise ineligible.
+- Important current-API limitation: the read service filters out rows with mismatched source identity/hashes and unsupported source-contract versions. Because the response does not identify the newest stored translation revision or explain a suppressed row, a client cannot prove that the first returned row is the current head. A malformed or unsupported newer row could therefore be hidden while an older valid row remains in the response.
+- Until the API returns an authoritative current-head marker (or a server-selected translation plus an explicit suppression/eligibility reason), clients must not treat the first returned row as safe-to-display merely because it is first. Use source-language fallback. An omitted invalid row is not observable as integrity_failed by the client; it is an unresolved/unavailable result.
 - Do not infer that integrity_passed means semantically correct or human-reviewed.
 - The publication policy must explicitly enumerate accepted review states. Until such a policy is approved, pending is not accepted and automated output is not ready.
 - If any required field or state is unknown, fail closed to source-language fallback (if authorized), never to translated display.
@@ -120,7 +122,8 @@ Before a production client relies on this contract, the API should provide or fo
 3. a documented publication review policy and accepted review-state allowlist;
 4. an explicit provider-operation status/reconciliation read model if the product intends to show provider-specific failure or retry status;
 5. cache/offline retention semantics and rights expiry behavior;
-6. contract/schema tests covering rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, and source fallback.
+6. an authoritative newest-translation/head marker or server-side selection result with explicit suppression reason, so a hidden invalid/unsupported newer artifact cannot cause silent downgrade to an older translation;
+7. contract/schema tests covering rights denial, exact revision mismatch, unsupported versions, partial field status, review pending, suppressed newest artifacts, and source fallback.
 
 Until those items are implemented and tested, clients must use the existing separate read operations conservatively and must not invent missing status information.
 
