@@ -80,6 +80,10 @@ from translation_repository_v1 import PostgresTranslationV1Repository
 from read_api import PostgresNewsReadRepository
 from research import NewsResearchQuery, NewsResearchService, PostgresNewsResearchRepository
 from canonical_source_resolver import PostgresCanonicalSourceResolver
+from rights_authority import RightsAttestationIssuer
+from kms_signer_adapter import KmsRightsSigner
+from rights_signer import KmsSignatureResponse, TrustedKeyVersion
+from rights_attestation import verify_translation_rights_attestation_v1
 
 
 
@@ -251,6 +255,77 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "last_error": None,
         }
 
+
+    async def test_database_decision_source_resolver_and_kms_signer_issue_verified_attestation(self):
+        item_id = "story-full-rights-authority-chain"
+        source_record = self.record(item_id)
+        await PostgresNewsRepository(self.ingestion_pool).commit_batch(
+            self.provider_id, [source_record], [], next_cursor=None,
+            health=self.health(), expected_cursor=None,
+        )
+        fields = canonical_source_fields(source_record["headline"], source_record["body"])
+        now = datetime.now(timezone.utc)
+        decision_id = f"decision-{uuid4().hex}"
+        decision = RightsDecisionRecord(
+            decision_id=decision_id,
+            decision_series_id=f"series-{uuid4().hex}",
+            provider_id=self.provider_id,
+            provider_item_id=item_id,
+            source_revision="rev-1",
+            source_contract_version="rni-canonical-source-v1",
+            source_title_hash=fields.title_sha256,
+            source_body_hash=fields.body_sha256,
+            rights_classification={
+                "collection": "permitted", "storage": "permitted",
+                "internal_research": "permitted", "translation": "permitted",
+                "display": "unknown", "redistribution": "prohibited",
+            },
+            scope={"action": "translate", "target_language": "fa"},
+            authorization_document_ref="urn:test:full-chain-license",
+            approver_id="integration-full-chain-approver",
+            issued_at=now - timedelta(minutes=1),
+            expires_at=now + timedelta(hours=1),
+            recorded_by="integration-test",
+            correlation_id=f"full-chain-{uuid4().hex}",
+        )
+        decision_store = PostgresRightsDecisionStore(self.authority_pool)
+        await decision_store.append_decision_version(decision)
+        source_resolver = PostgresCanonicalSourceResolver(self.source_reader_pool)
+
+        class TestKmsClient:
+            async def sign(self, key_version_id, message):
+                return KmsSignatureResponse(
+                    key_version_id, _TEST_RIGHTS_SIGNING_KEY.sign(message)
+                )
+
+        class TestKeyRegistry:
+            async def get_key_version(self, key_version_id):
+                return TrustedKeyVersion(
+                    key_version_id, _TEST_RIGHTS_PUBLIC_KEY, "active", "Ed25519"
+                )
+
+        key_version_id = "integration-kms-rights-key-v1"
+        signer = KmsRightsSigner(
+            TestKmsClient(), TestKeyRegistry(), key_version_id,
+            hashlib.sha256(_TEST_RIGHTS_PUBLIC_KEY).hexdigest(),
+        )
+        issuer = RightsAttestationIssuer(decision_store, source_resolver, signer)
+        request = TranslationFieldsRequest(
+            source_id=f"{self.provider_id}:{item_id}",
+            provider_id=self.provider_id,
+            provider_item_id=item_id,
+            source_revision="rev-1",
+            source_title_hash=fields.title_sha256,
+            source_body_hash=fields.body_sha256,
+            source_language="en",
+            target_language="fa",
+        )
+        envelope = await issuer.issue_translation_attestation_v1(
+            decision_id, request, now=now
+        )
+        self.assertTrue(verify_translation_rights_attestation_v1(
+            envelope, request, {key_version_id: _TEST_RIGHTS_PUBLIC_KEY}, now=now
+        ))
 
     async def test_canonical_source_resolver_reads_exact_revision_through_source_reader_role(self):
         import asyncpg
