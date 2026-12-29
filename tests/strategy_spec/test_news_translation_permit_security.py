@@ -238,6 +238,7 @@ class TranslationPermitServiceTests(unittest.IsolatedAsyncioTestCase):
             "source_title_hash": self.request.source_title_hash,
             "source_body_hash": self.request.source_body_hash,
             "target_language": "fa",
+            "operation_kind": "provider_translation",
             "state": "dispatching",
             "created_at": created,
             "updated_at": created,
