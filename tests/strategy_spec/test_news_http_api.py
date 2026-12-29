@@ -113,5 +113,33 @@ class NewsHttpApiTests(unittest.TestCase):
         self.assertTrue(all(route.methods == {"GET"} for route in rni_routes))
 
 
+    def test_v2_lineage_endpoint_is_read_only_and_marks_legacy_head_suppressed(self):
+        app = create_app(
+            Repository(),
+            authenticate=lambda request: {"permissions": ["rni:read"]},
+            authorize_source=lambda principal, provider, item: True,
+        )
+        client = TestClient(app)
+        response = client.get(
+            "/v2/news/licensed-fixture/story-1/translation-lineages?source_revision=rev-1"
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["schema_version"], "rni-translation-lineages-v1")
+        self.assertEqual(len(payload["lineages"]), 1)
+        self.assertEqual(payload["lineages"][0]["head_state"], "suppressed")
+        self.assertEqual(
+            payload["lineages"][0]["suppression_reason"],
+            "unsupported_source_contract",
+        )
+        self.assertIsNone(payload["lineages"][0]["candidate"])
+        routes = [
+            route for route in app.routes
+            if getattr(route, "path", "").startswith("/v2/")
+        ]
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0].methods, {"GET"})
+
+
 if __name__ == "__main__":
     unittest.main()
