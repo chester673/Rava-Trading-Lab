@@ -1,4 +1,4 @@
--- Run as DBA after migration 0013.
+-- Run as DBA after migration 0013 and backend/ops/rni_translation_roles.sql.
 -- The Rights Authority receives SELECT plus narrow SECURITY DEFINER write capabilities.
 DO $$
 BEGIN
