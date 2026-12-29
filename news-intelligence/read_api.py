@@ -299,15 +299,12 @@ class NewsReadService:
                 row.get(field) == predecessor.get(field)
                 for field in ("engine_id", "engine_version", "glossary_version")
             )
-            reviewer_present = (
-                isinstance(row.get("reviewer_id"), str)
-                and bool(row["reviewer_id"].strip())
-            )
             human_correction = (
                 row.get("engine_id") == "human-review"
-                and reviewer_present
                 and row.get("title_quality_status") == "integrity_passed"
                 and row.get("body_quality_status") == "integrity_passed"
+                and row.get("title_review_status") == "human_reviewed"
+                and row.get("body_review_status") == "human_reviewed"
             )
             engine_transition_valid = (
                 (same_engine and (
@@ -512,7 +509,7 @@ class PostgresNewsReadRepository:
                        body_quality_status, title_review_status, body_review_status,
                        translated_text, engine_id, engine_version, glossary_version,
                        translated_at, quality_status, review_status, revision,
-                       supersedes_translation_id, reviewer_id
+                       supersedes_translation_id
                 FROM rni_news_translations
                 WHERE provider_id = $1 AND provider_item_id = $2
                   AND source_revision = $3
@@ -528,7 +525,6 @@ class PostgresNewsReadRepository:
                     str(row["supersedes_translation_id"])
                     if row["supersedes_translation_id"] is not None else None
                 ),
-                "reviewer_id": row["reviewer_id"],
                 "translated_at": row["translated_at"].isoformat().replace("+00:00", "Z"),
             }
             for row in rows
