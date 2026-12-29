@@ -54,4 +54,6 @@ GRANT SELECT (
 -- GRANT rni_translation_writer TO <dedicated_writer_login>;
 -- GRANT rni_translation_reader TO <read_api_login>;
 --
+-- The migration login may be granted this role and must SET ROLE before schema changes:
+-- GRANT rni_schema_owner TO <dedicated_migration_login>;
 -- Keep migration credentials separate and offline from both runtime services.
