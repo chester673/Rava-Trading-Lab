@@ -42,6 +42,33 @@ class RightsDecisionValidationTests(unittest.TestCase):
     def test_accepts_exact_source_scoped_internal_translation_approval(self):
         validate_rights_decision(valid_record())
 
+    def test_accepts_only_explicit_operation_kind_in_signed_scope(self):
+        for operation_kind in ("provider_translation", "human_correction"):
+            with self.subTest(operation_kind=operation_kind):
+                validate_rights_decision(valid_record(
+                    scope={
+                        "action": "translate",
+                        "target_language": "fa",
+                        "operation_kind": operation_kind,
+                    }
+                ))
+
+    def test_rejects_translation_decision_without_operation_kind(self):
+        with self.assertRaises(ValueError):
+            validate_rights_decision(valid_record(
+                scope={"action": "translate", "target_language": "fa"}
+            ))
+
+    def test_rejects_unknown_operation_kind(self):
+        with self.assertRaises(ValueError):
+            validate_rights_decision(valid_record(
+                scope={
+                    "action": "translate",
+                    "target_language": "fa",
+                    "operation_kind": "arbitrary",
+                }
+            ))
+
     def test_rejects_missing_internal_research_permission(self):
         record = valid_record(rights_classification={
             "collection": "permitted", "storage": "permitted",
