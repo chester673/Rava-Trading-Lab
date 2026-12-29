@@ -156,6 +156,22 @@ class TranslationV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(artifact.title_quality_status,"unavailable")
         self.assertEqual(artifact.body_quality_status,"unavailable")
 
+    async def test_failed_dispatch_claim_blocks_provider_invocation(self):
+        class RevokedPermitService(PermitService):
+            async def begin_provider_dispatch(inner_self, operation_id):
+                raise PermissionError("rights were revoked before dispatch")
+
+        provider = Provider(TranslationPair("عنوان", "متن"))
+        with self.assertRaises(PermissionError):
+            await translate_fields(
+                self.request, self.title, self.body, provider, self.glossary, Repository(),
+                translation_permitted=True, rights_attestation=self.attestation(),
+                trusted_public_keys=self.trusted, now=self.now,
+                permit_service=RevokedPermitService(),
+                permit=self.permit_for_translation(provider),
+            )
+        self.assertEqual(provider.calls, [])
+
     async def test_ambiguous_provider_exception_is_not_persisted_as_unavailable(self):
         class TimeoutProvider(Provider):
             async def translate_fields(inner_self, request, title_text, body_text, glossary, *, operation_id):
