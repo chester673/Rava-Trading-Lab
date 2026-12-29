@@ -1,5 +1,35 @@
 -- Signed operation-kind v2 enforcement. Legacy permits/ledger rows remain NULL
 -- and are deliberately unusable for new dispatch or finalization.
+
+-- Migration 0009 originally constrained scope to exactly {action,target_language}.
+-- V2 adds operation_kind to the signed decision scope, so replace that older
+-- auto-named check. Keep the JSON-object type check and fail closed on all
+-- unknown/missing scope fields.
+ALTER TABLE public.rni_rights_decisions
+    DROP CONSTRAINT IF EXISTS rni_rights_decisions_scope_check1;
+
+DO $scope_constraint$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+          FROM pg_constraint
+         WHERE conrelid = 'public.rni_rights_decisions'::regclass
+           AND conname = 'rni_rights_decisions_scope_operation_kind_ck'
+    ) THEN
+        ALTER TABLE public.rni_rights_decisions
+            ADD CONSTRAINT rni_rights_decisions_scope_operation_kind_ck
+            CHECK (
+                scope ?& ARRAY['action','target_language','operation_kind']
+                AND scope - ARRAY['action','target_language','operation_kind'] = '{}'::jsonb
+                AND scope->>'action' = 'translate'
+                AND jsonb_typeof(scope->'target_language') = 'string'
+                AND btrim(scope->>'target_language') <> ''
+                AND scope->>'operation_kind' IN ('provider_translation','human_correction')
+            );
+    END IF;
+END;
+$scope_constraint$;
+-- and are deliberately unusable for new dispatch or finalization.
 ALTER TABLE public.rni_translation_permits
     ADD COLUMN IF NOT EXISTS operation_kind TEXT
     CHECK (operation_kind IS NULL OR operation_kind IN ('provider_translation','human_correction'));
