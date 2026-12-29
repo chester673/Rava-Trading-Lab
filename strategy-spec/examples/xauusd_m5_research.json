@@ -5,7 +5,11 @@
     "name": "XAUUSD M5 Research Example",
     "version": 1,
     "description": "Contract fixture for development and validation; not a profitability claim.",
-    "tags": ["XAUUSD", "M5", "research"]
+    "tags": [
+      "XAUUSD",
+      "M5",
+      "research"
+    ]
   },
   "market": {
     "symbol": "XAUUSD",
@@ -13,10 +17,37 @@
     "price_basis": "broker_default"
   },
   "indicators": [
-    {"id": "ema_fast", "type": "ema", "parameters": {"period": 20, "source": "close"}},
-    {"id": "ema_slow", "type": "ema", "parameters": {"period": 50, "source": "close"}},
-    {"id": "rsi", "type": "rsi", "parameters": {"period": 14, "source": "close"}},
-    {"id": "atr", "type": "atr", "parameters": {"period": 14}}
+    {
+      "id": "ema_fast",
+      "type": "ema",
+      "parameters": {
+        "period": 20,
+        "source": "close"
+      }
+    },
+    {
+      "id": "ema_slow",
+      "type": "ema",
+      "parameters": {
+        "period": 50,
+        "source": "close"
+      }
+    },
+    {
+      "id": "rsi",
+      "type": "rsi",
+      "parameters": {
+        "period": 14,
+        "source": "close"
+      }
+    },
+    {
+      "id": "atr",
+      "type": "atr",
+      "parameters": {
+        "period": 14
+      }
+    }
   ],
   "entry_rules": {
     "long": {
@@ -24,14 +55,30 @@
       "operator": "and",
       "operands": [
         {
-          "type": "cross", "direction": "above",
-          "left": {"type": "price", "field": "close"},
-          "right": {"type": "indicator", "indicator_id": "ema_fast", "output": "value"}
+          "type": "cross",
+          "direction": "above",
+          "left": {
+            "type": "price",
+            "field": "close"
+          },
+          "right": {
+            "type": "indicator",
+            "indicator_id": "ema_fast",
+            "output": "value"
+          }
         },
         {
-          "type": "comparison", "operator": "gt",
-          "left": {"type": "indicator", "indicator_id": "rsi", "output": "value"},
-          "right": {"type": "literal", "value": 50}
+          "type": "comparison",
+          "operator": "gt",
+          "left": {
+            "type": "indicator",
+            "indicator_id": "rsi",
+            "output": "value"
+          },
+          "right": {
+            "type": "literal",
+            "value": 50
+          }
         }
       ]
     },
@@ -40,48 +87,114 @@
       "operator": "and",
       "operands": [
         {
-          "type": "cross", "direction": "below",
-          "left": {"type": "price", "field": "close"},
-          "right": {"type": "indicator", "indicator_id": "ema_fast", "output": "value"}
+          "type": "cross",
+          "direction": "below",
+          "left": {
+            "type": "price",
+            "field": "close"
+          },
+          "right": {
+            "type": "indicator",
+            "indicator_id": "ema_fast",
+            "output": "value"
+          }
         },
         {
-          "type": "comparison", "operator": "lt",
-          "left": {"type": "indicator", "indicator_id": "rsi", "output": "value"},
-          "right": {"type": "literal", "value": 50}
+          "type": "comparison",
+          "operator": "lt",
+          "left": {
+            "type": "indicator",
+            "indicator_id": "rsi",
+            "output": "value"
+          },
+          "right": {
+            "type": "literal",
+            "value": 50
+          }
         }
       ]
     }
   },
   "exit_rules": {
     "close_long": {
-      "type": "comparison", "operator": "lt",
-      "left": {"type": "price", "field": "close"},
-      "right": {"type": "indicator", "indicator_id": "ema_slow", "output": "value"}
+      "type": "comparison",
+      "operator": "lt",
+      "left": {
+        "type": "price",
+        "field": "close"
+      },
+      "right": {
+        "type": "indicator",
+        "indicator_id": "ema_slow",
+        "output": "value"
+      }
     },
     "close_short": {
-      "type": "comparison", "operator": "gt",
-      "left": {"type": "price", "field": "close"},
-      "right": {"type": "indicator", "indicator_id": "ema_slow", "output": "value"}
+      "type": "comparison",
+      "operator": "gt",
+      "left": {
+        "type": "price",
+        "field": "close"
+      },
+      "right": {
+        "type": "indicator",
+        "indicator_id": "ema_slow",
+        "output": "value"
+      }
     }
   },
   "risk": {
     "sizing_method": "risk_percent",
-    "risk_percent": 1.0,
-    "max_lot": 1.0,
+    "risk_percent": 1,
+    "max_lot": 1,
     "stop_loss": {
       "method": "atr_multiple",
       "indicator_id": "atr",
       "multiplier": 1.5
     },
-    "daily_risk_limit_percent": 3.0,
+    "daily_risk_limit_percent": 3,
     "max_open_positions": 1
   },
-  "take_profit": {"method": "risk_multiple", "value": 4.0},
+  "take_profit": {
+    "method": "risk_multiple",
+    "value": 4
+  },
   "partial_exits": [
-    {"stage": 1, "target": {"unit": "r_multiple", "value": 1.0}, "close_percent": 25, "move_stop_to": "break_even"},
-    {"stage": 2, "target": {"unit": "r_multiple", "value": 2.0}, "close_percent": 25, "move_stop_to": "previous_target"},
-    {"stage": 3, "target": {"unit": "r_multiple", "value": 3.0}, "close_percent": 25, "move_stop_to": "previous_target"},
-    {"stage": 4, "target": {"unit": "r_multiple", "value": 4.0}, "close_percent": 25, "move_stop_to": "trailing"}
+    {
+      "stage": 1,
+      "target": {
+        "unit": "r_multiple",
+        "value": 1
+      },
+      "close_percent": 25,
+      "move_stop_to": "break_even"
+    },
+    {
+      "stage": 2,
+      "target": {
+        "unit": "r_multiple",
+        "value": 2
+      },
+      "close_percent": 25,
+      "move_stop_to": "previous_target"
+    },
+    {
+      "stage": 3,
+      "target": {
+        "unit": "r_multiple",
+        "value": 3
+      },
+      "close_percent": 25,
+      "move_stop_to": "previous_target"
+    },
+    {
+      "stage": 4,
+      "target": {
+        "unit": "r_multiple",
+        "value": 4
+      },
+      "close_percent": 25
+    }
   ],
   "session_filters": [],
   "execution_preferences": {

@@ -14,6 +14,7 @@ The canonical, broker-independent contract shared by the Visual Builder, Code Ed
 - `backtest_costs.py`: explicit broker cost assumptions and conservative risk-based/fixed-lot sizing primitives.
 - `execution_research.py`: broker/account/symbol/session-specific execution slippage normalization, cohort statistics and explicit assumption selection.
 - `backtest_engine.py`: deterministic single-position OHLC simulator with next-bar fills, stop-first ambiguity handling, four partial exits and equity reporting.
+- `backtest_cli.py`: local CSV-to-JSON runner for reproducible backtests using explicit broker costs.
 - `validation.py`: strict chronological In-Sample / Out-of-Sample runner with pre-split indicator warm-up and trade gating.
 - `docs/expression-language.md`: AST node and runtime evaluation semantics.
 - `docs/indicator-engine.md`: indicator algorithms, named outputs, warm-up rules and supported scope.
@@ -23,6 +24,7 @@ The canonical, broker-independent contract shared by the Visual Builder, Code Ed
 - `docs/backtest-cost-model.md`: required broker cost inputs, round-trip estimate and lot-sizing rules.
 - `docs/execution-research.md`: observed fill contract, signed slippage convention, cohort separation and broker execution research protocol.
 - `docs/backtest-engine.md`: execution timing, pricing, stop/target semantics, supported limits and reporting.
+- `docs/backtest-cli.md`: command-line usage, strict historical CSV contract, broker cost configuration and JSON report format.
 - `docs/oos-validation.md`: exact split-boundary, leakage prevention, independent capital and holdout research protocol.
 
 ## Architecture: JSON + AST
@@ -62,6 +64,6 @@ python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
 
 The v1 contract validator, reference expression evaluator, indicator engine,
 completed market-data validator and deterministic signal pipeline are implemented. The indicator engine supports SMA, EMA, RSI, ATR, volume SMA, MACD and Bollinger
-Bands. The initial backtesting cost model and single-position OHLC simulator are implemented on the feature branch. Session-filter evaluation, historical-data ingestion and automated MT5 execution-observation capture remain separate work. Broker Execution Research currently analyzes supplied observations; it does not collect broker data automatically or impose a universal slippage assumption. Chronological In-Sample / Out-of-Sample orchestration is implemented, but no real one-year market dataset has yet been evaluated. Backtest results are only as credible as the supplied historical data and broker cost assumptions. The evaluator consumes indicator snapshots and does
+Bands. The initial backtesting cost model and single-position OHLC simulator are implemented on the feature branch. A local CLI now loads strict completed-bar CSV data and explicit broker-cost JSON to produce a reproducible JSON report. It does not download historical data or infer broker contract specifications. Session-filter evaluation and automated MT5 execution-observation capture remain separate work. Broker Execution Research currently analyzes supplied observations; it does not collect broker data automatically or impose a universal slippage assumption. Chronological In-Sample / Out-of-Sample orchestration is implemented, but no real one-year market dataset has yet been evaluated. Backtest results are only as credible as the supplied historical data and broker cost assumptions. The evaluator consumes indicator snapshots and does
 not calculate indicators itself. The signal pipeline connects the three engines
 without introducing order execution or broker access.
