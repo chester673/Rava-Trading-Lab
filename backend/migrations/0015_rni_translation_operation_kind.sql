@@ -357,7 +357,8 @@ BEGIN
             USING ERRCODE = '42501';
     END IF;
 
-    IF p_operation_id IS NULL OR p_operation_id !~ '^[0-9a-f]{64}       OR p_provider_id IS NULL OR btrim(p_provider_id) = ''
+    IF p_operation_id IS NULL OR p_operation_id !~ '^[0-9a-f]{64}$'
+       OR p_provider_id IS NULL OR btrim(p_provider_id) = ''
        OR p_provider_item_id IS NULL OR btrim(p_provider_item_id) = ''
        OR p_source_revision IS NULL OR btrim(p_source_revision) = ''
        OR p_source_title_hash IS NULL OR p_source_title_hash !~ '^[0-9a-f]{64}$'
