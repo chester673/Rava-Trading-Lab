@@ -294,6 +294,11 @@ class NewsPointInTimeTests(unittest.TestCase):
         self.assertEqual(len(rejected.items), 1)
         self.assertIsNone(rejected.items[0]["translation"])
 
+        item["translation"]["source_body_hash"] = fields.body_sha256
+        item["translation"]["body_quality_status"] = "integrity_failed"
+        failed_integrity = build_research_snapshot(self.query(), [item])
+        self.assertIsNone(failed_integrity.items[0]["translation"])
+
     def test_legacy_single_text_translation_cannot_satisfy_v1_source(self):
         item = candidate("rev-1", 1)
         item["source"]["body"] = "USD inflation was 3.2%."
