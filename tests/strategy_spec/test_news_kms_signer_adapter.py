@@ -83,7 +83,7 @@ class KmsRightsSignerTests(unittest.IsolatedAsyncioTestCase):
     async def test_unknown_key_version_is_rejected_before_kms_call(self):
         registry = FakeKeyRegistry(None)
         kms = FakeKmsClient(KmsSignatureResponse(self.key_id, self.signature))
-        signer = KmsRightsSigner(kms, registry, self.key_id)
+        signer = KmsRightsSigner(kms, registry, self.key_id, hashlib.sha256(self.public_key).hexdigest())
         with self.assertRaises(RightsSigningError):
             await signer.sign_dsse_pae(self.message)
         self.assertEqual(kms.calls, [])
