@@ -58,7 +58,7 @@ BEGIN
 END;
 $$;
 
--- Run as DBA after migrations 0013, 0014 and 0015 and backend/ops/rni_translation_roles.sql.
+-- Run as DBA after migrations 0013–0016 and backend/ops/rni_translation_roles.sql.
 -- The Rights Authority receives SELECT plus narrow SECURITY DEFINER write capabilities.
 DO $$
 BEGIN
