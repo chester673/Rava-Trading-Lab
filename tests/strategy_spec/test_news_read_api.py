@@ -231,5 +231,78 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertEqual(unsupported, [])
 
 
+    def _lineage_row(self, *, engine="engine-a", revision=1, contract="rni-canonical-source-v1",
+                     title_hash=None, supersedes=None, translation_id=None):
+        fields = canonical_source_fields("Fixture headline", "Fixture body")
+        return {
+            "translation_id": translation_id or f"{engine}-translation-{revision}",
+            "provider_id": "licensed-fixture",
+            "provider_item_id": "story-1",
+            "source_revision": "rev-2",
+            "source_contract_version": contract,
+            "source_title_hash": title_hash or fields.title_sha256,
+            "source_body_hash": fields.body_sha256,
+            "translated_title": f"عنوان {engine} {revision}",
+            "translated_body": f"متن {engine} {revision}",
+            "title_quality_status": "integrity_passed",
+            "body_quality_status": "integrity_passed",
+            "title_review_status": "human_reviewed",
+            "body_review_status": "human_reviewed",
+            "engine_id": engine,
+            "engine_version": "1",
+            "glossary_version": "fa-1",
+            "target_language": "fa",
+            "translated_at": f"2026-12-29T0{revision}:00:00Z",
+            "revision": revision,
+            "supersedes_translation_id": supersedes,
+        }
+
+    def test_v2_translation_lineages_keep_engine_revisions_separate(self):
+        rows = [
+            self._lineage_row(engine="engine-a", revision=1),
+            self._lineage_row(engine="engine-a", revision=2, supersedes="engine-a-translation-1"),
+            self._lineage_row(engine="engine-b", revision=1),
+        ]
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), rows)
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        self.assertEqual(result["schema_version"], "rni-translation-lineages-v1")
+        self.assertEqual(len(result["lineages"]), 2)
+        heads = {(lineage["engine_id"], lineage["head_revision"]) for lineage in result["lineages"]}
+        self.assertEqual(heads, {("engine-a", 2), ("engine-b", 1)})
+        self.assertTrue(all(lineage["head_state"] == "eligible" for lineage in result["lineages"]))
+        self.assertNotIn("selected_translation_id", result)
+
+    def test_v2_translation_lineage_does_not_downgrade_past_unsupported_newer_head(self):
+        rows = [
+            self._lineage_row(engine="engine-a", revision=1),
+            self._lineage_row(engine="engine-a", revision=2, contract="rni-canonical-source-v2",
+                              supersedes="engine-a-translation-1"),
+        ]
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), rows)
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_revision"], 2)
+        self.assertEqual(lineage["head_state"], "suppressed")
+        self.assertEqual(lineage["suppression_reason"], "unsupported_source_contract")
+        self.assertIsNone(lineage["candidate"])
+    
+    def test_v2_translation_lineage_does_not_downgrade_past_invalid_newer_source_hash(self):
+        rows = [
+            self._lineage_row(engine="engine-a", revision=1),
+            self._lineage_row(engine="engine-a", revision=2, title_hash="0" * 64,
+                              supersedes="engine-a-translation-1"),
+        ]
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), rows)
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_revision"], 2)
+        self.assertEqual(lineage["head_state"], "suppressed")
+        self.assertEqual(lineage["suppression_reason"], "source_hash_mismatch")
+        self.assertIsNone(lineage["candidate"])
+
+
 if __name__ == "__main__":
     unittest.main()
