@@ -1386,7 +1386,7 @@ class PostgresNewsRepositoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "internal_research": "permitted", "translation": "permitted",
                 "display": "unknown", "redistribution": "prohibited",
             },
-            scope={"action": "translate", "target_language": "fa"},
+            scope={"action": "translate", "target_language": "fa", "operation_kind": operation_kind},
             authorization_document_ref="urn:test:license:title-body",
             approver_id="integration-v1-approver",
             issued_at=now - timedelta(minutes=1),
