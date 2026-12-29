@@ -170,7 +170,7 @@ class PostgresRightsDecisionStore:
                        d.authorization_document_ref, d.approver_id,
                        d.issued_at, d.expires_at
                 FROM public.rni_rights_decisions AS d
-                JOIN rni_rights_decision_current AS c
+                JOIN public.rni_rights_decision_current AS c
                   ON c.decision_id = d.decision_id
                 WHERE d.decision_id = $1
                   AND c.state = 'approved'
