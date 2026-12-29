@@ -73,3 +73,45 @@ class RightsDecisionValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class RightsDecisionPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    """Exercise the real migration and store against the CI PostgreSQL service."""
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        cls.database_url = os.environ.get("RNI_TEST_DATABASE_URL")
+        if not cls.database_url:
+            raise unittest.SkipTest("RNI_TEST_DATABASE_URL is not configured")
+
+    async def asyncSetUp(self):
+        import asyncpg
+        from uuid import uuid4
+
+        self.asyncpg = asyncpg
+        self.schema = "rni_test_" + uuid4().hex
+        self.admin = await asyncpg.connect(self.database_url)
+        await self.admin.execute(f'CREATE SCHEMA "{self.schema}"')
+        self.pool = await asyncpg.create_pool(
+            self.database_url,
+            min_size=1,
+            max_size=4,
+            server_settings={"search_path": self.schema},
+        )
+        migration = (
+            ROOT / "backend" / "migrations" / "0009_rni_rights_decision_ledger.sql"
+        ).read_text(encoding="utf-8")
+        async with self.pool.acquire() as connection:
+            await connection.execute(migration)
+
+    async def asyncTearDown(self):
+        await self.pool.close()
+        await self.admin.execute(f'DROP SCHEMA "{self.schema}" CASCADE')
+        await self.admin.close()
+
+    async def test_audit_history_rejects_truncate(self):
+        async with self.pool.acquire() as connection:
+            with self.assertRaises(self.asyncpg.PostgresError):
+                await connection.execute("TRUNCATE TABLE rni_rights_decision_events")
