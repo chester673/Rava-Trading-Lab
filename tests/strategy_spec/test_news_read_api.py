@@ -362,5 +362,22 @@ class NewsReadServiceTests(unittest.TestCase):
         self.assertIsNone(lineage["candidate"])
 
 
+    def test_v2_human_correction_stays_in_predecessor_translation_lineage(self):
+        original = self._lineage_row(engine="engine-a", revision=1)
+        correction = self._lineage_row(
+            engine="human-review", revision=2,
+            supersedes="engine-a-translation-1",
+        )
+        result = asyncio.run(NewsReadService(
+            FakeReadRepository(source_record(), [original, correction])
+        ).get_translation_lineages("licensed-fixture", "story-1", "rev-2"))
+        self.assertEqual(len(result["lineages"]), 1)
+        lineage = result["lineages"][0]
+        self.assertEqual(lineage["head_translation_id"], "human-review-translation-2")
+        self.assertEqual(lineage["head_revision"], 2)
+        self.assertEqual(lineage["head_state"], "eligible")
+        self.assertEqual(lineage["candidate"]["engine_id"], "human-review")
+
+
 if __name__ == "__main__":
     unittest.main()
