@@ -43,7 +43,7 @@ Each single-use permit binds a unique permit ID and operation/idempotency ID to:
 - independent title/body SHA-256 digests
 - target language and action translate
 - DSSE envelope digest and signer key ID
-- issue/expiry timestamps and state (issued, consumed, finalized, rejected)
+- issue/expiry timestamps and state (issued, consumed, finalized). Expired or revoked permits remain non-reusable in their last state; they are never reset.
 
 A permit cannot be replayed for another source, hash, language, decision version or operation.
 
@@ -62,7 +62,7 @@ A simple status check followed later by INSERT has a revocation race. Use a shor
 
 The writer must not have direct table INSERT permission if the finalization function performs the insert. Grant only EXECUTE on narrowly scoped SECURITY DEFINER functions. Pin the function owner to a NOLOGIN role, use a fixed safe search_path, fully qualify objects, revoke PUBLIC execution and test role escalation/search_path attacks. No dynamic SQL or caller-supplied identifiers.
 
-A consumed permit that expires or is revoked before finalization cannot be finalized. It is recorded rejected/expired and requires a new authorization flow; it is never silently reset.
+A consumed permit that expires or is revoked before finalization cannot be finalized. It remains consumed and non-reusable; the Authority API must record the denial as metadata-only audit evidence. It is never silently reset.
 
 ## 4. Source revision integrity
 
@@ -85,9 +85,9 @@ The rni_rights_source_reader NOLOGIN group receives SELECT only on the security-
 
 Introduce separate NOLOGIN groups:
 - rni_news_ingestion_writer: SELECT/INSERT on immutable source revisions, SELECT/INSERT/UPDATE on provider checkpoint state, and INSERT on quarantine. No UPDATE/DELETE/TRUNCATE on source revisions.
-- rni_rights_authority: decision/permit ledger operations and read-only source resolution; no translation writes or signer secrets.
+- rni_rights_authority_writer: versioned decision/current-state/event writes and EXECUTE on permit issuance only; no translation writes, permit-table access or signer secrets.
 - rni_rights_source_reader: SELECT on the narrow canonical source view only; no direct base-table access.
-- rni_translation_writer: required metadata reads and EXECUTE on consume/finalize functions; no direct ledger/source writes or direct translation INSERT if the function owns insertion.
+- rni_translation_writer: required translation metadata reads and EXECUTE on consume/finalize functions only; no direct ledger/source writes, permit-table reads or direct translation INSERT.
 - rni_translation_reader: existing public column allowlist only; no attestation or ledger access.
 - rni_schema_owner: NOLOGIN owner for controlled migrations/functions; no runtime login.
 
