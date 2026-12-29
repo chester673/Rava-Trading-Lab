@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "news-intelligence"))
 
 from read_api import NewsReadAccessError, NewsReadService
+from source_contract import canonical_source_fields
 
 
 def source_record(**rights):
@@ -177,13 +178,14 @@ class NewsReadServiceTests(unittest.TestCase):
 
 
     def test_v1_translation_projection_exposes_separate_fields_not_private_attestation(self):
+        fields = canonical_source_fields("Fixture headline", "Fixture body")
         row = {
             "provider_id": "licensed-fixture",
             "provider_item_id": "story-1",
             "source_revision": "rev-2",
             "source_contract_version": "rni-canonical-source-v1",
-            "source_title_hash": "a" * 64,
-            "source_body_hash": "b" * 64,
+            "source_title_hash": fields.title_sha256,
+            "source_body_hash": fields.body_sha256,
             "translated_title": "عنوان ترجمه",
             "translated_body": "متن ترجمه",
             "title_quality_status": "integrity_passed",
