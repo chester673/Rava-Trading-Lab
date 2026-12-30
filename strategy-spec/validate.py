@@ -1,6 +1,8 @@
 """Validation helpers for Rava Trading Lab Strategy Specification v1."""
 from __future__ import annotations
 
+STRATEGY_VALIDATOR_VERSION = "1.0.0"
+
 import json
 from pathlib import Path
 from typing import Any
