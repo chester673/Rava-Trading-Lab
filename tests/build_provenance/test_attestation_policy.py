@@ -16,8 +16,8 @@ SOURCE_NAME = "rava-backend-source.tar.gz"
 LOCK_NAME = "requirements-py312-runtime.lock"
 REPOSITORY_URI = "https://github.com/chester673/Rava-Trading-Lab"
 WORKFLOW_PATH = ".github/workflows/build-provenance.yml"
-BUILDER_ID = "https://github.com/Attestations/GitHubHostedActions@v1"
-BUILD_TYPE = "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"
+BUILDER_ID = "https://github.com/chester673/Rava-Trading-Lab/.github/workflows/build-provenance.yml@refs/heads/main"
+BUILD_TYPE = "https://actions.github.io/buildtypes/workflow/v1"
 
 
 def _verification(tmp_path: Path) -> tuple[list[dict], dict[str, Path]]:
@@ -62,6 +62,7 @@ def _verification(tmp_path: Path) -> tuple[list[dict], dict[str, Path]]:
                     "repository_id": "1514120608",
                     "repository_owner_id": "105516750",
                     "event_name": "workflow_dispatch",
+                    "runner_environment": "github-hosted",
                 }
             },
             "resolvedDependencies": [{
@@ -134,6 +135,7 @@ def test_attestation_policy_rejects_untrusted_certificate_identity(
         (("buildDefinition", "internalParameters", "github", "repository_id"), "999999999"),
         (("buildDefinition", "internalParameters", "github", "repository_owner_id"), "999999999"),
         (("buildDefinition", "internalParameters", "github", "event_name"), "pull_request"),
+        (("buildDefinition", "internalParameters", "github", "runner_environment"), "self-hosted"),
         (("buildDefinition", "resolvedDependencies", 0, "digest", "gitCommit"), "f" * 40),
     ],
 )
