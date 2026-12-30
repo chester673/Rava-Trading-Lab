@@ -14,6 +14,10 @@ from scripts.verify_attestation_policy import validate_verification_json, verify
 SOURCE_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SOURCE_NAME = "rava-backend-source.tar.gz"
 LOCK_NAME = "requirements-py312-runtime.lock"
+REPOSITORY_URI = "https://github.com/chester673/Rava-Trading-Lab"
+WORKFLOW_PATH = ".github/workflows/build-provenance.yml"
+BUILDER_ID = "https://github.com/Attestations/GitHubHostedActions@v1"
+BUILD_TYPE = "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"
 
 
 def _verification(tmp_path: Path) -> tuple[list[dict], dict[str, Path]]:
@@ -28,7 +32,7 @@ def _verification(tmp_path: Path) -> tuple[list[dict], dict[str, Path]]:
     ]
     certificate = {
         "issuer": "https://token.actions.githubusercontent.com",
-        "sourceRepositoryURI": "https://github.com/chester673/Rava-Trading-Lab",
+        "sourceRepositoryURI": REPOSITORY_URI,
         "sourceRepositoryIdentifier": "1514120608",
         "sourceRepositoryOwnerIdentifier": "105516750",
         "sourceRepositoryOwnerURI": "https://github.com/chester673",
@@ -43,12 +47,42 @@ def _verification(tmp_path: Path) -> tuple[list[dict], dict[str, Path]]:
         "githubWorkflowTrigger": "workflow_dispatch",
         "runnerEnvironment": "github-hosted",
     }
+    predicate = {
+        "buildDefinition": {
+            "buildType": BUILD_TYPE,
+            "externalParameters": {
+                "workflow": {
+                    "repository": REPOSITORY_URI,
+                    "ref": "refs/heads/main",
+                    "path": WORKFLOW_PATH,
+                }
+            },
+            "internalParameters": {
+                "github": {
+                    "repository_id": "1514120608",
+                    "repository_owner_id": "105516750",
+                    "event_name": "workflow_dispatch",
+                }
+            },
+            "resolvedDependencies": [{
+                "uri": f"git+{REPOSITORY_URI}@refs/heads/main",
+                "digest": {"gitCommit": SOURCE_COMMIT},
+            }],
+        },
+        "runDetails": {
+            "builder": {"id": BUILDER_ID},
+            "metadata": {
+                "invocationId": "https://github.com/chester673/Rava-Trading-Lab/actions/runs/123/attempts/1"
+            },
+        },
+    }
     result = [{
         "verificationResult": {
             "signature": {"certificate": certificate},
             "verifiedTimestamps": [{"timestamp": "2026-12-30T00:00:00Z"}],
             "statement": {
                 "predicateType": "https://slsa.dev/provenance/v1",
+                "predicate": predicate,
                 "subject": subjects,
             },
         }
@@ -86,6 +120,44 @@ def test_attestation_policy_rejects_untrusted_certificate_identity(
     result, artifacts = _verification(tmp_path)
     result[0]["verificationResult"]["signature"]["certificate"][field] = value
     with pytest.raises(ValueError):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("runDetails", "builder", "id"), "https://example.invalid/untrusted-builder"),
+        (("buildDefinition", "buildType"), "https://example.invalid/build-type"),
+        (("buildDefinition", "externalParameters", "workflow", "repository"), "https://github.com/other/repo"),
+        (("buildDefinition", "externalParameters", "workflow", "ref"), "refs/heads/feature"),
+        (("buildDefinition", "externalParameters", "workflow", "path"), ".github/workflows/other.yml"),
+        (("buildDefinition", "internalParameters", "github", "repository_id"), "999999999"),
+        (("buildDefinition", "internalParameters", "github", "repository_owner_id"), "999999999"),
+        (("buildDefinition", "internalParameters", "github", "event_name"), "pull_request"),
+        (("buildDefinition", "resolvedDependencies", 0, "digest", "gitCommit"), "f" * 40),
+    ],
+)
+def test_attestation_policy_rejects_untrusted_predicate_claims(
+    tmp_path: Path, path: tuple[str | int, ...], value: str
+) -> None:
+    result, artifacts = _verification(tmp_path)
+    node = result[0]["verificationResult"]["statement"]["predicate"]
+    for part in path[:-1]:
+        node = node[part]
+    node[path[-1]] = value
+    with pytest.raises(ValueError):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+def test_attestation_policy_rejects_missing_or_incomplete_slsa_predicate(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    del result[0]["verificationResult"]["statement"]["predicate"]["runDetails"]["builder"]
+    with pytest.raises(ValueError, match="builder"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+    result, artifacts = _verification(tmp_path)
+    del result[0]["verificationResult"]["statement"]["predicate"]
+    with pytest.raises(ValueError, match="predicate"):
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
 
@@ -166,7 +238,6 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
     assert data["trusted_root"]["sha256"] == hashlib.sha256(trusted_root.read_bytes()).hexdigest()
     assert "cannot detect revocations" in data["offline_trust_limitation"]
     assert "not an independently attested subject" in data["report_trust"]
-
 
 
 def test_attestation_policy_ignores_historical_lock_digest_when_current_pair_is_attested(
