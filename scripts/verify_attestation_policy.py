@@ -49,6 +49,8 @@ def _mapping(value: Any, description: str) -> dict[str, Any]:
 
 def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
     predicate = _mapping(predicate, "predicate")
+    if set(predicate) != {"buildDefinition", "runDetails"}:
+        raise ValueError("SLSA predicate has missing or unrecognized top-level fields")
     build_definition = _mapping(predicate.get("buildDefinition"), "buildDefinition")
     if set(build_definition) != {"buildType", "externalParameters", "internalParameters", "resolvedDependencies"}:
         raise ValueError("SLSA predicate buildDefinition has missing or unrecognized fields")
