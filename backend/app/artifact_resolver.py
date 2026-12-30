@@ -15,7 +15,7 @@ from .repository import Repository
 
 _REFERENCE_RE = re.compile(
     r"sqlite://backtest_input_snapshots/([1-9][0-9]{0,18})/"
-    r"(strategy_snapshot_json|dataset_snapshot_json)\\Z"
+    r"(strategy_snapshot_json|dataset_snapshot_json)\Z"
 )
 _MAX_SQLITE_ROW_ID = 2**63 - 1
 _MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
