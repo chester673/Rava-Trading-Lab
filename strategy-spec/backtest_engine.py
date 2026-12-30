@@ -6,6 +6,8 @@ spread and adverse slippage are applied to fills exactly once.
 """
 from __future__ import annotations
 
+BACKTEST_ENGINE_VERSION = "1.0.0"
+
 import math
 from datetime import datetime, timezone
 from dataclasses import dataclass

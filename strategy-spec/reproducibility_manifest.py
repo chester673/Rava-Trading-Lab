@@ -364,11 +364,15 @@ def build_manifest(
     strategy_basis = strategy_market.get("price_basis", "broker_default")
     dataset_basis = metadata["price_basis"]
     execution_basis = execution_copy.get("price_basis")
-    supported_bases = {"mid", "broker_default"}
+    # Record every schema-supported price basis, even when the current
+    # engine cannot execute it. Unsupported engine bases remain incomplete
+    # through classify_reproducibility instead of preventing a failed-run
+    # manifest from being captured.
+    supported_bases = {"bid", "ask", "mid", "last", "broker_default"}
     if strategy_basis not in supported_bases or dataset_basis not in supported_bases:
-        raise ValueError("strategy market and dataset price_basis must be mid or broker_default")
+        raise ValueError("strategy market and dataset price_basis must be schema-supported")
     if execution_basis not in supported_bases:
-        raise ValueError("execution price_basis must be mid or broker_default")
+        raise ValueError("execution price_basis must be schema-supported")
     if len({("mid" if item == "broker_default" else item) for item in (
         strategy_basis, dataset_basis, execution_basis
     )}) != 1:

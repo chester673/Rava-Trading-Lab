@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 
 import pytest
@@ -7,6 +8,7 @@ import rfc8785
 from fastapi.testclient import TestClient
 
 from backend.app.repository import Repository
+from reproducibility_manifest import canonical_sha256
 from backend.app.main import create_app
 
 
@@ -704,3 +706,114 @@ def test_jcs_snapshot_rejects_noncanonical_bytes_even_with_matching_recomputed_d
     from backend.app.repository import SnapshotIntegrityError
     with pytest.raises(SnapshotIntegrityError, match="canonicalization mismatch"):
         repository.get_backtest_inputs(backtest_id)
+
+
+def test_backtest_manifest_is_persisted_finalized_and_kept_incomplete(tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    result = response.json()
+    manifest = result["manifest"]
+    inputs = api.app.state.repository.get_backtest_inputs(result["id"])
+
+    assert inputs is not None
+    assert manifest["strategy"]["specification_sha256"] == inputs["strategy_snapshot_sha256"]
+    assert manifest["dataset"]["canonical_bars_sha256"] == inputs["dataset_snapshot_sha256"]
+    assert manifest["run_id"]
+    assert manifest["execution_state"] == "succeeded"
+    assert manifest["strategy"]["snapshot_ref"].startswith("sqlite://")
+    assert manifest["dataset"]["snapshot_ref"].startswith("sqlite://")
+    assert manifest["reproducibility"]["status"] == "incomplete"
+    assert manifest["engine"]["engine_source_commit"] is None
+    assert manifest["runtime"]["dependency_lock_sha256"] is None
+    assert manifest["artifacts"]["result_sha256"] == result["result_sha256"]
+
+    digest = manifest["artifacts"]["manifest_sha256"]
+    digest_payload = copy.deepcopy(manifest)
+    del digest_payload["artifacts"]["manifest_sha256"]
+    assert digest == canonical_sha256(digest_payload)
+
+    fetched = api.get(f"/api/v1/backtests/{result['id']}").json()
+    assert fetched["manifest"] == manifest
+
+
+def test_initial_manifest_is_committed_before_engine_execution(monkeypatch, tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    observed = {}
+
+    def inspect_initial_manifest(*args, **kwargs):
+        repository = api.app.state.repository
+        with repository.connect() as connection:
+            row = connection.execute(
+                "SELECT id, status FROM backtests ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        assert row is not None
+        observed["status"] = row["status"]
+        observed["backtest"] = repository.get_backtest(row["id"])
+        return {"report_version": "manifest-lifecycle-test", "result": {"metrics": {"trade_count": 0}}}
+
+    monkeypatch.setattr("backend.app.main.run_report", inspect_initial_manifest)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+
+    assert response.status_code == 201
+    assert observed["status"] == "running"
+    assert observed["backtest"]["manifest"]["execution_state"] == "running"
+    assert observed["backtest"]["manifest"]["artifacts"]["manifest_sha256"] is None
+    assert observed["backtest"]["manifest"]["reproducibility"]["status"] == "incomplete"
+
+
+def test_failed_backtest_manifest_is_finalized_without_result_digest(tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": {"spread_price": 0.2},
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 422
+    backtest_id = response.json()["detail"]["backtest_id"]
+    failed = api.get(f"/api/v1/backtests/{backtest_id}").json()
+
+    assert failed["status"] == "failed"
+    assert failed["manifest"]["execution_state"] == "failed"
+    assert failed["manifest"]["reproducibility"]["status"] == "incomplete"
+    assert failed["manifest"]["artifacts"]["result_sha256"] is None
+    assert failed["manifest"]["artifacts"]["manifest_sha256"]
+
+
+def test_backtest_manifest_digest_tampering_fails_closed(tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    backtest_id = response.json()["id"]
+    repository = api.app.state.repository
+    tampered_manifest = response.json()["manifest"]
+    tampered_manifest["engine"]["engine_version"] = "attacker-modified"
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET manifest_json = ? WHERE id = ?",
+            (rfc8785.dumps(tampered_manifest).decode("utf-8"), backtest_id),
+        )
+
+    from backend.app.repository import SnapshotIntegrityError
+    with pytest.raises(SnapshotIntegrityError, match="manifest digest mismatch"):
+        repository.get_backtest(backtest_id)

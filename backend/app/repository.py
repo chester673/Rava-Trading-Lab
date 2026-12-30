@@ -6,6 +6,7 @@ import hmac
 import json
 import sqlite3
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,10 @@ if str(SPEC_ROOT) not in sys.path:
 
 from reproducibility_manifest import (  # noqa: E402
     CANONICALIZATION_VERSION,
+    build_manifest,
     canonical_json_bytes,
+    canonical_sha256,
+    finalize_manifest,
 )
 
 
@@ -81,6 +85,7 @@ class Repository:
                     request_json TEXT NOT NULL,
                     report_json TEXT,
                     result_sha256 TEXT CHECK(result_sha256 IS NULL OR length(result_sha256) = 64),
+                    manifest_json TEXT,
                     error TEXT,
                     created_at TEXT NOT NULL,
                     finished_at TEXT
@@ -118,6 +123,15 @@ class Repository:
                         for row in connection.execute("PRAGMA table_info(backtests)")
                     }
                     if "result_sha256" not in refreshed:
+                        raise
+            if "manifest_json" not in columns:
+                try:
+                    connection.execute("ALTER TABLE backtests ADD COLUMN manifest_json TEXT")
+                except sqlite3.OperationalError:
+                    refreshed = {
+                        row["name"] for row in connection.execute("PRAGMA table_info(backtests)")
+                    }
+                    if "manifest_json" not in refreshed:
                         raise
             snapshot_columns = {
                 row["name"]
@@ -189,6 +203,35 @@ class Repository:
                 raise SnapshotIntegrityError("backtest result digest has no report")
             if not hmac.compare_digest(_sha256_text(report_json), result_digest):
                 raise SnapshotIntegrityError("backtest result digest mismatch")
+        manifest_json = row["manifest_json"]
+        manifest = None
+        if manifest_json is not None:
+            try:
+                manifest = json.loads(manifest_json)
+                if not hmac.compare_digest(
+                    manifest_json, _canonical_snapshot_json(manifest)
+                ):
+                    raise SnapshotIntegrityError("manifest canonicalization mismatch")
+                artifacts = manifest["artifacts"]
+                manifest_digest = artifacts["manifest_sha256"]
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise SnapshotIntegrityError("backtest manifest is malformed") from exc
+            if manifest_digest is None:
+                if row["status"] != "running" or manifest.get("execution_state") != "running":
+                    raise SnapshotIntegrityError("finalized backtest has an unfinalized manifest")
+            else:
+                if not isinstance(manifest_digest, str):
+                    raise SnapshotIntegrityError("manifest digest is invalid")
+                if manifest.get("execution_state") != row["status"]:
+                    raise SnapshotIntegrityError("manifest execution state mismatch")
+                digest_payload = json.loads(manifest_json)
+                del digest_payload["artifacts"]["manifest_sha256"]
+                expected_manifest_digest = canonical_sha256(digest_payload)
+                if not hmac.compare_digest(expected_manifest_digest, manifest_digest):
+                    raise SnapshotIntegrityError("manifest digest mismatch")
+                if artifacts.get("result_sha256") != result_digest:
+                    raise SnapshotIntegrityError("manifest result digest mismatch")
+
         return {
             "id": row["id"],
             "strategy_id": row["strategy_record_id"],
@@ -196,15 +239,22 @@ class Repository:
             "request": json.loads(row["request_json"]),
             "report": json.loads(report_json) if report_json else None,
             "result_sha256": result_digest,
+            "manifest": manifest,
             "error": row["error"],
             "created_at": row["created_at"],
             "finished_at": row["finished_at"],
         }
 
     def create_backtest_with_snapshots(
-        self, strategy_record_id: int, request: dict[str, Any]
+        self,
+        strategy_record_id: int,
+        request: dict[str, Any],
+        *,
+        manifest_context: dict[str, Any] | None = None,
     ) -> int:
-        """Atomically persist run request and immutable strategy/data snapshots."""
+        """Atomically persist run request, snapshots, and initial run manifest."""
+        run_id = str(uuid.uuid4())
+        created_at = utc_now()
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             strategy_row = connection.execute(
@@ -220,7 +270,7 @@ class Repository:
                 """INSERT INTO backtests
                 (strategy_record_id, status, request_json, created_at)
                 VALUES (?, 'running', ?, ?)""",
-                (strategy_record_id, request_json, utc_now()),
+                (strategy_record_id, request_json, created_at),
             )
             backtest_id = int(cursor.lastrowid)
             connection.execute(
@@ -234,6 +284,32 @@ class Repository:
                     CANONICALIZATION_VERSION,
                 ),
             )
+            if manifest_context is not None:
+                context = json.loads(_canonical_json(manifest_context))
+                dataset_metadata = context["dataset_metadata"]
+                dataset_metadata["dataset_id"] = run_id
+                manifest = build_manifest(
+                    run_id=run_id,
+                    created_at=created_at,
+                    strategy_snapshot=json.loads(strategy_json),
+                    strategy_snapshot_ref=(
+                        f"sqlite://backtest_input_snapshots/{backtest_id}/strategy_snapshot_json"
+                    ),
+                    dataset_metadata=dataset_metadata,
+                    bars=json.loads(dataset_json),
+                    dataset_snapshot_ref=(
+                        f"sqlite://backtest_input_snapshots/{backtest_id}/dataset_snapshot_json"
+                    ),
+                    engine=context["engine"],
+                    runtime=context["runtime"],
+                    execution=context["execution"],
+                    validation=context["validation"],
+                )
+                manifest["strategy"]["strategy_record_id"] = strategy_record_id
+                connection.execute(
+                    "UPDATE backtests SET manifest_json = ? WHERE id = ?",
+                    (_canonical_snapshot_json(manifest), backtest_id),
+                )
             connection.commit()
         return backtest_id
 
@@ -300,13 +376,31 @@ class Repository:
         result_digest = _sha256_text(report_json) if report_json is not None else None
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            current = connection.execute(
+                "SELECT manifest_json FROM backtests WHERE id = ?",
+                (backtest_id,),
+            ).fetchone()
+            if current is None:
+                raise RuntimeError("backtest is missing or already finalized")
+            manifest_json = current["manifest_json"]
+            if manifest_json is not None:
+                try:
+                    manifest = json.loads(manifest_json)
+                    finalized_manifest = finalize_manifest(
+                        manifest,
+                        execution_state=new_status,
+                        result_digest=result_digest,
+                    )
+                    manifest_json = _canonical_snapshot_json(finalized_manifest)
+                except (AttributeError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise SnapshotIntegrityError("backtest manifest cannot be finalized") from exc
             cursor = connection.execute(
                 """UPDATE backtests
-                   SET status = ?, report_json = ?, result_sha256 = ?,
+                   SET status = ?, report_json = ?, result_sha256 = ?, manifest_json = ?,
                        error = ?, finished_at = ?
                    WHERE id = ? AND status = 'running' AND finished_at IS NULL""",
                 (
-                    new_status, report_json, result_digest,
+                    new_status, report_json, result_digest, manifest_json,
                     error, utc_now(), backtest_id,
                 ),
             )
