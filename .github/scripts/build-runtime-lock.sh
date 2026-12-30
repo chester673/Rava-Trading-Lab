@@ -27,6 +27,7 @@ test "$("${PYTHON_BIN}" -m pip --version | awk '{print $2}')" = "24.3.1"
 test "$(pip-compile --version | awk '{print $3}')" = "7.5.1"
 
 temporary_lock="$(mktemp)"
+rm -f "${temporary_lock}"
 trap 'rm -f "${temporary_lock}"' EXIT
 
 pip-compile \
