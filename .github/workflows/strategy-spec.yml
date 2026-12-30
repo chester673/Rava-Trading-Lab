@@ -16,6 +16,7 @@ on:
       - "requirements-dev.txt"
       - "pytest.ini"
       - ".github/workflows/strategy-spec.yml"
+      - ".github/workflows/build-provenance.yml"
   pull_request:
     paths:
       - "strategy-spec/**"
