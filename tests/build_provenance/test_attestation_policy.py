@@ -97,7 +97,7 @@ def test_attestation_policy_rejects_missing_or_extra_subjects(tmp_path: Path) ->
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
 
-def test_attestation_policy_rejects_missing_timestamp_or_multiple_attestations(tmp_path: Path) -> None:
+def test_attestation_policy_rejects_missing_timestamp_or_untrusted_extra_attestation(tmp_path: Path) -> None:
     result, artifacts = _verification(tmp_path)
     result[0]["verificationResult"]["verifiedTimestamps"] = []
     with pytest.raises(ValueError, match="timestamp"):
@@ -105,7 +105,9 @@ def test_attestation_policy_rejects_missing_timestamp_or_multiple_attestations(t
 
     result, artifacts = _verification(tmp_path)
     result.append(result[0])
-    with pytest.raises(ValueError, match="exactly one"):
+    validate_verification_json(result, artifacts, SOURCE_COMMIT)
+    result[1]["verificationResult"]["signature"]["certificate"]["sourceRepositoryIdentifier"] = "999999999"
+    with pytest.raises(ValueError, match="sourceRepositoryIdentifier"):
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
 
