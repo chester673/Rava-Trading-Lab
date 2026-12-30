@@ -29,7 +29,7 @@ def _repository(tmp_path):
 
 
 def test_resolver_returns_only_the_requested_snapshot_kind(tmp_path):
-    repository, strategy, backtest_id = _repository(tmp_path)
+    repository, _, backtest_id = _repository(tmp_path)
     resolver = SQLiteSnapshotResolver(repository)
 
     strategy_ref = (
@@ -125,3 +125,23 @@ def test_resolver_rejects_non_object_dataset_rows(tmp_path):
     )
     with pytest.raises(SnapshotReferenceError, match="rows must be JSON objects"):
         resolver.resolve_dataset_snapshot(reference)
+
+
+def test_resolver_rejects_oversized_snapshot_before_fetching_content(tmp_path):
+    repository, _, backtest_id = _repository(tmp_path)
+    resolver = SQLiteSnapshotResolver(repository)
+    oversized = '"' + ("x" * (4 * 1024 * 1024)) + '"'
+
+    with repository.connect() as connection:
+        connection.execute("DROP TRIGGER backtest_snapshots_no_update")
+        connection.execute(
+            "UPDATE backtest_input_snapshots SET strategy_snapshot_json = ? "
+            "WHERE backtest_id = ?",
+            (oversized, backtest_id),
+        )
+
+    reference = (
+        f"sqlite://backtest_input_snapshots/{backtest_id}/strategy_snapshot_json"
+    )
+    with pytest.raises(SnapshotReferenceError, match="size limit"):
+        resolver.resolve_strategy_snapshot(reference)
