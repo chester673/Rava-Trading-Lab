@@ -6,8 +6,12 @@ on:
       - "strategy-spec/**"
       - "backend/**"
       - "contracts/**"
+      - "scripts/**"
+      - ".github/scripts/**"
+      - ".github/requirements-lock-toolchain-py312.lock"
       - "tests/strategy_spec/**"
       - "tests/backend/**"
+      - "tests/build_provenance/**"
       - "requirements-runtime.in"
       - "requirements-dev.txt"
       - "pytest.ini"
@@ -17,25 +21,58 @@ on:
       - "strategy-spec/**"
       - "backend/**"
       - "contracts/**"
+      - "scripts/**"
+      - ".github/scripts/**"
+      - ".github/requirements-lock-toolchain-py312.lock"
       - "tests/strategy_spec/**"
       - "tests/backend/**"
+      - "tests/build_provenance/**"
       - "requirements-runtime.in"
       - "requirements-dev.txt"
       - "pytest.ini"
       - ".github/workflows/strategy-spec.yml"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: strategy-spec-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            requirements-runtime.in
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.16"
+          check-latest: false
+      - name: Install hash-verified Python lock toolchain
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: \
+            -r .github/requirements-lock-toolchain-py312.lock
+          test "$(python -m pip --version | awk '{print $2}')" = "26.3.1"
+          test "$(pip-compile --version | awk '{print $3}')" = "7.7.0"
+          python -m pip check
+      - name: Resolve development dependencies with hashes
+        run: |
+          pip-compile \
+            --resolver=backtracking \
+            --generate-hashes \
+            --output-file="${RUNNER_TEMP}/requirements-py312-dev.lock" \
             requirements-dev.txt
-      - run: python -m pip install -r requirements-dev.txt
-      - run: pytest -q
-      - run: python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
+      - name: Install development dependencies from hashed lock
+        run: |
+          python -m pip install \
+            --require-hashes \
+            --only-binary=:all: \
+            -r "${RUNNER_TEMP}/requirements-py312-dev.lock"
+          python -m pip check
+      - name: Run test suite
+        run: pytest -q
+      - name: Validate Strategy Specification example
+        run: python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
