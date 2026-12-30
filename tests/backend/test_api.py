@@ -771,10 +771,12 @@ def test_backtest_manifest_digest_tampering_fails_closed(tmp_path):
     assert response.status_code == 201
     backtest_id = response.json()["id"]
     repository = api.app.state.repository
+    tampered_manifest = response.json()["manifest"]
+    tampered_manifest["engine"]["engine_version"] = "attacker-modified"
     with repository.connect() as connection:
         connection.execute(
             "UPDATE backtests SET manifest_json = ? WHERE id = ?",
-            ('{"tampered":true}', backtest_id),
+            (rfc8785.dumps(tampered_manifest).decode("utf-8"), backtest_id),
         )
 
     from backend.app.repository import SnapshotIntegrityError
