@@ -720,7 +720,11 @@ def test_backtest_manifest_is_persisted_finalized_and_kept_incomplete(tmp_path):
     assert response.status_code == 201
     result = response.json()
     manifest = result["manifest"]
+    inputs = api.app.state.repository.get_backtest_inputs(result["id"])
 
+    assert inputs is not None
+    assert manifest["strategy"]["specification_sha256"] == inputs["strategy_snapshot_sha256"]
+    assert manifest["dataset"]["canonical_bars_sha256"] == inputs["dataset_snapshot_sha256"]
     assert manifest["run_id"]
     assert manifest["execution_state"] == "succeeded"
     assert manifest["strategy"]["snapshot_ref"].startswith("sqlite://")
