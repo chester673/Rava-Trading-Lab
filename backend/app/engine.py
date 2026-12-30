@@ -55,7 +55,6 @@ def run_report(
     )
 
 
-
 BACKEND_ADAPTER_VERSION = "1.0.0"
 ENGINE_REPOSITORY_IDENTITY = "https://github.com/chester673/Rava-Trading-Lab"
 
@@ -126,7 +125,7 @@ def build_manifest_context(
             "container_image_digest": None,
             "locale": locale_name,
             "timezone": local_timezone,
-            "randomness_policy": "not_used_by_strategy-spec-v1-backtest-engine",
+            "randomness_policy": "engine uses no stochastic algorithms; UUID run identifier is provenance metadata only",
         },
         "execution": {
             "initial_balance": request["initial_balance"],
