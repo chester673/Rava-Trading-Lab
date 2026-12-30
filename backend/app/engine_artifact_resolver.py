@@ -216,7 +216,7 @@ class LocalBareGitArtifactResolver:
                     if oid in objects:
                         raise EngineArtifactResolverError("duplicate Git object in batch response")
                     content = read_exact(size)
-                    if read_exact(1) != b"\\n":
+                    if read_exact(1) != b"\n":
                         raise EngineArtifactResolverError("malformed Git batch object delimiter")
                     objects[oid] = (object_type, content)
 
