@@ -152,30 +152,31 @@ def _run_verification(
 
 
 def _trusted_root_metadata(path: Path) -> dict[str, Any]:
-    first_line = next(
-        (line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()),
-        None,
-    )
-    if first_line is None:
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not lines:
         raise ValueError("trusted root file is empty")
-    document = json.loads(first_line)
-    tuf_root = document.get("tufRoot", {})
-    signed = tuf_root.get("signed", {}) if isinstance(tuf_root, dict) else {}
-    media_type = document.get("mediaType")
-    format_version = (
-        media_type.rsplit("version=", 1)[1]
-        if isinstance(media_type, str) and "version=" in media_type
-        else None
-    )
-    root_version = signed.get("version")
-    if root_version is None and format_version is None:
-        raise ValueError("trusted root version metadata is not present")
-    return {
-        "version": root_version if root_version is not None else f"format:{format_version}",
-        "format_media_type": media_type,
-        "tuf_root_version": root_version,
-        "sha256": _sha256(path),
-    }
+    versions: list[dict[str, Any]] = []
+    for line in lines:
+        document = json.loads(line)
+        if not isinstance(document, dict):
+            raise ValueError("trusted root record must be a JSON object")
+        tuf_root = document.get("tufRoot", {})
+        signed = tuf_root.get("signed", {}) if isinstance(tuf_root, dict) else {}
+        media_type = document.get("mediaType")
+        format_version = (
+            media_type.rsplit("version=", 1)[1]
+            if isinstance(media_type, str) and "version=" in media_type
+            else None
+        )
+        root_version = signed.get("version") if isinstance(signed, dict) else None
+        if root_version is None and format_version is None:
+            raise ValueError("trusted root version metadata is not present")
+        versions.append({
+            "version": root_version if root_version is not None else f"format:{format_version}",
+            "format_media_type": media_type,
+            "tuf_root_version": root_version,
+        })
+    return {"versions": versions, "sha256": _sha256(path)}
 
 
 def verify_artifacts(
