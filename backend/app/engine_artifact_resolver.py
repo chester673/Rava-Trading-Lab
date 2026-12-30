@@ -250,15 +250,20 @@ class LocalBareGitArtifactResolver:
                         raise EngineArtifactResolverError("malformed Git batch object delimiter")
                     objects[oid] = (object_type, object_data)
 
-                    if object_type == "commit":
-                        tree_oid = parse_git_commit_tree_oid(object_data, object_format)
-                        pending.append((tree_oid, "tree"))
-                    elif object_type == "tree":
-                        for mode, _name, child_oid in parse_git_tree_entries(object_data, object_format):
-                            if mode == "160000":
-                                raise EngineArtifactResolverError("unresolved Git submodule")
-                            child_type = "tree" if mode == "40000" else "blob"
-                            pending.append((child_oid, child_type))
+                    try:
+                        if object_type == "commit":
+                            tree_oid = parse_git_commit_tree_oid(object_data, object_format)
+                            pending.append((tree_oid, "tree"))
+                        elif object_type == "tree":
+                            for mode, _name, child_oid in parse_git_tree_entries(object_data, object_format):
+                                if mode == "160000":
+                                    raise EngineArtifactResolverError("unresolved Git submodule")
+                                child_type = "tree" if mode == "40000" else "blob"
+                                pending.append((child_oid, child_type))
+                    except ValueError as exc:
+                        if isinstance(exc, EngineArtifactResolverError):
+                            raise
+                        raise EngineArtifactResolverError("malformed reachable Git object references") from exc
 
                 # Closing stdin must terminate cat-file cleanly. Reject any
                 # unsolicited bytes emitted after the final requested object.
