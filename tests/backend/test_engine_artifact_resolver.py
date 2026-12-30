@@ -172,3 +172,14 @@ def test_resolver_rejects_symlinks_inside_git_object_store(tmp_path):
 
     with pytest.raises(EngineArtifactResolverError, match="symlinks"):
         resolver.resolve_engine_artifact(commit_oid)
+
+
+def test_resolver_rejects_symlinked_objects_directory(tmp_path):
+    repo, commit_oid, _ = _bare_repository(tmp_path)
+    real_objects = tmp_path / "real-objects"
+    (repo / "objects").rename(real_objects)
+    (repo / "objects").symlink_to(real_objects, target_is_directory=True)
+    resolver = LocalBareGitArtifactResolver(repo, repository_identity=REPOSITORY_IDENTITY)
+
+    with pytest.raises(EngineArtifactResolverError, match="safe bare Git object store"):
+        resolver.resolve_engine_artifact(commit_oid)
