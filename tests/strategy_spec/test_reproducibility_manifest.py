@@ -621,3 +621,25 @@ def test_engine_evidence_defensively_snapshots_mutable_mappings():
     assert evidence.git_objects == {"a" * 40: ("blob", b"original")}
     with pytest.raises(TypeError):
         evidence.tree_files["other.py"] = b"blocked"
+
+
+def test_engine_evidence_from_wrong_repository_is_unverifiable():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    evidence = resolver.engine
+    resolver.engine = type(evidence)(
+        source_commit=evidence.source_commit,
+        tree_files=evidence.tree_files,
+        build_bytes=evidence.build_bytes,
+        repository_identity="https://github.com/untrusted/other-repository",
+        object_format=evidence.object_format,
+        git_objects=evidence.git_objects,
+    )
+    verification = verify_manifest_artifacts(
+        manifest,
+        resolver,
+        trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"},
+    )
+    assert verification.status == "unverifiable"
+    assert verification.classification == "incomplete"
