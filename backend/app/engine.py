@@ -108,6 +108,7 @@ def build_manifest_context(
         if split_timestamp
         else "indicator outputs are null until each configured indicator reaches its warm-up period"
     )
+    dependency_inventory = _runtime_dependency_inventory()
 
     return {
         "dataset_metadata": {
@@ -142,10 +143,8 @@ def build_manifest_context(
             "machine_architecture": platform.machine() or "unknown",
             "dependency_lock_sha256": None,
             "dependency_lock_ref": None,
-            "dependency_inventory": _runtime_dependency_inventory(),
-            "dependency_inventory_sha256": canonical_sha256(
-                _runtime_dependency_inventory()
-            ),
+            "dependency_inventory": dependency_inventory,
+            "dependency_inventory_sha256": canonical_sha256(dependency_inventory),
             "container_image_digest": None,
             "locale": locale_name,
             "timezone": local_timezone,
