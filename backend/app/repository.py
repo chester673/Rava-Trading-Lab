@@ -1,6 +1,8 @@
 """SQLite persistence for the backend MVP."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -10,6 +12,20 @@ from typing import Any
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+
+
+def _sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+class SnapshotIntegrityError(RuntimeError):
+    """Raised when persisted input bytes no longer match their recorded digests."""
 
 
 class Repository:
@@ -53,12 +69,27 @@ class Repository:
                     finished_at TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_backtests_created_at ON backtests(created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS backtest_input_snapshots (
+                    backtest_id INTEGER PRIMARY KEY REFERENCES backtests(id),
+                    strategy_snapshot_json TEXT NOT NULL,
+                    dataset_snapshot_json TEXT NOT NULL,
+                    strategy_snapshot_sha256 TEXT NOT NULL CHECK(length(strategy_snapshot_sha256) = 64),
+                    dataset_snapshot_sha256 TEXT NOT NULL CHECK(length(dataset_snapshot_sha256) = 64),
+                    reproducibility_status TEXT NOT NULL DEFAULT 'incomplete'
+                        CHECK(reproducibility_status = 'incomplete')
+                );
+                CREATE TRIGGER IF NOT EXISTS backtest_snapshots_no_update
+                BEFORE UPDATE ON backtest_input_snapshots
+                BEGIN SELECT RAISE(ABORT, 'backtest input snapshots are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS backtest_snapshots_no_delete
+                BEFORE DELETE ON backtest_input_snapshots
+                BEGIN SELECT RAISE(ABORT, 'backtest input snapshots are immutable'); END;
                 """
             )
 
     @staticmethod
     def _strategy(row: sqlite3.Row) -> dict[str, Any]:
-        specification = json.loads(row["specification_json"])
         return {
             "id": row["id"],
             "strategy_id": row["strategy_id"],
@@ -66,7 +97,7 @@ class Repository:
             "version": row["version"],
             "symbol": row["symbol"],
             "timeframe": row["timeframe"],
-            "specification": specification,
+            "specification": json.loads(row["specification_json"]),
             "created_at": row["created_at"],
         }
 
@@ -82,8 +113,7 @@ class Repository:
                 (
                     identity["id"], identity["name"], identity["version"],
                     market["symbol"], market["timeframe"],
-                    json.dumps(specification, ensure_ascii=False, separators=(",", ":")),
-                    created_at,
+                    _canonical_json(specification), created_at,
                 ),
             )
             row = connection.execute("SELECT * FROM strategies WHERE id = ?", (cursor.lastrowid,)).fetchone()
@@ -112,24 +142,97 @@ class Repository:
             "finished_at": row["finished_at"],
         }
 
-    def create_backtest(self, strategy_record_id: int, request: dict[str, Any]) -> int:
+    def create_backtest_with_snapshots(
+        self, strategy_record_id: int, request: dict[str, Any]
+    ) -> int:
+        """Atomically persist run request and immutable strategy/data snapshots."""
         with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            strategy_row = connection.execute(
+                "SELECT specification_json FROM strategies WHERE id = ?",
+                (strategy_record_id,),
+            ).fetchone()
+            if strategy_row is None:
+                raise LookupError("strategy not found")
+            strategy_json = _canonical_json(json.loads(strategy_row["specification_json"]))
+            dataset_json = _canonical_json(request["bars"])
+            request_json = _canonical_json(request)
             cursor = connection.execute(
                 """INSERT INTO backtests
                 (strategy_record_id, status, request_json, created_at)
                 VALUES (?, 'running', ?, ?)""",
-                (strategy_record_id, json.dumps(request, ensure_ascii=False), utc_now()),
+                (strategy_record_id, request_json, utc_now()),
             )
-        return int(cursor.lastrowid)
-
-    def finish_backtest(self, backtest_id: int, *, report: dict[str, Any] | None = None, error: str | None = None) -> None:
-        status = "succeeded" if report is not None else "failed"
-        with self.connect() as connection:
+            backtest_id = int(cursor.lastrowid)
             connection.execute(
-                """UPDATE backtests SET status = ?, report_json = ?, error = ?, finished_at = ?
-                WHERE id = ?""",
-                (status, json.dumps(report, ensure_ascii=False) if report is not None else None, error, utc_now(), backtest_id),
+                """INSERT INTO backtest_input_snapshots
+                (backtest_id, strategy_snapshot_json, dataset_snapshot_json,
+                 strategy_snapshot_sha256, dataset_snapshot_sha256)
+                VALUES (?, ?, ?, ?, ?)""",
+                (
+                    backtest_id, strategy_json, dataset_json,
+                    _sha256_text(strategy_json), _sha256_text(dataset_json),
+                ),
             )
+            connection.commit()
+        return backtest_id
+
+    def get_backtest_inputs(self, backtest_id: int) -> dict[str, Any] | None:
+        """Return the exact persisted inputs used as the execution source."""
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT s.strategy_snapshot_json, s.dataset_snapshot_json,
+                          s.strategy_snapshot_sha256, s.dataset_snapshot_sha256,
+                          s.reproducibility_status
+                   FROM backtest_input_snapshots AS s
+                   JOIN backtests AS b ON b.id = s.backtest_id
+                   WHERE s.backtest_id = ?""",
+                (backtest_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        strategy_json = row["strategy_snapshot_json"]
+        dataset_json = row["dataset_snapshot_json"]
+        actual_strategy_digest = _sha256_text(strategy_json)
+        actual_dataset_digest = _sha256_text(dataset_json)
+        if not hmac.compare_digest(actual_strategy_digest, row["strategy_snapshot_sha256"]):
+            raise SnapshotIntegrityError("strategy snapshot digest mismatch")
+        if not hmac.compare_digest(actual_dataset_digest, row["dataset_snapshot_sha256"]):
+            raise SnapshotIntegrityError("dataset snapshot digest mismatch")
+        return {
+            "strategy": json.loads(strategy_json),
+            "bars": json.loads(dataset_json),
+            "strategy_snapshot_sha256": row["strategy_snapshot_sha256"],
+            "dataset_snapshot_sha256": row["dataset_snapshot_sha256"],
+            "reproducibility_status": row["reproducibility_status"],
+        }
+
+    def create_backtest(self, strategy_record_id: int, request: dict[str, Any]) -> int:
+        """Compatibility method; new API paths must use atomic snapshot creation."""
+        return self.create_backtest_with_snapshots(strategy_record_id, request)
+
+    def finish_backtest(
+        self, backtest_id: int, *, report: dict[str, Any] | None = None,
+        error: str | None = None
+    ) -> None:
+        if (report is None) == (error is None):
+            raise ValueError("exactly one of report or error is required")
+        new_status = "succeeded" if report is not None else "failed"
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                """UPDATE backtests
+                   SET status = ?, report_json = ?, error = ?, finished_at = ?
+                   WHERE id = ? AND status = 'running' AND finished_at IS NULL""",
+                (
+                    new_status,
+                    _canonical_json(report) if report is not None else None,
+                    error, utc_now(), backtest_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("backtest is missing or already finalized")
+            connection.commit()
 
     def get_backtest(self, backtest_id: int) -> dict[str, Any] | None:
         with self.connect() as connection:
