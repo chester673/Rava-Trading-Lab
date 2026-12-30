@@ -89,17 +89,36 @@ class LocalBareGitArtifactResolver:
         if os.path.lexists(replace_refs):
             raise EngineArtifactResolverError("Git replacement refs are unsupported")
 
+        # Inspect only Git metadata and pack storage globally. Loose-object
+        # prefixes are checked individually immediately before each requested
+        # OID is read, so unrelated historical objects are not enumerated.
         visited = 0
-        for current, directories, files in os.walk(objects, followlinks=False):
-            for name in directories + files:
+        for protected in (objects / "info", objects / "pack"):
+            if not os.path.lexists(protected):
+                continue
+            if protected.is_symlink() or not protected.is_dir():
+                raise EngineArtifactResolverError("Git object metadata directories must be real directories")
+            for candidate in protected.iterdir():
                 visited += 1
                 if visited > _MAX_REPOSITORY_ENTRIES:
-                    raise EngineArtifactResolverError("Git object store directory exceeds entry limits")
-                candidate = Path(current) / name
-                if candidate.is_symlink():
-                    raise EngineArtifactResolverError("symlinks inside the Git object store are unsupported")
-                if name.endswith(".promisor"):
+                    raise EngineArtifactResolverError("Git object metadata exceeds entry limits")
+                if candidate.is_symlink() or not candidate.is_file():
+                    raise EngineArtifactResolverError("unsafe entry in Git object metadata directory")
+                if candidate.name.endswith(".promisor"):
                     raise EngineArtifactResolverError("partial/promisor Git object stores are unsupported")
+
+    def _validate_loose_object_path(self, oid: str) -> None:
+        objects = self._repository_path / "objects"
+        prefix = objects / oid[:2]
+        if prefix.is_symlink():
+            raise EngineArtifactResolverError("symlinked loose Git object directory is unsupported")
+        if os.path.lexists(prefix) and not prefix.is_dir():
+            raise EngineArtifactResolverError("loose Git object prefix is not a directory")
+        loose_object = prefix / oid[2:]
+        if loose_object.is_symlink():
+            raise EngineArtifactResolverError("symlinked loose Git object is unsupported")
+        if os.path.lexists(loose_object) and not loose_object.is_file():
+            raise EngineArtifactResolverError("loose Git object path is not a regular file")
 
     def _read_git_batch_objects(
         self, *, source_commit: str, oid_length: int, object_format: str
@@ -211,6 +230,7 @@ class LocalBareGitArtifactResolver:
                         continue
                     if len(objects) >= _MAX_OBJECTS:
                         raise EngineArtifactResolverError("Git object closure exceeds object-count limits")
+                    self._validate_loose_object_path(oid)
 
                     try:
                         process.stdin.write(oid.encode("ascii") + b"\n")
