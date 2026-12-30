@@ -36,7 +36,7 @@ def _fixture_repo(tmp_path: Path) -> tuple[Path, str]:
 
 
 def _build(repo: Path, commit: str, output: Path) -> None:
-    subprocess.run(
+    result = subprocess.run(
         [sys.executable, str(BUILDER), "--repo", str(repo),
          "--commit", commit, "--output", str(output)],
         capture_output=True,
