@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from scripts.verify_attestation_policy import validate_verification_json
+
+SOURCE_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+SOURCE_NAME = "rava-backend-source.tar.gz"
+LOCK_NAME = "requirements-py312-runtime.lock"
+
+
+def _verification(tmp_path: Path) -> tuple[list[dict], dict[str, Path]]:
+    source = tmp_path / SOURCE_NAME
+    lock = tmp_path / LOCK_NAME
+    source.write_bytes(b"source archive bytes")
+    lock.write_bytes(b"runtime lock bytes")
+    artifacts = {SOURCE_NAME: source, LOCK_NAME: lock}
+    subjects = [
+        {"name": name, "digest": {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}}
+        for name, path in artifacts.items()
+    ]
+    certificate = {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "sourceRepositoryURI": "https://github.com/chester673/Rava-Trading-Lab",
+        "sourceRepositoryIdentifier": "1514120608",
+        "sourceRepositoryOwnerIdentifier": "105516750",
+        "sourceRepositoryRef": "refs/heads/main",
+        "sourceRepositoryDigest": SOURCE_COMMIT,
+        "buildSignerURI": "https://github.com/chester673/Rava-Trading-Lab/.github/workflows/build-provenance.yml@refs/heads/main",
+        "githubWorkflowTrigger": "workflow_dispatch",
+        "runnerEnvironment": "github-hosted",
+    }
+    result = [{
+        "verificationResult": {
+            "signature": {"certificate": certificate},
+            "verifiedTimestamps": [{"timestamp": "2026-12-30T00:00:00Z"}],
+            "statement": {
+                "predicateType": "https://slsa.dev/provenance/v1",
+                "subject": subjects,
+            },
+        }
+    }]
+    return result, artifacts
+
+
+def test_attestation_policy_accepts_the_exact_repo_workflow_and_two_artifact_digests(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("sourceRepositoryIdentifier", "999999999"),
+        ("sourceRepositoryOwnerIdentifier", "999999999"),
+        ("sourceRepositoryRef", "refs/heads/feature"),
+        ("sourceRepositoryDigest", "f" * 40),
+        ("githubWorkflowTrigger", "pull_request"),
+        ("runnerEnvironment", "self-hosted"),
+        ("issuer", "https://example.invalid"),
+        ("buildSignerURI", "https://github.com/other/repo/.github/workflows/build-provenance.yml@refs/heads/main"),
+    ],
+)
+def test_attestation_policy_rejects_untrusted_certificate_identity(
+    tmp_path: Path, field: str, value: str
+) -> None:
+    result, artifacts = _verification(tmp_path)
+    result[0]["verificationResult"]["signature"]["certificate"][field] = value
+    with pytest.raises(ValueError):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+def test_attestation_policy_rejects_subject_digest_tampering(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    result[0]["verificationResult"]["statement"]["subject"][0]["digest"]["sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="digest"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+def test_attestation_policy_rejects_missing_or_extra_subjects(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    result[0]["verificationResult"]["statement"]["subject"].pop()
+    with pytest.raises(ValueError, match="subject"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+    result, artifacts = _verification(tmp_path)
+    result[0]["verificationResult"]["statement"]["subject"].append(
+        {"name": "unapproved.bin", "digest": {"sha256": "a" * 64}}
+    )
+    with pytest.raises(ValueError, match="subject"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+def test_attestation_policy_rejects_missing_timestamp_or_multiple_attestations(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    result[0]["verificationResult"]["verifiedTimestamps"] = []
+    with pytest.raises(ValueError, match="timestamp"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+    result, artifacts = _verification(tmp_path)
+    result.append(result[0])
+    with pytest.raises(ValueError, match="exactly one"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
