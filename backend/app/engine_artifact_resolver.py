@@ -170,7 +170,7 @@ class LocalBareGitArtifactResolver:
             raise EngineArtifactResolverError("requested Git commit object is missing")
 
         request = b"".join(oid.encode("ascii") + b"\n" for oid, _, _ in records)
-        raw_output = self._git(["cat-file", "--batch", "--no-lazy-fetch"], input_bytes=request)
+        raw_output = self._git(["cat-file", "--batch"], input_bytes=request)
         objects: dict[str, tuple[str, bytes]] = {}
         offset = 0
         for expected_oid, expected_type, expected_size in records:
