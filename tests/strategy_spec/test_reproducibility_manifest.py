@@ -594,3 +594,34 @@ def test_pinned_build_digest_without_raw_build_bytes_fails_closed():
     verification = verify_manifest_artifacts(manifest, resolver)
     assert verification.status == "unverifiable"
     assert verification.classification == "incomplete"
+
+
+def test_engine_repository_must_be_approved_by_trust_policy():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    resolver.is_trusted_engine_repository = lambda repository_identity: False
+    verification = verify_manifest_artifacts(manifest, resolver)
+    assert verification.status == "unverifiable"
+    assert verification.classification == "incomplete"
+    assert verification.checks[-1] == ("engine_identity", "unverifiable")
+
+
+def test_engine_evidence_defensively_snapshots_mutable_mappings():
+    from reproducibility_verification import EngineArtifactEvidence
+
+    files = {"engine.py": b"original"}
+    objects = {"a" * 40: ("blob", b"original")}
+    evidence = EngineArtifactEvidence(
+        source_commit="b" * 40,
+        tree_files=files,
+        repository_identity="https://github.com/chester673/Rava-Trading-Lab",
+        object_format="sha1",
+        git_objects=objects,
+    )
+    files["engine.py"] = b"changed"
+    objects.clear()
+    assert evidence.tree_files["engine.py"] == b"original"
+    assert evidence.git_objects == {"a" * 40: ("blob", b"original")}
+    with pytest.raises(TypeError):
+        evidence.tree_files["other.py"] = b"blocked"
