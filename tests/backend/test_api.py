@@ -5,11 +5,10 @@ import hashlib
 
 import pytest
 import rfc8785
-
-from reproducibility_manifest import canonical_sha256
 from fastapi.testclient import TestClient
 
 from backend.app.repository import Repository
+from reproducibility_manifest import canonical_sha256
 from backend.app.main import create_app
 
 
