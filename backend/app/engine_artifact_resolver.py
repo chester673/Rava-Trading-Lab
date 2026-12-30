@@ -62,9 +62,15 @@ class LocalBareGitArtifactResolver:
         root = self._repository_path
         if root.is_symlink() or not root.is_dir():
             raise EngineArtifactResolverError("configured bare repository must be a real directory")
-        if not (root / "HEAD").is_file() or not (root / "objects").is_dir():
-            raise EngineArtifactResolverError("configured repository is not a bare Git object store")
         objects = root / "objects"
+        head_file = root / "HEAD"
+        config_file = root / "config"
+        if head_file.is_symlink() or not head_file.is_file():
+            raise EngineArtifactResolverError("configured repository has an unsafe or missing HEAD file")
+        if config_file.is_symlink():
+            raise EngineArtifactResolverError("symlinked Git configuration is unsupported")
+        if objects.is_symlink() or not objects.is_dir():
+            raise EngineArtifactResolverError("configured repository is not a safe bare Git object store")
         for forbidden in (
             objects / "info" / "alternates",
             objects / "info" / "http-alternates",
