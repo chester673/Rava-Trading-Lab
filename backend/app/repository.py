@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -21,6 +22,10 @@ def _canonical_json(value: Any) -> str:
 
 def _sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+class SnapshotIntegrityError(RuntimeError):
+    """Raised when persisted input bytes no longer match their recorded digests."""
 
 
 class Repository:
@@ -188,6 +193,12 @@ class Repository:
             return None
         strategy_json = row["strategy_snapshot_json"]
         dataset_json = row["dataset_snapshot_json"]
+        actual_strategy_digest = _sha256_text(strategy_json)
+        actual_dataset_digest = _sha256_text(dataset_json)
+        if not hmac.compare_digest(actual_strategy_digest, row["strategy_snapshot_sha256"]):
+            raise SnapshotIntegrityError("strategy snapshot digest mismatch")
+        if not hmac.compare_digest(actual_dataset_digest, row["dataset_snapshot_sha256"]):
+            raise SnapshotIntegrityError("dataset snapshot digest mismatch")
         return {
             "strategy": json.loads(strategy_json),
             "bars": json.loads(dataset_json),
