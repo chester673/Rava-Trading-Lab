@@ -135,6 +135,8 @@ def verify_git_commit_tree(
     def walk(tree_oid: str, prefix: str, active: frozenset[str]) -> None:
         if tree_oid in active:
             raise GitObjectVerificationError("cyclic Git tree object")
+        if len(active) >= 256:
+            raise GitObjectVerificationError("Git tree nesting exceeds limits")
         record = objects.get(tree_oid)
         if record is None or record[0] != "tree":
             raise GitObjectVerificationError("referenced Git tree object is missing")
