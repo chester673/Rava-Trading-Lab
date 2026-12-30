@@ -46,7 +46,7 @@ def test_runtime_lock_accepts_pinned_hashed_runtime_only_packages(tmp_path: Path
 
 def test_runtime_lock_rejects_a_development_dependency(tmp_path: Path) -> None:
     lock = GOOD_LOCK + (
-        "pytest==8.3.3\\n"
+        "pytest==8.3.3\n"
         "    --hash=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
     )
     result = _run(tmp_path, lock)
