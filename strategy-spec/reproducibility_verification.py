@@ -49,7 +49,6 @@ class ArtifactResolver(Protocol):
 
     def resolve_engine_artifact(self, source_commit: str) -> EngineArtifactEvidence | Any: ...
 
-    def is_trusted_engine_repository(self, repository_identity: str) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -107,7 +106,9 @@ def _resolver_method(resolver: Any, name: str) -> Any:
 
 
 def _verify_engine_artifact(
-    evidence: Any, expected: Mapping[str, Any], resolver: Any
+    evidence: Any,
+    expected: Mapping[str, Any],
+    trusted_engine_repositories: frozenset[str] | None,
 ) -> VerificationStatus:
     if not isinstance(evidence, EngineArtifactEvidence):
         return "unverifiable"
@@ -125,11 +126,7 @@ def _verify_engine_artifact(
         or evidence.repository_identity != expected_repository
     ):
         return "unverifiable"
-    try:
-        trust_policy = _resolver_method(resolver, "is_trusted_engine_repository")
-        if trust_policy(expected_repository) is not True:
-            return "unverifiable"
-    except Exception:
+    if trusted_engine_repositories is None or expected_repository not in trusted_engine_repositories:
         return "unverifiable"
     if evidence.object_format not in {"sha1", "sha256"} or not isinstance(evidence.git_objects, Mapping):
         return "unverifiable"
@@ -160,7 +157,10 @@ def _verify_engine_artifact(
 
 
 def verify_manifest_artifacts(
-    manifest: Any, resolver: ArtifactResolver | None
+    manifest: Any,
+    resolver: ArtifactResolver | None,
+    *,
+    trusted_engine_repositories: set[str] | frozenset[str] | None = None,
 ) -> ArtifactVerificationResult:
     """Verify retained artifact content and return a safe fail-closed result."""
     statuses: dict[str, VerificationStatus] = {
@@ -171,6 +171,12 @@ def verify_manifest_artifacts(
     }
     if resolver is None:
         return _result(manifest, statuses)
+    trusted_repositories = (
+        frozenset(trusted_engine_repositories)
+        if isinstance(trusted_engine_repositories, (set, frozenset))
+        and all(isinstance(item, str) and item.strip() for item in trusted_engine_repositories)
+        else None
+    )
 
     try:
         strategy = manifest["strategy"]
@@ -239,7 +245,7 @@ def verify_manifest_artifacts(
         engine_content = _resolver_method(resolver, "resolve_engine_artifact")(
             engine["engine_source_commit"]
         )
-        statuses["engine_identity"] = _verify_engine_artifact(engine_content, engine, resolver)
+        statuses["engine_identity"] = _verify_engine_artifact(engine_content, engine, trusted_repositories)
     except Exception:
         statuses["engine_identity"] = "unverifiable"
 
