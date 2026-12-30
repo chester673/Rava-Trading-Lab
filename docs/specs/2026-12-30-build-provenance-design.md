@@ -77,6 +77,13 @@ selected commit, then compressed deterministically (for example,
 `gzip -n`). The workflow must build the archive twice from the same
 commit and compare the resulting bytes. A mismatch fails the release.
 
+The archive must also be checked against the exact Git tree at that commit:
+its file set must match the approved tracked source paths, each regular-file
+blob and symlink target must match the Git object bytes, and executable-bit
+semantics must be preserved. Pin the tar permission mask. Git archive
+attributes such as `export-ignore` and `export-subst` must not be allowed to
+silently omit or rewrite source files; any mismatch fails the release.
+
 This establishes deterministic archive production for a given commit and
 toolchain. It does not claim that every possible build environment is
 reproducible.
@@ -373,11 +380,16 @@ configuration, access trading credentials, or place trades.
   Source selection                    Archive is built from an exact
                                       commit OID
 
-  Archive scope                       Only approved source paths are
-                                      included
+  Archive scope                       Exact tracked file set under approved
+                                      paths; no omissions or extras
 
-  Archive determinism                 Two builds from the same commit are
-                                      byte-identical
+  Archive content                     File blobs and symlink targets match
+                                      the exact Git tree; executable bits
+                                      are preserved; archive attributes
+                                      cannot omit or rewrite content
+
+  Archive determinism                 Fixed tar permission mask; two builds
+                                      from the same commit are byte-identical
 
   Runtime lock                        Generated only from
                                       `requirements-runtime.in`
@@ -569,3 +581,17 @@ future package-index state.
 Before implementation, inspect the exact `actions/attest` revision and
 its current input/output contract. Pin the reviewed immutable commit SHA.
 Do not use a mutable version tag as the final security pin.
+
+
+### 16.5 Exact source archive correspondence
+
+A deterministic archive is not sufficient if Git archive attributes can
+change what is exported. The implementation must compare the resulting
+tar entries with `git ls-tree` for the selected commit, then compare
+regular-file contents and symlink targets with their Git blobs. It must
+reject unsupported object modes, missing or extra paths, unsafe archive
+paths, and content or executable-mode mismatches. Pin `tar.umask` so the
+archive mode bits do not depend on runner configuration.
+
+Regression tests must prove that `export-ignore` and `export-subst`
+cannot silently alter the release source artifact.
