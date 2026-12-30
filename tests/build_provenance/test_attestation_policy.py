@@ -129,11 +129,13 @@ def test_trusted_root_report_records_version_and_digest(tmp_path: Path) -> None:
     root = tmp_path / "trusted-root.jsonl"
     root.write_text(
         '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
-        '"tufRoot":{"signed":{"version":42}}}\n',
+        '"tufRoot":{"signed":{"version":42}}}\n'
+        '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
+        '"tufRoot":{"signed":{"version":43}}}\n',
         encoding="utf-8",
     )
     metadata = _trusted_root_metadata(root)
-    assert metadata["version"] == 42
+    assert [item["version"] for item in metadata["versions"]] == [42, 43]
     assert metadata["sha256"] == hashlib.sha256(root.read_bytes()).hexdigest()
 
 
