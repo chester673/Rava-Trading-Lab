@@ -513,11 +513,10 @@ The following design decisions are proposed:
 8.  Keep all production, trading, merge, and `main`-branch actions
     outside this authorization.
 
-**Approval status:** The two-artifact contract and
-one-provenance/two-subject approach have been approved in conversation.
-This complete design document remains pending user review. Approval of
-the design does not grant permission to commit, implement, merge,
-deploy, or modify production systems.
+**Approval status:** The user approved this complete design document
+on 2026-12-30. Approval authorizes committing the design document only;
+it does not authorize implementation, merging, deployment, or production
+changes.
 
 ## 16. Additional implementation invariants from technical review
 
