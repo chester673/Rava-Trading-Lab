@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .engine import (
     StrategyValidationError,
+    build_manifest_context,
     normalize_completed_bars,
     run_report,
     validate_specification,
@@ -108,9 +109,19 @@ def create_app(
                 detail={"message": "invalid market data", "error": str(exc)},
             ) from exc
         try:
-            backtest_id = repository.create_backtest_with_snapshots(request.strategy_id, payload)
+            manifest_context = build_manifest_context(strategy["specification"], payload)
+            backtest_id = repository.create_backtest_with_snapshots(
+                request.strategy_id,
+                payload,
+                manifest_context=manifest_context,
+            )
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="strategy not found") from exc
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"message": "backtest provenance inputs are invalid", "error": str(exc)},
+            ) from exc
         # Re-read the committed snapshot and request. Engine execution must not use
         # the mutable strategy row or the in-memory HTTP request after persistence.
         try:
