@@ -217,9 +217,11 @@ class Repository:
             except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                 raise SnapshotIntegrityError("backtest manifest is malformed") from exc
             if manifest_digest is None:
-                if row["status"] != "running":
+                if row["status"] != "running" or manifest.get("execution_state") != "running":
                     raise SnapshotIntegrityError("finalized backtest has an unfinalized manifest")
             else:
+                if manifest.get("execution_state") != row["status"]:
+                    raise SnapshotIntegrityError("manifest execution state mismatch")
                 digest_payload = json.loads(manifest_json)
                 del digest_payload["artifacts"]["manifest_sha256"]
                 expected_manifest_digest = canonical_sha256(digest_payload)
