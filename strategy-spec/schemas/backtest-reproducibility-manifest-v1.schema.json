@@ -175,7 +175,35 @@
       }
     },
     "engine": {
-      "type": "object"
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine_name",
+        "engine_version",
+        "engine_repository_identity",
+        "engine_source_commit",
+        "engine_tree_sha256",
+        "application_build_digest",
+        "adapter_version"
+      ],
+      "properties": {
+        "engine_name": {"type": "string", "minLength": 1},
+        "engine_version": {"type": "string", "minLength": 1},
+        "engine_repository_identity": {"type": "string", "minLength": 1},
+        "engine_source_commit": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "engine_tree_sha256": {"$ref": "#/$defs/sha256"},
+        "engine_git_tree_oid": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "application_build_digest": {
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]
+        },
+        "adapter_version": {"type": "string", "minLength": 1}
+      }
     },
     "runtime": {
       "type": "object"
