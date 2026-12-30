@@ -64,7 +64,7 @@ def test_build_toolchain_lock_pins_hash_verified_current_installer_stack() -> No
                 raise AssertionError("toolchain hash without package")
             entries[current][1].append(line)
             continue
-        match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([^\\s]+) \\\\", line)
+        match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([^\s]+) \\", line)
         assert match, f"unexpected toolchain lock entry: {line}"
         current = match.group(1).lower().replace("_", "-")
         assert current not in entries
@@ -73,6 +73,7 @@ def test_build_toolchain_lock_pins_hash_verified_current_installer_stack() -> No
     for name, (_, hashes) in entries.items():
         assert len(hashes) == 1, f"{name} must have exactly one approved wheel hash"
         assert re.fullmatch(r"--hash=sha256:[0-9a-f]{64}", hashes[0]), name
+
 
 def test_runtime_lock_accepts_pinned_hashed_runtime_only_packages(tmp_path: Path) -> None:
     result = _run(tmp_path, GOOD_LOCK)
