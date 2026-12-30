@@ -671,3 +671,36 @@ def test_existing_snapshot_rows_receive_legacy_canonicalization_marker(tmp_path)
     assert inputs["strategy"]["identity"]["id"] == "legacy"
     assert inputs["bars"] == json.loads(dataset_json)
     assert inputs["canonicalization_version"] == "legacy-json-v0"
+
+
+def test_jcs_snapshot_rejects_noncanonical_bytes_even_with_matching_recomputed_digest(tmp_path):
+    import sqlite3
+
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    backtest_id = response.json()["id"]
+    repository = api.app.state.repository
+    noncanonical = '[ { "timestamp" : "2026-12-27T10:00:00Z" } ]'
+
+    with repository.connect() as connection:
+        connection.execute("DROP TRIGGER backtest_snapshots_no_update")
+        connection.execute(
+            "UPDATE backtest_input_snapshots SET dataset_snapshot_json = ?, "
+            "dataset_snapshot_sha256 = ? WHERE backtest_id = ?",
+            (
+                noncanonical,
+                hashlib.sha256(noncanonical.encode("utf-8")).hexdigest(),
+                backtest_id,
+            ),
+        )
+
+    from backend.app.repository import SnapshotIntegrityError
+    with pytest.raises(SnapshotIntegrityError, match="canonicalization mismatch"):
+        repository.get_backtest_inputs(backtest_id)
