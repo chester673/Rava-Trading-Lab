@@ -62,3 +62,10 @@ def test_runtime_lock_rejects_an_unhashed_requirement(tmp_path: Path) -> None:
     result = _run(tmp_path, lock)
     assert result.returncode != 0
     assert "sha-256 hash" in result.stderr.lower()
+
+
+def test_runtime_lock_rejects_a_pinned_version_outside_runtime_constraints(tmp_path: Path) -> None:
+    lock = GOOD_LOCK.replace("fastapi==0.115.0", "fastapi==1.0.0")
+    result = _run(tmp_path, lock)
+    assert result.returncode != 0
+    assert "does not satisfy runtime input" in result.stderr.lower()
