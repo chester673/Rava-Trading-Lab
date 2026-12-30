@@ -11,7 +11,7 @@ from git_object_verification import (
 
 
 def _oid(kind: str, data: bytes, fmt: str = "sha1") -> str:
-    payload = kind.encode() + b" " + str(len(data)).encode() + b"\\0" + data
+    payload = kind.encode() + b" " + str(len(data)).encode() + b"\0" + data
     return (hashlib.sha1 if fmt == "sha1" else hashlib.sha256)(payload).hexdigest()
 
 
@@ -28,7 +28,7 @@ def _fixture(*, fmt: str = "sha1", mode: bytes = b"100644", content: bytes = b"e
     tree_data = mode + b" engine.py\\0" + bytes.fromhex(blob_oid)
     tree_oid = add("tree", tree_data)
     commit_data = (
-        b"tree " + tree_oid.encode() + b"\\n"
+        b"tree " + tree_oid.encode() + b"\n"
         b"author Test <test@example.invalid> 1 +0000\\n"
         b"committer Test <test@example.invalid> 1 +0000\\n\\nfixture\\n"
     )
@@ -109,5 +109,5 @@ def test_rejects_unresolved_git_lfs_pointer():
 def test_rejects_unsupported_object_format():
     with pytest.raises(GitObjectVerificationError, match="unsupported"):
         verify_git_commit_tree(
-            object_format="sha1", expected_commit_oid="a" * 40, git_objects=[]
+            object_format="sha-1", expected_commit_oid="a" * 40, git_objects={}
         )
