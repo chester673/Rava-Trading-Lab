@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import locale
+import re
 import platform
 import sys
 from datetime import datetime
+from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +16,10 @@ if str(SPEC_ROOT) not in sys.path:
 
 from backtest_cli import build_report  # noqa: E402
 from backtest_engine import BACKTEST_ENGINE_VERSION  # noqa: E402
-from reproducibility_manifest import normalize_completed_bars  # noqa: E402
+from reproducibility_manifest import (  # noqa: E402
+    canonical_sha256,
+    normalize_completed_bars,
+)
 from market_data import MARKET_DATA_VALIDATOR_VERSION  # noqa: E402
 from validate import STRATEGY_VALIDATOR_VERSION, validate_strategy  # noqa: E402
 
@@ -57,6 +62,21 @@ def run_report(
 
 BACKEND_ADAPTER_VERSION = "1.0.0"
 ENGINE_REPOSITORY_IDENTITY = "https://github.com/chester673/Rava-Trading-Lab"
+
+
+def _runtime_dependency_inventory() -> list[str]:
+    """Return a stable PEP 503-normalized name/version inventory of installed distributions."""
+    entries: set[str] = set()
+    for distribution in distributions():
+        name = distribution.metadata.get("Name")
+        version = distribution.version
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if not isinstance(version, str) or not version.strip():
+            continue
+        normalized_name = re.sub(r"[-_.]+", "-", name.strip()).lower()
+        entries.add(f"{normalized_name}=={version.strip()}")
+    return sorted(entries)
 
 
 def build_manifest_context(
@@ -122,6 +142,10 @@ def build_manifest_context(
             "machine_architecture": platform.machine() or "unknown",
             "dependency_lock_sha256": None,
             "dependency_lock_ref": None,
+            "dependency_inventory": _runtime_dependency_inventory(),
+            "dependency_inventory_sha256": canonical_sha256(
+                _runtime_dependency_inventory()
+            ),
             "container_image_digest": None,
             "locale": locale_name,
             "timezone": local_timezone,
