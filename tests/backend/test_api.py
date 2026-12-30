@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+
 import pytest
+import rfc8785
 from fastapi.testclient import TestClient
 
 from backend.app.repository import Repository
@@ -568,3 +571,37 @@ def test_result_digest_migration_preserves_existing_database_rows(tmp_path):
     assert legacy["status"] == "succeeded"
     assert legacy["report"] == {"legacy": True}
     assert legacy["result_sha256"] is None
+
+
+def test_input_snapshot_digests_use_manifest_rfc8785_canonical_bytes(tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    backtest_id = response.json()["id"]
+    repository = api.app.state.repository
+    inputs = repository.get_backtest_inputs(backtest_id)
+
+    expected_strategy = rfc8785.dumps(inputs["strategy"]).decode("utf-8")
+    expected_dataset = rfc8785.dumps(inputs["bars"]).decode("utf-8")
+    with repository.connect() as connection:
+        row = connection.execute(
+            "SELECT strategy_snapshot_json, dataset_snapshot_json, "
+            "strategy_snapshot_sha256, dataset_snapshot_sha256 "
+            "FROM backtest_input_snapshots WHERE backtest_id = ?",
+            (backtest_id,),
+        ).fetchone()
+
+    assert row["strategy_snapshot_json"] == expected_strategy
+    assert row["dataset_snapshot_json"] == expected_dataset
+    assert row["strategy_snapshot_sha256"] == hashlib.sha256(
+        expected_strategy.encode("utf-8")
+    ).hexdigest()
+    assert row["dataset_snapshot_sha256"] == hashlib.sha256(
+        expected_dataset.encode("utf-8")
+    ).hexdigest()
