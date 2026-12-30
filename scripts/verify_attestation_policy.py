@@ -25,8 +25,8 @@ OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 SOURCE_REF = "refs/heads/main"
 TRIGGER = "workflow_dispatch"
 PREDICATE_TYPE = "https://slsa.dev/provenance/v1"
-SLSA_BUILD_TYPE = "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"
-GITHUB_HOSTED_BUILDER_ID = "https://github.com/Attestations/GitHubHostedActions@v1"
+SLSA_BUILD_TYPE = "https://actions.github.io/buildtypes/workflow/v1"
+EXPECTED_BUILDER_ID = WORKFLOW_URI
 EXPECTED_ARTIFACTS = {
     "rava-backend-source.tar.gz",
     "requirements-py312-runtime.lock",
@@ -70,6 +70,7 @@ def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
         "repository_id": REPOSITORY_ID,
         "repository_owner_id": OWNER_ID,
         "event_name": TRIGGER,
+        "runner_environment": "github-hosted",
     }
     for field, expected in expected_github.items():
         if github.get(field) != expected:
@@ -91,7 +92,7 @@ def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
 
     run_details = _mapping(predicate.get("runDetails"), "runDetails")
     builder = _mapping(run_details.get("builder"), "runDetails.builder")
-    if builder.get("id") != GITHUB_HOSTED_BUILDER_ID:
+    if builder.get("id") != EXPECTED_BUILDER_ID:
         raise ValueError("SLSA predicate builder identity mismatch")
 
 
