@@ -140,6 +140,11 @@ def _normalized_bars(
         missing = [field for field in _BAR_FIELDS if field not in source]
         if missing:
             raise ValueError(f"bar {index} is missing fields: {', '.join(missing)}")
+        unsupported = sorted(set(source) - set(_BAR_FIELDS))
+        if unsupported:
+            raise ValueError(
+                f"bar {index} contains unsupported fields: {', '.join(unsupported)}"
+            )
         if source["symbol"] != symbol or source["timeframe"] != timeframe:
             raise ValueError(f"bar {index} symbol/timeframe does not match dataset metadata")
         if source["is_closed"] is not True:
@@ -167,6 +172,18 @@ def _normalized_bars(
             raise ValueError(f"bar {index} OHLC values are inconsistent")
         normalized.append(row)
     return normalized
+
+
+def normalize_completed_bars(
+    bars: Sequence[Mapping[str, Any]], *, symbol: str, timeframe: str
+) -> list[dict[str, Any]]:
+    """Return the strict canonical OHLCV rows accepted by the v1 engine.
+
+    Unknown fields are rejected rather than silently discarded. In particular,
+    bid/ask quote data is unsupported by the v1 mid-price engine and must not
+    disappear during normalization before execution.
+    """
+    return _normalized_bars(bars, symbol=symbol, timeframe=timeframe)
 
 
 def _is_sha256(value: Any) -> bool:

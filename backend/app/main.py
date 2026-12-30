@@ -8,7 +8,12 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Path, status
 from pydantic import BaseModel, Field
 
-from .engine import StrategyValidationError, run_report, validate_specification
+from .engine import (
+    StrategyValidationError,
+    normalize_completed_bars,
+    run_report,
+    validate_specification,
+)
 from .repository import Repository, SnapshotIntegrityError
 from .request_limits import RequestSizeLimitMiddleware
 
@@ -90,6 +95,18 @@ def create_app(
         if len(request.bars) > bar_limit:
             raise HTTPException(status_code=413, detail="historical bar limit exceeded")
         payload = request.model_dump() if hasattr(request, "model_dump") else request.dict()
+        try:
+            market = strategy["specification"]["market"]
+            payload["bars"] = normalize_completed_bars(
+                payload["bars"],
+                symbol=market["symbol"],
+                timeframe=market["timeframe"],
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"message": "invalid market data", "error": str(exc)},
+            ) from exc
         try:
             backtest_id = repository.create_backtest_with_snapshots(request.strategy_id, payload)
         except LookupError as exc:

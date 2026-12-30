@@ -209,6 +209,17 @@ def test_build_manifest_binds_exact_strategy_and_normalized_bars():
     assert inputs["strategy_snapshot"] == original_strategy
 
 
+@pytest.mark.parametrize("extra_fields", [
+    {"bid": 99.9, "ask": 100.1},
+    {"provider_sequence": 123},
+])
+def test_build_manifest_rejects_market_data_fields_not_in_canonical_contract(extra_fields):
+    inputs = _manifest_inputs()
+    inputs["bars"][0].update(extra_fields)
+    with pytest.raises(ValueError, match="unsupported fields"):
+        _builder()(**inputs)
+
+
 def test_build_manifest_rejects_duplicate_or_out_of_order_bars():
     inputs = _manifest_inputs()
     inputs["bars"] = [inputs["bars"][1], inputs["bars"][0]]

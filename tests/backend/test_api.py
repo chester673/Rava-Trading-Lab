@@ -358,6 +358,62 @@ def test_backtest_engine_receives_reloaded_persisted_snapshots(monkeypatch, tmp_
     assert observed["cost_model"] == costs()
 
 
+def test_backtest_persists_and_executes_the_same_utc_normalized_bars(monkeypatch, tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    supplied = bars()
+    supplied[0]["timestamp"] = "2026-12-27T13:00:00+03:00"
+    supplied[1]["timestamp"] = "2026-12-27T13:05:00+03:00"
+    observed = {}
+
+    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None):
+        observed["bars"] = bars
+        return {"report_version": "normalization-test", "result": {"metrics": {"trade_count": 0}}}
+
+    monkeypatch.setattr("backend.app.main.run_report", capture)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": supplied,
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    stored = api.app.state.repository.get_backtest_inputs(response.json()["id"])
+    assert stored is not None
+    assert stored["bars"][0]["timestamp"] == "2026-12-27T10:00:00Z"
+    assert stored["bars"][1]["timestamp"] == "2026-12-27T10:05:00Z"
+    assert observed["bars"] == stored["bars"]
+
+
+@pytest.mark.parametrize("extra_fields", [
+    {"bid": 99.9, "ask": 100.1},
+    {"provider_sequence": 123},
+])
+def test_backtest_rejects_unsupported_market_data_fields_before_persistence(
+    monkeypatch, tmp_path, extra_fields
+):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+
+    def should_not_run(*args, **kwargs):
+        raise AssertionError("engine must not run for unsupported market-data fields")
+
+    monkeypatch.setattr("backend.app.main.run_report", should_not_run)
+    supplied = bars()
+    supplied[0].update(extra_fields)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": supplied,
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 422
+    assert response.json()["detail"]["message"] == "invalid market data"
+    with api.app.state.repository.connect() as connection:
+        count = connection.execute("SELECT COUNT(*) FROM backtests").fetchone()[0]
+    assert count == 0
+
+
 def test_backtest_fails_closed_when_persisted_snapshot_digest_is_tampered(monkeypatch, tmp_path):
     import sqlite3
 

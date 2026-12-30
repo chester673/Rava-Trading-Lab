@@ -10,6 +10,7 @@ if str(SPEC_ROOT) not in sys.path:
     sys.path.insert(0, str(SPEC_ROOT))
 
 from backtest_cli import build_report  # noqa: E402
+from reproducibility_manifest import normalize_completed_bars  # noqa: E402
 from validate import validate_strategy  # noqa: E402
 
 
