@@ -34,7 +34,7 @@ def _git(repo, *args, input_bytes=None, env=None):
         input=input_bytes,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env=env,
+        env=merged_env,
         check=True,
         timeout=10,
     )
