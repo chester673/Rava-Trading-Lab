@@ -104,7 +104,7 @@ def _fixture(tmp_path, response_override=None, shared_blob=False):
         "        response = f'{oid} missing\\n'.encode('ascii')\n"
         "    else:\n"
         "        data = base64.b64decode(record['data'])\n"
-        response = f"{oid} {record.get('type')} {len(data)}\\n".encode('ascii') + data + b'\\n'
+        "        response = f\"{oid} {record.get('type')} {len(data)}\\n\".encode('ascii') + data + b'\\n'\n"
         "    sys.stdout.buffer.write(response)\n"
         "    sys.stdout.buffer.flush()\n",
         encoding="utf-8",
