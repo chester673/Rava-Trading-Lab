@@ -453,6 +453,14 @@ def test_backtest_result_digest_is_persisted_and_verified(tmp_path):
     with pytest.raises(SnapshotIntegrityError, match="backtest result digest mismatch"):
         repository.get_backtest(backtest_id)
 
+    # Removing the report while retaining its digest is also an integrity failure.
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET report_json = NULL WHERE id = ?", (backtest_id,)
+        )
+    with pytest.raises(SnapshotIntegrityError, match="digest has no report"):
+        repository.get_backtest(backtest_id)
+
 
 
 def test_result_digest_migration_preserves_existing_database_rows(tmp_path):
