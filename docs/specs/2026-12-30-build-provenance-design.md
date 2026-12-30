@@ -1,7 +1,7 @@
 # Rava Trading Lab --- Build Provenance Design
 
 **Date:** 2026-12-30\
-**Status:** Design proposal --- awaiting user review\
+**Status:** Approved design --- Phase 1 implementation in progress\
 **Repository:** `chester673/Rava-Trading-Lab`\
 **Scope:** Personal, security-first build provenance for backend source
 and runtime dependencies
@@ -566,15 +566,25 @@ the verifier must not return `verified`.
 The release workflow must pin and record the lock-generation toolchain,
 including:
 
-- Python 3.12 patch version;
-- pip version;
-- pip-tools version;
-- target platform;
+- CPython 3.12.16;
+- pip 26.3.1;
+- pip-tools 7.7.0;
+- target platform `ubuntu-24.04`;
 - relevant resolver and package-index configuration.
 
-These details improve auditability. They do not make a range-based
-dependency input deterministically resolve to identical bytes against
-future package-index state.
+The installer stack itself must be installed from the checked-in
+`.github/requirements-lock-toolchain-py312.lock` file using both
+`--require-hashes` and `--only-binary=:all:`. The lock pins the exact
+wheel hashes for pip, pip-tools, and their direct installer/build
+dependencies. The minimum pip version must remain at least 26.2.2 to
+include the updated certificate trust bundle required after the eMudhra
+CA incident; pip-tools 7.7.0 requires pip 26.2.2 or newer and is tested
+against pip 26.3.
+
+These details improve auditability and protect tool installation
+integrity. They do not make a range-based runtime dependency input
+deterministically resolve to identical bytes against future package-index
+state.
 
 ### 16.4 Action revision review
 
