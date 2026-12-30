@@ -289,3 +289,24 @@ def test_attestation_policy_rejects_only_historical_artifact_pair(tmp_path: Path
 
     with pytest.raises(ValueError, match="current artifact digests"):
         validate_verification_json([historical], artifacts, SOURCE_COMMIT)
+
+
+
+def test_attestation_policy_rejects_unrecognized_source_dependency_fields(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    predicate = result[0]["verificationResult"]["statement"]["predicate"]
+    dependency = predicate["buildDefinition"]["resolvedDependencies"][0]
+    dependency["unreviewed"] = {"claim": "not part of the approved source identity"}
+
+    with pytest.raises(ValueError, match="resolvedDependencies entry"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+def test_attestation_policy_rejects_unrecognized_source_dependency_digest_fields(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    predicate = result[0]["verificationResult"]["statement"]["predicate"]
+    dependency_digest = predicate["buildDefinition"]["resolvedDependencies"][0]["digest"]
+    dependency_digest["sha1"] = SOURCE_COMMIT
+
+    with pytest.raises(ValueError, match="source dependency digest"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
