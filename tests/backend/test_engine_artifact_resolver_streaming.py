@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 
 import pytest
@@ -13,13 +14,21 @@ from backend.app.engine_artifact_resolver import (
 REPOSITORY_IDENTITY = "https://github.com/chester673/Rava-Trading-Lab"
 
 
-def _git(repo, *args, input_bytes=None):
+def _git(repo, *args, input_bytes=None, env=None):
     env = os.environ.copy()
     env.update({
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
+        "GIT_AUTHOR_NAME": "Fixture",
+        "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+        "GIT_COMMITTER_NAME": "Fixture",
+        "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+        "GIT_AUTHOR_DATE": "2026-12-30T00:00:00Z",
+        "GIT_COMMITTER_DATE": "2026-12-30T00:00:00Z",
     })
+    if env:
+        merged_env.update(env)
     result = subprocess.run(
         ["git", f"--git-dir={repo}", *args],
         input=input_bytes,
@@ -48,7 +57,6 @@ def _fixture(tmp_path, output_override=None):
     ).decode().strip()
     commit_oid = _git(
         repo, "commit-tree", tree_oid, "-m", "stream fixture",
-        env=None,
     ).decode().strip()
 
     if output_override is None:
@@ -60,7 +68,7 @@ def _fixture(tmp_path, output_override=None):
     output_path.write_bytes(output)
     fake_git = tmp_path / "fake-git"
     fake_git.write_text(
-        "#!/bin/sh\nexec /bin/cat " + repr(str(output_path)) + "\n",
+        "#!/bin/sh\nexec /bin/cat " + shlex.quote(str(output_path)) + "\n",
         encoding="utf-8",
     )
     fake_git.chmod(0o755)
@@ -101,7 +109,7 @@ def test_stream_parser_rejects_truncated_object_content(tmp_path):
     truncated_path.write_bytes(valid_output[:-1])
     fake_git = tmp_path / "fake-git-truncated"
     fake_git.write_text(
-        "#!/bin/sh\nexec /bin/cat " + repr(str(truncated_path)) + "\n",
+        "#!/bin/sh\nexec /bin/cat " + shlex.quote(str(truncated_path)) + "\n",
         encoding="utf-8",
     )
     fake_git.chmod(0o755)
