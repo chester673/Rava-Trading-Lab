@@ -370,9 +370,9 @@ def build_manifest(
     # manifest from being captured.
     supported_bases = {"bid", "ask", "mid", "last", "broker_default"}
     if strategy_basis not in supported_bases or dataset_basis not in supported_bases:
-        raise ValueError("strategy market and dataset price_basis must be mid or broker_default")
+        raise ValueError("strategy market and dataset price_basis must be schema-supported")
     if execution_basis not in supported_bases:
-        raise ValueError("execution price_basis must be mid or broker_default")
+        raise ValueError("execution price_basis must be schema-supported")
     if len({("mid" if item == "broker_default" else item) for item in (
         strategy_basis, dataset_basis, execution_basis
     )}) != 1:
