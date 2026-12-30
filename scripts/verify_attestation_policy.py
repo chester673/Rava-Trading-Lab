@@ -41,7 +41,7 @@ def _sha256(path: Path) -> str:
 
 def _validate_single_attestation(
     entry: Any, artifacts: dict[str, Path], source_commit: str
-) -> None:
+) -> bool:
     result = entry.get("verificationResult") if isinstance(entry, dict) else None
     if not isinstance(result, dict):
         raise ValueError("verification result is missing")
@@ -104,9 +104,11 @@ def _validate_single_attestation(
 
     if set(observed) != EXPECTED_ARTIFACTS:
         raise ValueError("attestation subjects do not exactly match the approved artifact set")
-    for name, path in artifacts.items():
-        if observed[name] != _sha256(path):
-            raise ValueError(f"subject digest mismatch for {name}")
+    # A previous workflow run may have attested the same deterministic source
+    # archive alongside an older, time-resolved runtime lock. Such a statement
+    # is valid history, but it is not evidence for the current artifact pair.
+    # Return False for a well-formed statement whose subject digests differ.
+    return all(observed[name] == _sha256(path) for name, path in artifacts.items())
 
 
 def validate_verification_json(
@@ -120,11 +122,16 @@ def validate_verification_json(
         raise ValueError("one or more attested artifact files are missing")
     if not isinstance(verification, list) or not verification:
         raise ValueError("verification contains no verified attestations")
-    # Online verification may return multiple attestations for a reproducible
-    # artifact digest after a workflow rerun. Accept only when every returned
-    # attestation independently satisfies the complete application policy.
-    for entry in verification:
+    # A reproducible source archive can have several valid attestations from
+    # different runs, each paired with a time-specific runtime lock. Require at
+    # least one single signed statement to cover the exact current artifact pair.
+    # Historical statements remain valid evidence for their own subjects and
+    # must not veto a newer matching statement.
+    if not any(
         _validate_single_attestation(entry, artifacts, source_commit)
+        for entry in verification
+    ):
+        raise ValueError("no verified attestation matches the current artifact digests")
 
 
 def _run_verification(
