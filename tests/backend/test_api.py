@@ -8,6 +8,7 @@ import rfc8785
 from fastapi.testclient import TestClient
 
 from backend.app.repository import Repository
+from backend.app.engine import build_manifest_context
 from reproducibility_manifest import canonical_sha256
 from backend.app.main import create_app
 
@@ -817,3 +818,26 @@ def test_backtest_manifest_digest_tampering_fails_closed(tmp_path):
     from backend.app.repository import SnapshotIntegrityError
     with pytest.raises(SnapshotIntegrityError, match="manifest digest mismatch"):
         repository.get_backtest(backtest_id)
+
+
+def test_runtime_dependency_inventory_is_canonical_but_not_misrepresented_as_lock():
+    context = build_manifest_context(
+        strategy_payload(),
+        {
+            "initial_balance": 10000,
+            "cost_model": costs(),
+            "point_size": None,
+            "split_timestamp": None,
+        },
+    )
+    runtime = context["runtime"]
+    inventory = runtime["dependency_inventory"]
+
+    assert inventory
+    assert inventory == sorted(set(inventory))
+    assert all("==" in item for item in inventory)
+    assert runtime["dependency_inventory_sha256"] == canonical_sha256(inventory)
+    assert runtime["dependency_lock_sha256"] is None
+    assert runtime["dependency_lock_ref"] is None
+
+
