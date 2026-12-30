@@ -296,3 +296,63 @@ def test_request_size_limit_does_not_log_sensitive_body(tmp_path, caplog):
     response, _ = asyncio.run(_asgi_request(app, [secret]))
     assert response["status"] == 413
     assert secret.decode() not in caplog.text
+
+
+def test_backtest_persists_immutable_strategy_and_dataset_snapshots(tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    request_payload = {
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    }
+    response = api.post("/api/v1/backtests", json=request_payload)
+    assert response.status_code == 201
+    backtest_id = response.json()["id"]
+
+    inputs = api.app.state.repository.get_backtest_inputs(backtest_id)
+    assert inputs is not None
+    assert inputs["strategy"] == strategy_payload()
+    assert inputs["bars"] == bars()
+    assert len(inputs["strategy_snapshot_sha256"]) == 64
+    assert len(inputs["dataset_snapshot_sha256"]) == 64
+    assert inputs["reproducibility_status"] == "incomplete"
+
+    import sqlite3
+    with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+        with api.app.state.repository.connect() as connection:
+            connection.execute(
+                "UPDATE backtest_input_snapshots SET dataset_snapshot_json = '{}' WHERE backtest_id = ?",
+                (backtest_id,),
+            )
+    with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+        with api.app.state.repository.connect() as connection:
+            connection.execute(
+                "DELETE FROM backtest_input_snapshots WHERE backtest_id = ?",
+                (backtest_id,),
+            )
+
+
+def test_backtest_engine_receives_reloaded_persisted_snapshots(monkeypatch, tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    observed = {}
+
+    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None):
+        observed["strategy"] = specification
+        observed["bars"] = bars
+        observed["cost_model"] = cost_model
+        return {"report_version": "snapshot-test", "result": {"metrics": {"trade_count": 0}}}
+
+    monkeypatch.setattr("backend.app.main.run_report", capture)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    assert observed["strategy"] == strategy_payload()
+    assert observed["bars"] == bars()
+    assert observed["cost_model"] == costs()
