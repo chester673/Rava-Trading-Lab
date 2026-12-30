@@ -174,6 +174,11 @@ def test_attestation_policy_rejects_missing_or_incomplete_slsa_predicate(tmp_pat
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
     result, artifacts = _verification(tmp_path)
+    del result[0]["verificationResult"]["statement"]["predicate"]["runDetails"]["metadata"]
+    with pytest.raises(ValueError, match="metadata"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+    result, artifacts = _verification(tmp_path)
     del result[0]["verificationResult"]["statement"]["predicate"]
     with pytest.raises(ValueError, match="predicate"):
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
