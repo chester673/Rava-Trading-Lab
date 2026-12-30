@@ -15,7 +15,11 @@ SPEC_ROOT = Path(__file__).resolve().parents[2] / "strategy-spec"
 if str(SPEC_ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(SPEC_ROOT))
 
-from git_object_verification import verify_git_commit_tree
+from git_object_verification import (
+    parse_git_commit_tree_oid,
+    parse_git_tree_entries,
+    verify_git_commit_tree,
+)
 from reproducibility_verification import EngineArtifactEvidence
 
 
@@ -97,8 +101,16 @@ class LocalBareGitArtifactResolver:
                 if name.endswith(".promisor"):
                     raise EngineArtifactResolverError("partial/promisor Git object stores are unsupported")
 
-    def _read_git_batch_objects(self, *, oid_length: int) -> dict[str, tuple[str, bytes]]:
-        """Parse Git batch output incrementally under strict time/count/byte caps."""
+    def _read_git_batch_objects(
+        self, *, source_commit: str, oid_length: int, object_format: str
+    ) -> dict[str, tuple[str, bytes]]:
+        """Read only the requested commit's reachable tree/blob closure.
+
+        A single interactive cat-file process avoids per-object process startup.
+        Every response is bounded and then independently hash-verified by the
+        raw-object verifier. Parent commits and unrelated/unreachable objects
+        are deliberately not read.
+        """
         environment = {
             "PATH": os.path.dirname(os.path.abspath(self._git_executable)),
             "HOME": os.devnull,
@@ -113,20 +125,20 @@ class LocalBareGitArtifactResolver:
             self._git_executable, "--no-replace-objects",
             f"--git-dir={self._repository_path}",
             "-c", "core.fsmonitor=false", "-c", "core.pager=cat",
-            "cat-file", "--batch-all-objects", "--batch",
+            "cat-file", "--batch",
         ]
         process = None
         try:
             process = subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, env=environment,
             )
-            if process.stdout is None:
-                raise EngineArtifactResolverError("Git object reader did not expose stdout")
+            if process.stdin is None or process.stdout is None:
+                raise EngineArtifactResolverError("Git object reader did not expose its pipes")
             descriptor = process.stdout.fileno()
             os.set_blocking(descriptor, False)
             deadline = time.monotonic() + _COMMAND_TIMEOUT_SECONDS
-            wire_limit = _MAX_TOTAL_BYTES + (_MAX_OBJECTS * 96)
+            wire_limit = _MAX_TOTAL_BYTES + (_MAX_OBJECTS * 128)
             wire_bytes = 0
             buffer = bytearray()
             eof = False
@@ -156,7 +168,7 @@ class LocalBareGitArtifactResolver:
                         raise EngineArtifactResolverError("Git object output exceeds read limit")
                     buffer.extend(chunk)
 
-                def read_line() -> bytes | None:
+                def read_line() -> bytes:
                     while True:
                         newline = buffer.find(b"\n")
                         if newline >= 0:
@@ -168,9 +180,7 @@ class LocalBareGitArtifactResolver:
                         if len(buffer) > 128:
                             raise EngineArtifactResolverError("Git batch response header exceeds limit")
                         if eof:
-                            if buffer:
-                                raise EngineArtifactResolverError("truncated Git batch response header")
-                            return None
+                            raise EngineArtifactResolverError("truncated Git batch response header")
                         read_more()
 
                 def read_exact(size: int) -> bytes:
@@ -187,38 +197,76 @@ class LocalBareGitArtifactResolver:
                     return bytes(result)
 
                 objects: dict[str, tuple[str, bytes]] = {}
+                expected_types: dict[str, str] = {}
+                pending: list[tuple[str, str]] = [(source_commit, "commit")]
                 total_object_bytes = 0
-                while True:
+
+                while pending:
+                    oid, expected_type = pending.pop()
+                    previous_type = expected_types.get(oid)
+                    if previous_type is not None and previous_type != expected_type:
+                        raise EngineArtifactResolverError("Git object is referenced with conflicting types")
+                    expected_types[oid] = expected_type
+                    if oid in objects:
+                        continue
+                    if len(objects) >= _MAX_OBJECTS:
+                        raise EngineArtifactResolverError("Git object closure exceeds object-count limits")
+
+                    try:
+                        process.stdin.write(oid.encode("ascii") + b"\n")
+                        process.stdin.flush()
+                    except (BrokenPipeError, OSError) as exc:
+                        raise EngineArtifactResolverError("Git object reader closed its request pipe") from exc
+
                     header = read_line()
-                    if header is None:
-                        break
                     fields = header.split(b" ")
+                    if len(fields) == 2 and fields[1] == b"missing":
+                        raise EngineArtifactResolverError("reachable Git object is missing")
                     if len(fields) != 3:
                         raise EngineArtifactResolverError("malformed Git batch response header")
                     try:
-                        oid = fields[0].decode("ascii")
+                        returned_oid = fields[0].decode("ascii")
                         object_type = fields[1].decode("ascii")
                         size_text = fields[2].decode("ascii")
-                        if len(oid) != oid_length or not re.fullmatch(r"[0-9a-f]+", oid):
+                        if returned_oid != oid or len(returned_oid) != oid_length:
+                            raise ValueError("Git returned an unexpected object identifier")
+                        if not re.fullmatch(r"[0-9a-f]+", returned_oid):
                             raise ValueError("invalid object identifier")
                         if object_type not in {"commit", "tree", "blob", "tag"}:
                             raise ValueError("unsupported object type")
+                        if object_type != expected_type:
+                            raise ValueError("reachable Git object has the wrong type")
                         if not re.fullmatch(r"(?:0|[1-9][0-9]*)", size_text):
                             raise ValueError("invalid object size")
                         size = int(size_text)
                     except (UnicodeDecodeError, ValueError) as exc:
-                        raise EngineArtifactResolverError("malformed Git batch response header") from exc
+                        raise EngineArtifactResolverError("malformed or mismatched Git batch response header") from exc
+
                     total_object_bytes += size
                     if size > _MAX_TOTAL_BYTES or total_object_bytes > _MAX_TOTAL_BYTES:
-                        raise EngineArtifactResolverError("Git object store exceeds byte limits")
-                    if len(objects) >= _MAX_OBJECTS:
-                        raise EngineArtifactResolverError("Git object store exceeds object-count limits")
-                    if oid in objects:
-                        raise EngineArtifactResolverError("duplicate Git object in batch response")
-                    content = read_exact(size)
+                        raise EngineArtifactResolverError("Git object closure exceeds byte limits")
+                    object_data = read_exact(size)
                     if read_exact(1) != b"\n":
                         raise EngineArtifactResolverError("malformed Git batch object delimiter")
-                    objects[oid] = (object_type, content)
+                    objects[oid] = (object_type, object_data)
+
+                    if object_type == "commit":
+                        tree_oid = parse_git_commit_tree_oid(object_data, object_format)
+                        pending.append((tree_oid, "tree"))
+                    elif object_type == "tree":
+                        for mode, _name, child_oid in parse_git_tree_entries(object_data, object_format):
+                            if mode == "160000":
+                                raise EngineArtifactResolverError("unresolved Git submodule")
+                            child_type = "tree" if mode == "40000" else "blob"
+                            pending.append((child_oid, child_type))
+
+                # Closing stdin must terminate cat-file cleanly. Reject any
+                # unsolicited bytes emitted after the final requested object.
+                process.stdin.close()
+                while not eof:
+                    read_more()
+                if buffer:
+                    raise EngineArtifactResolverError("unexpected trailing Git batch output")
 
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -237,6 +285,8 @@ class LocalBareGitArtifactResolver:
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+                if process.stdin is not None and not process.stdin.closed:
+                    process.stdin.close()
                 if process.stdout is not None:
                     process.stdout.close()
 
@@ -247,11 +297,13 @@ class LocalBareGitArtifactResolver:
         self._validate_repository_layout()
 
         oid_length = len(source_commit)
-        objects = self._read_git_batch_objects(oid_length=oid_length)
+        object_format = "sha1" if oid_length == 40 else "sha256"
+        objects = self._read_git_batch_objects(
+            source_commit=source_commit, oid_length=oid_length, object_format=object_format
+        )
         if source_commit not in objects or objects[source_commit][0] != "commit":
             raise EngineArtifactResolverError("requested Git commit object is missing")
 
-        object_format = "sha1" if oid_length == 40 else "sha256"
         try:
             verified = verify_git_commit_tree(
                 object_format=object_format,
