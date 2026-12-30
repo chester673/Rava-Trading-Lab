@@ -200,6 +200,9 @@ def classify_reproducibility(
         return "incomplete"
     if not _is_sha256(dataset.get("canonical_bars_sha256")):
         return "incomplete"
+    repository_identity = engine.get("engine_repository_identity")
+    if not isinstance(repository_identity, str) or not repository_identity.strip():
+        return "incomplete"
     if not _COMMIT_RE.fullmatch(str(engine.get("engine_source_commit", ""))):
         return "incomplete"
     if not _is_sha256(engine.get("engine_tree_sha256")):
