@@ -38,10 +38,10 @@ def _git(repo, *args, input_bytes=None, env=None):
     return result.stdout.decode("ascii").strip()
 
 
-def _bare_repository(tmp_path):
+def _bare_repository(tmp_path, object_format="sha1"):
     repo = tmp_path / "trusted-engine.git"
     subprocess.run(
-        ["git", "init", "--bare", "--object-format=sha1", str(repo)],
+        ["git", "init", "--bare", f"--object-format={object_format}", str(repo)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=True,
@@ -81,6 +81,18 @@ def test_resolver_returns_raw_verifiable_commit_tree_and_blob_evidence(tmp_path)
     assert tree_oid in evidence.git_objects
     assert commit_oid in evidence.git_objects
 
+
+
+def test_resolver_supports_sha256_git_object_format(tmp_path):
+    repo, commit_oid, tree_oid = _bare_repository(tmp_path, object_format="sha256")
+    resolver = LocalBareGitArtifactResolver(repo, repository_identity=REPOSITORY_IDENTITY)
+
+    evidence = resolver.resolve_engine_artifact(commit_oid)
+
+    assert len(commit_oid) == 64
+    assert evidence.object_format == "sha256"
+    assert dict(evidence.tree_files) == {"README.md": b"safe engine source\n"}
+    assert tree_oid in evidence.git_objects
 
 def test_engine_resolver_evidence_passes_manifest_engine_identity_check(tmp_path):
     repo, commit_oid, tree_oid = _bare_repository(tmp_path)
