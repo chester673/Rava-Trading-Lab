@@ -743,6 +743,37 @@ def test_backtest_manifest_is_persisted_finalized_and_kept_incomplete(tmp_path):
     assert fetched["manifest"] == manifest
 
 
+def test_initial_manifest_is_committed_before_engine_execution(monkeypatch, tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    observed = {}
+
+    def inspect_initial_manifest(*args, **kwargs):
+        repository = api.app.state.repository
+        with repository.connect() as connection:
+            row = connection.execute(
+                "SELECT id, status FROM backtests ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        assert row is not None
+        observed["status"] = row["status"]
+        observed["backtest"] = repository.get_backtest(row["id"])
+        return {"report_version": "manifest-lifecycle-test", "result": {"metrics": {"trade_count": 0}}}
+
+    monkeypatch.setattr("backend.app.main.run_report", inspect_initial_manifest)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+
+    assert response.status_code == 201
+    assert observed["status"] == "running"
+    assert observed["backtest"]["manifest"]["execution_state"] == "running"
+    assert observed["backtest"]["manifest"]["artifacts"]["manifest_sha256"] is None
+    assert observed["backtest"]["manifest"]["reproducibility"]["status"] == "incomplete"
+
+
 def test_failed_backtest_manifest_is_finalized_without_result_digest(tmp_path):
     api = client(tmp_path)
     strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
