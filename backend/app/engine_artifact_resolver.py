@@ -102,7 +102,9 @@ class LocalBareGitArtifactResolver:
                 visited += 1
                 if visited > _MAX_REPOSITORY_ENTRIES:
                     raise EngineArtifactResolverError("Git object metadata exceeds entry limits")
-                if candidate.is_symlink() or not candidate.is_file():
+                if candidate.is_symlink():
+                    raise EngineArtifactResolverError("symlinks inside Git object metadata are unsupported")
+                if not candidate.is_file():
                     raise EngineArtifactResolverError("unsafe entry in Git object metadata directory")
                 if candidate.name.endswith(".promisor"):
                     raise EngineArtifactResolverError("partial/promisor Git object stores are unsupported")
