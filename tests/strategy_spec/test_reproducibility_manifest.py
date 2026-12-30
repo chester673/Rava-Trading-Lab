@@ -314,16 +314,16 @@ def _verification_fixture():
     engine_blob = add_object("blob", tree_files["backend/app/engine.py"])
     version_blob = add_object("blob", tree_files["backend/app/version.json"])
     nested_tree_data = (
-        b"100644 engine.py\\0" + bytes.fromhex(engine_blob)
-        + b"100644 version.json\\0" + bytes.fromhex(version_blob)
+        b"100644 engine.py\0" + bytes.fromhex(engine_blob)
+        + b"100644 version.json\0" + bytes.fromhex(version_blob)
     )
     nested_tree = add_object("tree", nested_tree_data)
-    root_tree_data = b"40000 app\\0" + bytes.fromhex(nested_tree)
+    root_tree_data = b"40000 app\0" + bytes.fromhex(nested_tree)
     root_tree = add_object("tree", root_tree_data)
     commit_data = (
         b"tree " + root_tree.encode() + b"\n"
-        b"author Test <test@example.invalid> 1 +0000\\n"
-        b"committer Test <test@example.invalid> 1 +0000\\n\\nfixture\\n"
+        b"author Test <test@example.invalid> 1 +0000\n"
+        b"committer Test <test@example.invalid> 1 +0000\n\nfixture\n"
     )
     commit = add_object("commit", commit_data)
 
