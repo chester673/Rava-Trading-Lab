@@ -644,3 +644,17 @@ def test_engine_evidence_from_wrong_repository_is_unverifiable():
     )
     assert verification.status == "unverifiable"
     assert verification.classification == "incomplete"
+
+
+def test_engine_git_root_tree_oid_mismatch_fails_closed():
+    from reproducibility_verification import verify_manifest_artifacts
+
+    _, manifest, resolver = _verification_fixture()
+    manifest["engine"]["engine_git_tree_oid"] = "0" * 40
+    verification = verify_manifest_artifacts(
+        manifest,
+        resolver,
+        trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"},
+    )
+    assert verification.status == "digest_mismatch"
+    assert verification.classification == "incomplete"
