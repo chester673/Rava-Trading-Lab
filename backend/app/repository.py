@@ -226,8 +226,8 @@ class Repository:
             connection.execute(
                 """INSERT INTO backtest_input_snapshots
                 (backtest_id, strategy_snapshot_json, dataset_snapshot_json,
-                 strategy_snapshot_sha256, dataset_snapshot_sha256)
-                VALUES (?, ?, ?, ?, ?)""",
+                 strategy_snapshot_sha256, dataset_snapshot_sha256, canonicalization_version)
+                VALUES (?, ?, ?, ?, ?, ?)""",
                 (
                     backtest_id, strategy_json, dataset_json,
                     _sha256_text(strategy_json), _sha256_text(dataset_json),
