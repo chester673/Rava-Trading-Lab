@@ -111,3 +111,23 @@ def test_rejects_unsupported_object_format():
         verify_git_commit_tree(
             object_format="sha-1", expected_commit_oid="a" * 40, git_objects={}
         )
+
+
+def test_preserves_symlink_mode_without_following_target():
+    fmt, commit, _, objects, _ = _fixture(mode=b"120000", content=b"../outside")
+    verified = verify_git_commit_tree(
+        object_format=fmt, expected_commit_oid=commit, git_objects=objects
+    )
+    assert dict(verified.tree_modes) == {"engine.py": "120000"}
+    assert dict(verified.tree_files) == {"engine.py": b"../outside"}
+
+
+def test_rejects_wrong_commit_bytes_even_when_expected_oid_is_echoed():
+    fmt, commit, _, objects, _ = _fixture()
+    altered = dict(objects)
+    kind, raw = altered[commit]
+    altered[commit] = (kind, raw + b" altered")
+    with pytest.raises(GitObjectVerificationError, match="identifier mismatch"):
+        verify_git_commit_tree(
+            object_format=fmt, expected_commit_oid=commit, git_objects=altered
+        )
