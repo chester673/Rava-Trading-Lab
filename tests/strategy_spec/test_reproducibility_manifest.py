@@ -306,7 +306,7 @@ def _verification_fixture():
     objects = {}
 
     def add_object(kind, data):
-        payload = kind.encode() + b" " + str(len(data)).encode() + b"\\0" + data
+        payload = kind.encode() + b" " + str(len(data)).encode() + b"\0" + data
         oid = hashlib.sha1(payload).hexdigest()
         objects[oid] = (kind, data)
         return oid
@@ -321,7 +321,7 @@ def _verification_fixture():
     root_tree_data = b"40000 app\\0" + bytes.fromhex(nested_tree)
     root_tree = add_object("tree", root_tree_data)
     commit_data = (
-        b"tree " + root_tree.encode() + b"\\n"
+        b"tree " + root_tree.encode() + b"\n"
         b"author Test <test@example.invalid> 1 +0000\\n"
         b"committer Test <test@example.invalid> 1 +0000\\n\\nfixture\\n"
     )
