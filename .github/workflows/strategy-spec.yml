@@ -32,6 +32,7 @@ on:
       - "requirements-dev.txt"
       - "pytest.ini"
       - ".github/workflows/strategy-spec.yml"
+      - ".github/workflows/build-provenance.yml"
 
 permissions:
   contents: read
