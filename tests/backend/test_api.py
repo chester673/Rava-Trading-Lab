@@ -414,3 +414,41 @@ def test_api_marks_corrupt_snapshot_failed_without_running_engine(monkeypatch, t
     stored = Repository(str(tmp_path / "backend.sqlite3")).get_backtest(backtest_id)
     assert stored["status"] == "failed"
     assert stored["error"] == "backtest input snapshot integrity check failed"
+
+
+
+def test_backtest_result_digest_is_persisted_and_verified(tmp_path):
+    import hashlib
+    import sqlite3
+
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    backtest_id = response.json()["id"]
+    result_digest = response.json()["result_sha256"]
+    assert isinstance(result_digest, str)
+    assert len(result_digest) == 64
+
+    repository = api.app.state.repository
+    with repository.connect() as connection:
+        report_json = connection.execute(
+            "SELECT report_json FROM backtests WHERE id = ?", (backtest_id,)
+        ).fetchone()["report_json"]
+    assert hashlib.sha256(report_json.encode("utf-8")).hexdigest() == result_digest
+    assert repository.get_backtest(backtest_id)["result_sha256"] == result_digest
+
+    # A report changed without updating its recorded digest must fail closed.
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET report_json = ? WHERE id = ?",
+            ('{"tampered":true}', backtest_id),
+        )
+    from backend.app.repository import SnapshotIntegrityError
+    with pytest.raises(SnapshotIntegrityError, match="backtest result digest mismatch"):
+        repository.get_backtest(backtest_id)
