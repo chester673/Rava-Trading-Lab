@@ -597,6 +597,7 @@ def test_input_snapshot_digests_use_manifest_rfc8785_canonical_bytes(tmp_path):
             (backtest_id,),
         ).fetchone()
 
+    assert inputs["canonicalization_version"] == "rfc8785-jcs-v1"
     assert row["strategy_snapshot_json"] == expected_strategy
     assert row["dataset_snapshot_json"] == expected_dataset
     assert row["strategy_snapshot_sha256"] == hashlib.sha256(
@@ -605,3 +606,68 @@ def test_input_snapshot_digests_use_manifest_rfc8785_canonical_bytes(tmp_path):
     assert row["dataset_snapshot_sha256"] == hashlib.sha256(
         expected_dataset.encode("utf-8")
     ).hexdigest()
+
+
+def test_existing_snapshot_rows_receive_legacy_canonicalization_marker(tmp_path):
+    import json
+    import sqlite3
+
+    database = tmp_path / "legacy-snapshots.sqlite3"
+    strategy_json = '{"identity":{"id":"legacy"},"market":{"symbol":"XAUUSD","timeframe":"M5"}}'
+    dataset_json = '[{"timestamp":"2026-12-27T10:00:00Z"}]'
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE strategies (
+                id INTEGER PRIMARY KEY,
+                strategy_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                specification_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE backtests (
+                id INTEGER PRIMARY KEY,
+                strategy_record_id INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                request_json TEXT NOT NULL,
+                report_json TEXT,
+                error TEXT,
+                created_at TEXT NOT NULL,
+                finished_at TEXT
+            );
+            CREATE TABLE backtest_input_snapshots (
+                backtest_id INTEGER PRIMARY KEY,
+                strategy_snapshot_json TEXT NOT NULL,
+                dataset_snapshot_json TEXT NOT NULL,
+                strategy_snapshot_sha256 TEXT NOT NULL,
+                dataset_snapshot_sha256 TEXT NOT NULL,
+                reproducibility_status TEXT NOT NULL DEFAULT 'incomplete'
+            );
+            """
+        )
+        connection.execute(
+            "INSERT INTO strategies VALUES (1, 'legacy', 'Legacy', 1, 'XAUUSD', 'M5', ?, '2026-12-01T00:00:00Z')",
+            (strategy_json,),
+        )
+        connection.execute(
+            "INSERT INTO backtests VALUES (1, 1, 'running', '{}', NULL, NULL, '2026-12-01T00:00:00Z', NULL)"
+        )
+        connection.execute(
+            "INSERT INTO backtest_input_snapshots VALUES (1, ?, ?, ?, ?, 'incomplete')",
+            (
+                strategy_json,
+                dataset_json,
+                hashlib.sha256(strategy_json.encode()).hexdigest(),
+                hashlib.sha256(dataset_json.encode()).hexdigest(),
+            ),
+        )
+
+    repository = Repository(database)
+    inputs = repository.get_backtest_inputs(1)
+    assert inputs is not None
+    assert inputs["strategy"]["identity"]["id"] == "legacy"
+    assert inputs["bars"] == json.loads(dataset_json)
+    assert inputs["canonicalization_version"] == "legacy-json-v0"
