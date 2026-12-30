@@ -138,7 +138,9 @@ class Repository:
     def _backtest(row: sqlite3.Row) -> dict[str, Any]:
         report_json = row["report_json"]
         result_digest = row["result_sha256"]
-        if report_json is not None and result_digest is not None:
+        if result_digest is not None:
+            if report_json is None:
+                raise SnapshotIntegrityError("backtest result digest has no report")
             if not hmac.compare_digest(_sha256_text(report_json), result_digest):
                 raise SnapshotIntegrityError("backtest result digest mismatch")
         return {
