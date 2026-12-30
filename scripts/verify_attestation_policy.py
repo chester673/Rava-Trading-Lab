@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Verify GitHub artifact attestations against Rava's application-owned policy."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+REPOSITORY = "chester673/Rava-Trading-Lab"
+REPOSITORY_ID = "1514120608"
+OWNER_ID = "105516750"
+REPOSITORY_URI = "https://github.com/chester673/Rava-Trading-Lab"
+WORKFLOW_PATH = ".github/workflows/build-provenance.yml"
+WORKFLOW_URI = (
+    "https://github.com/chester673/Rava-Trading-Lab/"
+    ".github/workflows/build-provenance.yml@refs/heads/main"
+)
+OIDC_ISSUER = "https://token.actions.githubusercontent.com"
+SOURCE_REF = "refs/heads/main"
+TRIGGER = "workflow_dispatch"
+PREDICATE_TYPE = "https://slsa.dev/provenance/v1"
+EXPECTED_ARTIFACTS = {
+    "rava-backend-source.tar.gz",
+    "requirements-py312-runtime.lock",
+}
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def validate_verification_json(
+    verification: Any, artifacts: dict[str, Path], source_commit: str
+) -> None:
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source_commit):
+        raise ValueError("source commit must be a full lowercase Git object ID")
+    if set(artifacts) != EXPECTED_ARTIFACTS:
+        raise ValueError("policy requires exactly the two approved artifact subjects")
+    if any(not path.is_file() for path in artifacts.values()):
+        raise ValueError("one or more attested artifact files are missing")
+    if not isinstance(verification, list) or len(verification) != 1:
+        raise ValueError("verification must contain exactly one verified attestation")
+
+    entry = verification[0]
+    result = entry.get("verificationResult") if isinstance(entry, dict) else None
+    if not isinstance(result, dict):
+        raise ValueError("verification result is missing")
+    signature = result.get("signature")
+    certificate = signature.get("certificate") if isinstance(signature, dict) else None
+    expected_certificate = {
+        "issuer": OIDC_ISSUER,
+        "sourceRepositoryURI": REPOSITORY_URI,
+        "sourceRepositoryIdentifier": REPOSITORY_ID,
+        "sourceRepositoryOwnerIdentifier": OWNER_ID,
+        "sourceRepositoryRef": SOURCE_REF,
+        "sourceRepositoryDigest": source_commit,
+        "buildSignerURI": WORKFLOW_URI,
+        "githubWorkflowTrigger": TRIGGER,
+        "runnerEnvironment": "github-hosted",
+    }
+    if not isinstance(certificate, dict):
+        raise ValueError("verified signing certificate is missing")
+    for field, expected in expected_certificate.items():
+        actual = certificate.get(field)
+        if actual != expected:
+            raise ValueError(f"certificate {field} mismatch: got {actual!r}")
+
+    timestamps = result.get("verifiedTimestamps")
+    if not isinstance(timestamps, list) or not timestamps:
+        raise ValueError("verified transparency or timestamp evidence is missing")
+
+    statement = result.get("statement")
+    if not isinstance(statement, dict) or statement.get("predicateType") != PREDICATE_TYPE:
+        raise ValueError("unexpected or missing SLSA provenance predicate type")
+    subjects = statement.get("subject")
+    if not isinstance(subjects, list) or len(subjects) != len(EXPECTED_ARTIFACTS):
+        raise ValueError("attestation subject set is missing or contains extra subjects")
+
+    observed: dict[str, str] = {}
+    for subject in subjects:
+        if not isinstance(subject, dict):
+            raise ValueError("malformed attestation subject")
+        name = subject.get("name")
+        if (
+            not isinstance(name, str)
+            or name in {".", ".."}
+            or PurePosixPath(name).name != name
+            or "/" in name
+            or "\\" in name
+        ):
+            raise ValueError("attestation subject name is not a plain artifact filename")
+        digest = subject.get("digest")
+        if not isinstance(digest, dict) or set(digest) != {"sha256"}:
+            raise ValueError(f"subject {name!r} must carry exactly one SHA-256 digest")
+        if name in observed:
+            raise ValueError(f"duplicate attestation subject: {name}")
+        observed[name] = digest["sha256"]
+
+    if set(observed) != EXPECTED_ARTIFACTS:
+        raise ValueError("attestation subjects do not exactly match the approved artifact set")
+    for name, path in artifacts.items():
+        if observed[name] != _sha256(path):
+            raise ValueError(f"subject digest mismatch for {name}")
+
+
+def _run_verification(
+    artifact: Path,
+    bundle: Path | None,
+    trusted_root: Path | None,
+    source_commit: str,
+) -> list[dict[str, Any]]:
+    command = [
+        "gh", "attestation", "verify", str(artifact),
+        "--repo", REPOSITORY,
+        "--signer-workflow", f"github.com/{REPOSITORY}/{WORKFLOW_PATH}",
+        "--source-ref", SOURCE_REF,
+        "--source-digest", source_commit,
+        "--cert-oidc-issuer", OIDC_ISSUER,
+        "--deny-self-hosted-runners",
+        "--format", "json",
+    ]
+    if bundle is not None:
+        command.extend(["--bundle", str(bundle)])
+    if trusted_root is not None:
+        command.extend(["--custom-trusted-root", str(trusted_root)])
+    completed = subprocess.run(command, check=True, capture_output=True, text=True)
+    return json.loads(completed.stdout)
+
+
+def _trusted_root_metadata(path: Path) -> dict[str, Any]:
+    first_line = next(
+        (line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()),
+        None,
+    )
+    if first_line is None:
+        raise ValueError("trusted root file is empty")
+    document = json.loads(first_line)
+    tuf_root = document.get("tufRoot", {})
+    signed = tuf_root.get("signed", {}) if isinstance(tuf_root, dict) else {}
+    media_type = document.get("mediaType")
+    format_version = (
+        media_type.rsplit("version=", 1)[1]
+        if isinstance(media_type, str) and "version=" in media_type
+        else None
+    )
+    root_version = signed.get("version")
+    if root_version is None and format_version is None:
+        raise ValueError("trusted root version metadata is not present")
+    return {
+        "version": root_version if root_version is not None else f"format:{format_version}",
+        "format_media_type": media_type,
+        "tuf_root_version": root_version,
+        "sha256": _sha256(path),
+    }
+
+
+def verify_artifacts(
+    source_archive: Path,
+    runtime_lock: Path,
+    source_commit: str,
+    mode: str,
+    report_path: Path,
+    bundle: Path | None = None,
+    trusted_root: Path | None = None,
+) -> None:
+    artifacts = {
+        source_archive.name: source_archive,
+        runtime_lock.name: runtime_lock,
+    }
+    if mode not in {"online", "offline"}:
+        raise ValueError("mode must be online or offline")
+    if mode == "offline" and (bundle is None or trusted_root is None):
+        raise ValueError("offline verification requires both an attestation bundle and trusted root")
+    if mode == "online" and (bundle is not None or trusted_root is not None):
+        raise ValueError("online verification must obtain attestations and roots from GitHub/Sigstore")
+
+    for artifact in artifacts.values():
+        verification = _run_verification(artifact, bundle, trusted_root, source_commit)
+        validate_verification_json(verification, artifacts, source_commit)
+
+    report: dict[str, Any] = {
+        "verification_status": "verified",
+        "verification_mode": mode,
+        "repository": REPOSITORY,
+        "repository_id": REPOSITORY_ID,
+        "source_commit": source_commit,
+        "source_ref": SOURCE_REF,
+        "workflow": WORKFLOW_PATH,
+        "workflow_trigger": TRIGGER,
+        "verified_at_utc": datetime.now(timezone.utc).isoformat(),
+        "artifacts": {name: {"sha256": _sha256(path)} for name, path in artifacts.items()},
+    }
+    if trusted_root is not None:
+        report["trusted_root"] = _trusted_root_metadata(trusted_root)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-archive", required=True, type=Path)
+    parser.add_argument("--runtime-lock", required=True, type=Path)
+    parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--mode", choices=("online", "offline"), required=True)
+    parser.add_argument("--report", required=True, type=Path)
+    parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--trusted-root", type=Path)
+    args = parser.parse_args()
+    try:
+        verify_artifacts(
+            args.source_archive, args.runtime_lock, args.source_commit,
+            args.mode, args.report, args.bundle, args.trusted_root,
+        )
+    except (OSError, ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        print(f"attestation policy verification failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"attestation policy verified ({args.mode})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
