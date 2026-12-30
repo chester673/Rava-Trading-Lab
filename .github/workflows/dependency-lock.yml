@@ -1,6 +1,7 @@
 name: Hashed Runtime and Development Dependency Locks
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - "requirements-runtime.in"
