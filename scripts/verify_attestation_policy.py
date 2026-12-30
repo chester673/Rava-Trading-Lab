@@ -25,6 +25,8 @@ OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 SOURCE_REF = "refs/heads/main"
 TRIGGER = "workflow_dispatch"
 PREDICATE_TYPE = "https://slsa.dev/provenance/v1"
+SLSA_BUILD_TYPE = "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"
+GITHUB_HOSTED_BUILDER_ID = "https://github.com/Attestations/GitHubHostedActions@v1"
 EXPECTED_ARTIFACTS = {
     "rava-backend-source.tar.gz",
     "requirements-py312-runtime.lock",
@@ -37,6 +39,60 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _mapping(value: Any, description: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"SLSA predicate {description} is missing or malformed")
+    return value
+
+
+def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
+    predicate = _mapping(predicate, "predicate")
+    build_definition = _mapping(predicate.get("buildDefinition"), "buildDefinition")
+    if build_definition.get("buildType") != SLSA_BUILD_TYPE:
+        raise ValueError("SLSA predicate buildType mismatch")
+
+    external = _mapping(build_definition.get("externalParameters"), "externalParameters")
+    workflow = _mapping(external.get("workflow"), "externalParameters.workflow")
+    expected_workflow = {
+        "repository": REPOSITORY_URI,
+        "ref": SOURCE_REF,
+        "path": WORKFLOW_PATH,
+    }
+    for field, expected in expected_workflow.items():
+        if workflow.get(field) != expected:
+            raise ValueError(f"SLSA predicate workflow {field} mismatch")
+
+    internal = _mapping(build_definition.get("internalParameters"), "internalParameters")
+    github = _mapping(internal.get("github"), "internalParameters.github")
+    expected_github = {
+        "repository_id": REPOSITORY_ID,
+        "repository_owner_id": OWNER_ID,
+        "event_name": TRIGGER,
+    }
+    for field, expected in expected_github.items():
+        if github.get(field) != expected:
+            raise ValueError(f"SLSA predicate GitHub {field} mismatch")
+
+    dependencies = build_definition.get("resolvedDependencies")
+    if not isinstance(dependencies, list):
+        raise ValueError("SLSA predicate resolvedDependencies is missing or malformed")
+    expected_source_uri = f"git+{REPOSITORY_URI}@{SOURCE_REF}"
+    source_dependency_found = any(
+        isinstance(dependency, dict)
+        and dependency.get("uri") == expected_source_uri
+        and isinstance(dependency.get("digest"), dict)
+        and dependency["digest"].get("gitCommit") == source_commit
+        for dependency in dependencies
+    )
+    if not source_dependency_found:
+        raise ValueError("SLSA predicate does not bind the expected source commit")
+
+    run_details = _mapping(predicate.get("runDetails"), "runDetails")
+    builder = _mapping(run_details.get("builder"), "runDetails.builder")
+    if builder.get("id") != GITHUB_HOSTED_BUILDER_ID:
+        raise ValueError("SLSA predicate builder identity mismatch")
 
 
 def _validate_single_attestation(
@@ -78,6 +134,7 @@ def _validate_single_attestation(
     statement = result.get("statement")
     if not isinstance(statement, dict) or statement.get("predicateType") != PREDICATE_TYPE:
         raise ValueError("unexpected or missing SLSA provenance predicate type")
+    _validate_slsa_predicate(statement.get("predicate"), source_commit)
     subjects = statement.get("subject")
     if not isinstance(subjects, list) or len(subjects) != len(EXPECTED_ARTIFACTS):
         raise ValueError("attestation subject set is missing or contains extra subjects")
