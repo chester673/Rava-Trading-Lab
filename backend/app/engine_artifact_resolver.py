@@ -97,7 +97,8 @@ class LocalBareGitArtifactResolver:
                 if name.endswith(".promisor"):
                     raise EngineArtifactResolverError("partial/promisor Git object stores are unsupported")
 
-    def _git(self, arguments: list[str], *, max_output_bytes: int) -> bytes:
+    def _read_git_batch_objects(self) -> dict[str, tuple[str, bytes]]:
+        """Parse Git batch output incrementally under strict time/count/byte caps."""
         environment = {
             "PATH": os.path.dirname(os.path.abspath(self._git_executable)),
             "HOME": os.devnull,
@@ -109,55 +110,114 @@ class LocalBareGitArtifactResolver:
             "LC_ALL": "C",
         }
         command = [
-            self._git_executable,
-            "--no-replace-objects",
+            self._git_executable, "--no-replace-objects",
             f"--git-dir={self._repository_path}",
-            "-c", "core.fsmonitor=false",
-            "-c", "core.pager=cat",
-            *arguments,
+            "-c", "core.fsmonitor=false", "-c", "core.pager=cat",
+            "cat-file", "--batch-all-objects", "--batch",
         ]
-        if isinstance(max_output_bytes, bool) or not isinstance(max_output_bytes, int) or max_output_bytes <= 0:
-            raise ValueError("max_output_bytes must be a positive integer")
-
         process = None
         try:
             process = subprocess.Popen(
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                env=environment,
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, env=environment,
             )
             if process.stdout is None:
                 raise EngineArtifactResolverError("Git object reader did not expose stdout")
             descriptor = process.stdout.fileno()
             os.set_blocking(descriptor, False)
             deadline = time.monotonic() + _COMMAND_TIMEOUT_SECONDS
-            chunks: list[bytes] = []
-            total = 0
+            wire_limit = _MAX_TOTAL_BYTES + (_MAX_OBJECTS * 96)
+            wire_bytes = 0
+            buffer = bytearray()
+            eof = False
+
             with selectors.DefaultSelector() as selector:
                 selector.register(descriptor, selectors.EVENT_READ)
-                eof = False
-                while not eof:
+
+                def read_more() -> None:
+                    nonlocal wire_bytes, eof
+                    if eof:
+                        return
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise EngineArtifactResolverError("local Git object read timed out")
-                    events = selector.select(remaining)
-                    if not events:
+                    if not selector.select(remaining):
                         raise EngineArtifactResolverError("local Git object read timed out")
-                    for key, _ in events:
-                        try:
-                            chunk = os.read(key.fd, 64 * 1024)
-                        except BlockingIOError:
-                            continue
-                        if not chunk:
-                            selector.unregister(key.fd)
-                            eof = True
-                            break
-                        total += len(chunk)
-                        if total > max_output_bytes:
-                            raise EngineArtifactResolverError("Git object output exceeds read limit")
-                        chunks.append(chunk)
+                    try:
+                        chunk = os.read(descriptor, 64 * 1024)
+                    except BlockingIOError:
+                        return
+                    if not chunk:
+                        selector.unregister(descriptor)
+                        eof = True
+                        return
+                    wire_bytes += len(chunk)
+                    if wire_bytes > wire_limit:
+                        raise EngineArtifactResolverError("Git object output exceeds read limit")
+                    buffer.extend(chunk)
+
+                def read_line() -> bytes | None:
+                    while True:
+                        newline = buffer.find(b"\\n")
+                        if newline >= 0:
+                            line = bytes(buffer[:newline])
+                            del buffer[:newline + 1]
+                            return line
+                        if len(buffer) > 128:
+                            raise EngineArtifactResolverError("Git batch response header exceeds limit")
+                        if eof:
+                            if buffer:
+                                raise EngineArtifactResolverError("truncated Git batch response header")
+                            return None
+                        read_more()
+
+                def read_exact(size: int) -> bytes:
+                    result = bytearray()
+                    while len(result) < size:
+                        if buffer:
+                            take = min(size - len(result), len(buffer))
+                            result.extend(buffer[:take])
+                            del buffer[:take]
+                        elif eof:
+                            raise EngineArtifactResolverError("truncated Git object content")
+                        else:
+                            read_more()
+                    return bytes(result)
+
+                objects: dict[str, tuple[str, bytes]] = {}
+                total_object_bytes = 0
+                while True:
+                    header = read_line()
+                    if header is None:
+                        break
+                    fields = header.split(b" ")
+                    if len(fields) != 3:
+                        raise EngineArtifactResolverError("malformed Git batch response header")
+                    try:
+                        oid = fields[0].decode("ascii")
+                        object_type = fields[1].decode("ascii")
+                        size_text = fields[2].decode("ascii")
+                        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+                            raise ValueError("invalid object identifier")
+                        if object_type not in {"commit", "tree", "blob", "tag"}:
+                            raise ValueError("unsupported object type")
+                        if not re.fullmatch(r"(?:0|[1-9][0-9]*)", size_text):
+                            raise ValueError("invalid object size")
+                        size = int(size_text)
+                    except (UnicodeDecodeError, ValueError) as exc:
+                        raise EngineArtifactResolverError("malformed Git batch response header") from exc
+                    total_object_bytes += size
+                    if size > _MAX_TOTAL_BYTES or total_object_bytes > _MAX_TOTAL_BYTES:
+                        raise EngineArtifactResolverError("Git object store exceeds byte limits")
+                    if len(objects) >= _MAX_OBJECTS:
+                        raise EngineArtifactResolverError("Git object store exceeds object-count limits")
+                    if oid in objects:
+                        raise EngineArtifactResolverError("duplicate Git object in batch response")
+                    content = read_exact(size)
+                    if read_exact(1) != b"\\n":
+                        raise EngineArtifactResolverError("malformed Git batch object delimiter")
+                    objects[oid] = (object_type, content)
+
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise EngineArtifactResolverError("local Git object read timed out")
@@ -167,7 +227,7 @@ class LocalBareGitArtifactResolver:
                 raise EngineArtifactResolverError("local Git object read timed out") from exc
             if return_code != 0:
                 raise EngineArtifactResolverError("local Git object store rejected the read request")
-            return b"".join(chunks)
+            return objects
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise EngineArtifactResolverError("local Git object read failed or timed out") from exc
         finally:
@@ -184,47 +244,8 @@ class LocalBareGitArtifactResolver:
             raise EngineArtifactResolverError("invalid Git commit identifier")
         self._validate_repository_layout()
 
-        raw_output = self._git(
-            ["cat-file", "--batch-all-objects", "--batch"],
-            max_output_bytes=_MAX_TOTAL_BYTES + (_MAX_OBJECTS * 96),
-        )
-        objects: dict[str, tuple[str, bytes]] = {}
-        offset = 0
-        total_size = 0
+        objects = self._read_git_batch_objects()
         oid_length = len(source_commit)
-        while offset < len(raw_output):
-            line_end = raw_output.find(b"\n", offset)
-            if line_end < 0:
-                raise EngineArtifactResolverError("truncated Git batch response header")
-            header = raw_output[offset:line_end].split(b" ")
-            offset = line_end + 1
-            if len(header) != 3:
-                raise EngineArtifactResolverError("malformed Git batch response header")
-            try:
-                oid = header[0].decode("ascii")
-                object_type = header[1].decode("ascii")
-                size_text = header[2].decode("ascii")
-                if not re.fullmatch(r"[0-9a-f]+", oid) or len(oid) != oid_length:
-                    raise ValueError("invalid object identifier")
-                if object_type not in {"commit", "tree", "blob", "tag"}:
-                    raise ValueError("unsupported object type")
-                if not re.fullmatch(r"(?:0|[1-9][0-9]*)", size_text):
-                    raise ValueError("invalid object size")
-                size = int(size_text)
-            except (UnicodeDecodeError, ValueError) as exc:
-                raise EngineArtifactResolverError("malformed Git batch response header") from exc
-            total_size += size
-            if size > _MAX_TOTAL_BYTES or total_size > _MAX_TOTAL_BYTES:
-                raise EngineArtifactResolverError("Git object store exceeds byte limits")
-            if len(objects) >= _MAX_OBJECTS:
-                raise EngineArtifactResolverError("Git object store exceeds object-count limits")
-            if oid in objects:
-                raise EngineArtifactResolverError("duplicate Git object in batch response")
-            end = offset + size
-            if end >= len(raw_output) or raw_output[end:end + 1] != b"\n":
-                raise EngineArtifactResolverError("truncated Git object content")
-            objects[oid] = (object_type, raw_output[offset:end])
-            offset = end + 1
         if source_commit not in objects or objects[source_commit][0] != "commit":
             raise EngineArtifactResolverError("requested Git commit object is missing")
 
