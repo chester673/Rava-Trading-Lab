@@ -91,7 +91,17 @@ class Repository:
             # Additive migration for existing databases; legacy rows remain readable.
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(backtests)")}
             if "result_sha256" not in columns:
-                connection.execute("ALTER TABLE backtests ADD COLUMN result_sha256 TEXT")
+                try:
+                    connection.execute("ALTER TABLE backtests ADD COLUMN result_sha256 TEXT")
+                except sqlite3.OperationalError:
+                    # Multiple workers may initialize the same database together.
+                    # Accept only the benign race where another worker added it.
+                    refreshed = {
+                        row["name"]
+                        for row in connection.execute("PRAGMA table_info(backtests)")
+                    }
+                    if "result_sha256" not in refreshed:
+                        raise
 
     @staticmethod
     def _strategy(row: sqlite3.Row) -> dict[str, Any]:
