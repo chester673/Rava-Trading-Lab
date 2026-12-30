@@ -29,7 +29,7 @@ class SQLiteSnapshotResolver:
     """Resolve immutable strategy/dataset snapshots from one configured database.
 
     References are parsed as opaque identifiers, never as filesystem paths or
-    SQL fragments. Column names come exclusively from a fixed allowlist.
+    SQL fragments. Column names come exclusively from a fixed two-value allowlist.
     """
 
     def __init__(self, repository: Repository) -> None:
@@ -57,13 +57,20 @@ class SQLiteSnapshotResolver:
         # The interpolated identifier is selected only from the fixed allowlist
         # above. All untrusted values remain bound SQL parameters.
         with self._repository.connect() as connection:
+            size_row = connection.execute(
+                f"SELECT length({column}) AS snapshot_size "
+                "FROM backtest_input_snapshots WHERE backtest_id = ?",
+                (backtest_id,),
+            ).fetchone()
+            if size_row is None:
+                return None
+            if size_row["snapshot_size"] is None or size_row["snapshot_size"] > _MAX_SNAPSHOT_BYTES:
+                raise SnapshotReferenceError("stored snapshot exceeds resolver size limit")
             row = connection.execute(
                 f"SELECT {column} FROM backtest_input_snapshots WHERE backtest_id = ?",
                 (backtest_id,),
             ).fetchone()
 
-        if row is None:
-            return None
         raw = row[column]
         if not isinstance(raw, str):
             raise SnapshotReferenceError("stored snapshot is not UTF-8 JSON text")
