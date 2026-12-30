@@ -576,6 +576,9 @@ def test_pinned_build_digest_requires_and_verifies_raw_build_bytes():
         source_commit=manifest["engine"]["engine_source_commit"],
         tree_files=resolver.engine.tree_files,
         build_bytes=build_bytes,
+        repository_identity=resolver.engine.repository_identity,
+        object_format=resolver.engine.object_format,
+        git_objects=resolver.engine.git_objects,
     )
     verification = verify_manifest_artifacts(manifest, resolver)
     assert verification.status == "verified"
