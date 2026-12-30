@@ -14,6 +14,8 @@ from types import MappingProxyType
 from typing import Literal
 
 GitObjectFormat = Literal["sha1", "sha256"]
+_MAX_OBJECTS = 100_000
+_MAX_TOTAL_BYTES = 128 * 1024 * 1024
 _HEX = re.compile(r"^[0-9a-f]+$")
 _LFS_PREFIX = b"version https://git-lfs.github.com/spec/v1\n"
 
@@ -102,10 +104,13 @@ def verify_git_commit_tree(
         raise GitObjectVerificationError("invalid expected commit identifier")
     if not isinstance(git_objects, Mapping):
         raise GitObjectVerificationError("Git object collection is unavailable")
+    if len(git_objects) > _MAX_OBJECTS:
+        raise GitObjectVerificationError("Git object collection exceeds limits")
 
     # Snapshot the mapping before verification so later caller mutation cannot
     # change the evidence being checked.
     objects: dict[str, tuple[str, bytes]] = {}
+    total_bytes = 0
     for oid, item in git_objects.items():
         if not isinstance(oid, str) or len(oid) != oid_length * 2 or not _HEX.fullmatch(oid):
             raise GitObjectVerificationError("invalid Git object key")
@@ -114,6 +119,9 @@ def verify_git_commit_tree(
         object_type, data = item
         if not isinstance(object_type, str) or not isinstance(data, bytes):
             raise GitObjectVerificationError("malformed Git object record")
+        total_bytes += len(data)
+        if total_bytes > _MAX_TOTAL_BYTES:
+            raise GitObjectVerificationError("Git object collection exceeds limits")
         if _hash_object(object_format, object_type, data) != oid:
             raise GitObjectVerificationError("Git object identifier mismatch")
         objects[oid] = (object_type, bytes(data))
@@ -124,21 +132,19 @@ def verify_git_commit_tree(
     root_tree_oid = _parse_commit(commit_record[1], oid_length)
     files: dict[str, bytes] = {}
     modes: dict[str, str] = {}
-    visited: set[str] = set()
-
-    def walk(tree_oid: str, prefix: str) -> None:
-        if tree_oid in visited:
-            raise GitObjectVerificationError("cyclic or repeated Git tree object")
-        visited.add(tree_oid)
+    def walk(tree_oid: str, prefix: str, active: frozenset[str]) -> None:
+        if tree_oid in active:
+            raise GitObjectVerificationError("cyclic Git tree object")
         record = objects.get(tree_oid)
         if record is None or record[0] != "tree":
             raise GitObjectVerificationError("referenced Git tree object is missing")
+        next_active = active | {tree_oid}
         for mode, name, child_oid in _parse_tree(record[1], oid_length):
             path = f"{prefix}/{name}" if prefix else name
             if mode == "160000":
                 raise GitObjectVerificationError("unresolved Git submodule")
             if mode == "40000":
-                walk(child_oid, path)
+                walk(child_oid, path, next_active)
                 continue
             blob = objects.get(child_oid)
             if blob is None or blob[0] != "blob":
@@ -150,7 +156,7 @@ def verify_git_commit_tree(
             files[path] = blob[1]
             modes[path] = mode
 
-    walk(root_tree_oid, "")
+    walk(root_tree_oid, "", frozenset())
     return VerifiedGitTree(
         commit_oid=expected_commit_oid,
         root_tree_oid=root_tree_oid,
