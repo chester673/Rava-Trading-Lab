@@ -35,7 +35,7 @@ def _hash_object(object_format: GitObjectFormat, object_type: str, data: bytes) 
         raise GitObjectVerificationError("unsupported Git object type")
     if not isinstance(data, bytes):
         raise GitObjectVerificationError("Git object content must be bytes")
-    payload = object_type.encode("ascii") + b" " + str(len(data)).encode("ascii") + b"\\0" + data
+    payload = object_type.encode("ascii") + b" " + str(len(data)).encode("ascii") + b"\0" + data
     algorithm = hashlib.sha1 if object_format == "sha1" else hashlib.sha256
     return algorithm(payload).hexdigest()
 
@@ -61,7 +61,7 @@ def _parse_tree(data: bytes, oid_length: int) -> list[tuple[str, str, str]]:
     seen: set[str] = set()
     while offset < len(data):
         space = data.find(b" ", offset)
-        nul = data.find(b"\\0", space + 1) if space >= 0 else -1
+        nul = data.find(b"\0", space + 1) if space >= 0 else -1
         if space < 0 or nul < 0 or nul + 1 + oid_length > len(data):
             raise GitObjectVerificationError("malformed Git tree object")
         mode_bytes = data[offset:space]
@@ -73,7 +73,7 @@ def _parse_tree(data: bytes, oid_length: int) -> list[tuple[str, str, str]]:
             name = name_bytes.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise GitObjectVerificationError("invalid Git tree entry encoding") from exc
-        if not name or name in {".", ".."} or "/" in name or "\\\\" in name:
+        if not name or name in {".", ".."} or "/" in name or "\\" in name:
             raise GitObjectVerificationError("unsafe Git tree path")
         if name in seen:
             raise GitObjectVerificationError("duplicate Git tree entry")
