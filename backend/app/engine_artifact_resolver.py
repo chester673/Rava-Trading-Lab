@@ -97,7 +97,7 @@ class LocalBareGitArtifactResolver:
                 if name.endswith(".promisor"):
                     raise EngineArtifactResolverError("partial/promisor Git object stores are unsupported")
 
-    def _read_git_batch_objects(self) -> dict[str, tuple[str, bytes]]:
+    def _read_git_batch_objects(self, *, oid_length: int) -> dict[str, tuple[str, bytes]]:
         """Parse Git batch output incrementally under strict time/count/byte caps."""
         environment = {
             "PATH": os.path.dirname(os.path.abspath(self._git_executable)),
@@ -197,7 +197,7 @@ class LocalBareGitArtifactResolver:
                         oid = fields[0].decode("ascii")
                         object_type = fields[1].decode("ascii")
                         size_text = fields[2].decode("ascii")
-                        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+                        if len(oid) != oid_length or not re.fullmatch(r"[0-9a-f]+", oid):
                             raise ValueError("invalid object identifier")
                         if object_type not in {"commit", "tree", "blob", "tag"}:
                             raise ValueError("unsupported object type")
@@ -244,8 +244,8 @@ class LocalBareGitArtifactResolver:
             raise EngineArtifactResolverError("invalid Git commit identifier")
         self._validate_repository_layout()
 
-        objects = self._read_git_batch_objects()
         oid_length = len(source_commit)
+        objects = self._read_git_batch_objects(oid_length=oid_length)
         if source_commit not in objects or objects[source_commit][0] != "commit":
             raise EngineArtifactResolverError("requested Git commit object is missing")
 
