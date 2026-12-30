@@ -90,15 +90,25 @@ def create_app(
         if len(request.bars) > bar_limit:
             raise HTTPException(status_code=413, detail="historical bar limit exceeded")
         payload = request.model_dump() if hasattr(request, "model_dump") else request.dict()
-        backtest_id = repository.create_backtest(request.strategy_id, payload)
+        try:
+            backtest_id = repository.create_backtest_with_snapshots(request.strategy_id, payload)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="strategy not found") from exc
+        # Re-read the committed snapshot and request. Engine execution must not use
+        # the mutable strategy row or the in-memory HTTP request after persistence.
+        inputs = repository.get_backtest_inputs(backtest_id)
+        persisted = repository.get_backtest(backtest_id)
+        if inputs is None or persisted is None:
+            raise HTTPException(status_code=500, detail="backtest snapshot unavailable")
+        stored_request = persisted["request"]
         try:
             report = run_report(
-                strategy["specification"],
-                bars=request.bars,
-                cost_model=request.cost_model,
-                initial_balance=request.initial_balance,
-                point_size=request.point_size,
-                split_timestamp=request.split_timestamp,
+                inputs["strategy"],
+                bars=inputs["bars"],
+                cost_model=stored_request["cost_model"],
+                initial_balance=stored_request["initial_balance"],
+                point_size=stored_request.get("point_size"),
+                split_timestamp=stored_request.get("split_timestamp"),
             )
         except (ValueError, TypeError, KeyError) as exc:
             message = str(exc)
