@@ -4,7 +4,10 @@ import hashlib
 from pathlib import Path
 
 import pytest
+import sys
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 from scripts.verify_attestation_policy import validate_verification_json
 
 SOURCE_COMMIT = "0123456789abcdef0123456789abcdef01234567"
