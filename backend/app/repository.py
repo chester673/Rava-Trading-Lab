@@ -220,6 +220,8 @@ class Repository:
                 if row["status"] != "running" or manifest.get("execution_state") != "running":
                     raise SnapshotIntegrityError("finalized backtest has an unfinalized manifest")
             else:
+                if not isinstance(manifest_digest, str):
+                    raise SnapshotIntegrityError("manifest digest is invalid")
                 if manifest.get("execution_state") != row["status"]:
                     raise SnapshotIntegrityError("manifest execution state mismatch")
                 digest_payload = json.loads(manifest_json)
@@ -390,7 +392,7 @@ class Repository:
                         result_digest=result_digest,
                     )
                     manifest_json = _canonical_snapshot_json(finalized_manifest)
-                except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                except (AttributeError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                     raise SnapshotIntegrityError("backtest manifest cannot be finalized") from exc
             cursor = connection.execute(
                 """UPDATE backtests
