@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import shutil
+import subprocess
 
 import pytest
 
@@ -131,3 +134,74 @@ def test_rejects_wrong_commit_bytes_even_when_expected_oid_is_echoed():
         verify_git_commit_tree(
             object_format=fmt, expected_commit_oid=commit, git_objects=altered
         )
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="Git CLI is required for this fixture")
+def test_verifies_objects_exported_from_a_real_local_git_repository(tmp_path):
+    env = os.environ.copy()
+    env.update({
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "HOME": str(tmp_path),
+        "GIT_AUTHOR_NAME": "Fixture",
+        "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+        "GIT_COMMITTER_NAME": "Fixture",
+        "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+        "GIT_AUTHOR_DATE": "2001-01-01T00:00:00Z",
+        "GIT_COMMITTER_DATE": "2001-01-01T00:00:00Z",
+    })
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *args],
+            cwd=tmp_path,
+            env=env,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ).stdout
+
+    git("init", "--quiet", "--object-format=sha1")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "engine.py").write_bytes(b"def run(): return 42\n")
+    git("add", "src/engine.py")
+    git("commit", "--quiet", "-m", "fixture")
+    commit_oid = git("rev-parse", "HEAD").decode().strip()
+    root_tree_oid = git("rev-parse", "HEAD^{tree}").decode().strip()
+
+    reachable = {commit_oid, root_tree_oid}
+    listing = git("ls-tree", "-r", "-t", "-z", "--full-tree", "HEAD")
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        metadata = record.split(b"\t", 1)[0].decode("ascii")
+        _, _, oid = metadata.split(" ")
+        reachable.add(oid)
+
+    batch = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=tmp_path,
+        env=env,
+        input=("".join(oid + "\n" for oid in sorted(reachable))).encode(),
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ).stdout
+    objects = {}
+    offset = 0
+    while offset < len(batch):
+        header_end = batch.index(b"\n", offset)
+        oid, kind, size_text = batch[offset:header_end].decode("ascii").split(" ")
+        size = int(size_text)
+        data_start = header_end + 1
+        data_end = data_start + size
+        objects[oid] = (kind, batch[data_start:data_end])
+        offset = data_end + 1
+
+    verified = verify_git_commit_tree(
+        object_format="sha1",
+        expected_commit_oid=commit_oid,
+        git_objects=objects,
+    )
+    assert verified.root_tree_oid == root_tree_oid
+    assert dict(verified.tree_files) == {"src/engine.py": b"def run(): return 42\n"}
