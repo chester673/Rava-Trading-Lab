@@ -107,3 +107,17 @@ def test_attestation_policy_rejects_missing_timestamp_or_multiple_attestations(t
     result.append(result[0])
     with pytest.raises(ValueError, match="exactly one"):
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+def test_trusted_root_report_records_version_and_digest(tmp_path: Path) -> None:
+    from scripts.verify_attestation_policy import _trusted_root_metadata
+
+    root = tmp_path / "trusted-root.jsonl"
+    root.write_text(
+        '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
+        '"tufRoot":{"signed":{"version":42}}}\n',
+        encoding="utf-8",
+    )
+    metadata = _trusted_root_metadata(root)
+    assert metadata["version"] == 42
+    assert metadata["sha256"] == hashlib.sha256(root.read_bytes()).hexdigest()
