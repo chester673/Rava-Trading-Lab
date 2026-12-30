@@ -5,9 +5,20 @@ import hashlib
 import hmac
 import json
 import sqlite3
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+SPEC_ROOT = Path(__file__).resolve().parents[2] / "strategy-spec"
+if str(SPEC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SPEC_ROOT))
+
+from reproducibility_manifest import (  # noqa: E402
+    CANONICALIZATION_VERSION,
+    canonical_json_bytes,
+)
 
 
 def utc_now() -> str:
@@ -22,6 +33,11 @@ def _canonical_json(value: Any) -> str:
 
 def _sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _canonical_snapshot_json(value: Any) -> str:
+    """Serialize immutable run inputs using the manifest's versioned JCS contract."""
+    return canonical_json_bytes(value, version=CANONICALIZATION_VERSION).decode("utf-8")
 
 
 class SnapshotIntegrityError(RuntimeError):
@@ -77,6 +93,7 @@ class Repository:
                     dataset_snapshot_json TEXT NOT NULL,
                     strategy_snapshot_sha256 TEXT NOT NULL CHECK(length(strategy_snapshot_sha256) = 64),
                     dataset_snapshot_sha256 TEXT NOT NULL CHECK(length(dataset_snapshot_sha256) = 64),
+                    canonicalization_version TEXT NOT NULL DEFAULT 'legacy-json-v0',
                     reproducibility_status TEXT NOT NULL DEFAULT 'incomplete'
                         CHECK(reproducibility_status = 'incomplete')
                 );
@@ -101,6 +118,25 @@ class Repository:
                         for row in connection.execute("PRAGMA table_info(backtests)")
                     }
                     if "result_sha256" not in refreshed:
+                        raise
+            snapshot_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(backtest_input_snapshots)")
+            }
+            if "canonicalization_version" not in snapshot_columns:
+                try:
+                    connection.execute(
+                        "ALTER TABLE backtest_input_snapshots ADD COLUMN "
+                        "canonicalization_version TEXT NOT NULL DEFAULT 'legacy-json-v0'"
+                    )
+                except sqlite3.OperationalError:
+                    refreshed = {
+                        row["name"]
+                        for row in connection.execute(
+                            "PRAGMA table_info(backtest_input_snapshots)"
+                        )
+                    }
+                    if "canonicalization_version" not in refreshed:
                         raise
 
     @staticmethod
@@ -177,8 +213,8 @@ class Repository:
             ).fetchone()
             if strategy_row is None:
                 raise LookupError("strategy not found")
-            strategy_json = _canonical_json(json.loads(strategy_row["specification_json"]))
-            dataset_json = _canonical_json(request["bars"])
+            strategy_json = _canonical_snapshot_json(json.loads(strategy_row["specification_json"]))
+            dataset_json = _canonical_snapshot_json(request["bars"])
             request_json = _canonical_json(request)
             cursor = connection.execute(
                 """INSERT INTO backtests
@@ -190,11 +226,12 @@ class Repository:
             connection.execute(
                 """INSERT INTO backtest_input_snapshots
                 (backtest_id, strategy_snapshot_json, dataset_snapshot_json,
-                 strategy_snapshot_sha256, dataset_snapshot_sha256)
-                VALUES (?, ?, ?, ?, ?)""",
+                 strategy_snapshot_sha256, dataset_snapshot_sha256, canonicalization_version)
+                VALUES (?, ?, ?, ?, ?, ?)""",
                 (
                     backtest_id, strategy_json, dataset_json,
                     _sha256_text(strategy_json), _sha256_text(dataset_json),
+                    CANONICALIZATION_VERSION,
                 ),
             )
             connection.commit()
@@ -206,7 +243,7 @@ class Repository:
             row = connection.execute(
                 """SELECT s.strategy_snapshot_json, s.dataset_snapshot_json,
                           s.strategy_snapshot_sha256, s.dataset_snapshot_sha256,
-                          s.reproducibility_status
+                          s.canonicalization_version, s.reproducibility_status
                    FROM backtest_input_snapshots AS s
                    JOIN backtests AS b ON b.id = s.backtest_id
                    WHERE s.backtest_id = ?""",
@@ -216,6 +253,23 @@ class Repository:
             return None
         strategy_json = row["strategy_snapshot_json"]
         dataset_json = row["dataset_snapshot_json"]
+        canonicalization_version = row["canonicalization_version"]
+        if canonicalization_version == CANONICALIZATION_VERSION:
+            try:
+                canonical_strategy = _canonical_snapshot_json(json.loads(strategy_json))
+                canonical_dataset = _canonical_snapshot_json(json.loads(dataset_json))
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise SnapshotIntegrityError(
+                    "snapshot does not satisfy its canonicalization contract"
+                ) from exc
+            if (
+                not hmac.compare_digest(strategy_json, canonical_strategy)
+                or not hmac.compare_digest(dataset_json, canonical_dataset)
+            ):
+                raise SnapshotIntegrityError("snapshot canonicalization mismatch")
+        elif canonicalization_version != "legacy-json-v0":
+            raise SnapshotIntegrityError("unsupported snapshot canonicalization version")
+
         actual_strategy_digest = _sha256_text(strategy_json)
         actual_dataset_digest = _sha256_text(dataset_json)
         if not hmac.compare_digest(actual_strategy_digest, row["strategy_snapshot_sha256"]):
@@ -227,6 +281,7 @@ class Repository:
             "bars": json.loads(dataset_json),
             "strategy_snapshot_sha256": row["strategy_snapshot_sha256"],
             "dataset_snapshot_sha256": row["dataset_snapshot_sha256"],
+            "canonicalization_version": row["canonicalization_version"],
             "reproducibility_status": row["reproducibility_status"],
         }
 

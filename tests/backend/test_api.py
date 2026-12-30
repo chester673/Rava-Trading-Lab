@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+
 import pytest
+import rfc8785
 from fastapi.testclient import TestClient
 
 from backend.app.repository import Repository
@@ -568,3 +571,136 @@ def test_result_digest_migration_preserves_existing_database_rows(tmp_path):
     assert legacy["status"] == "succeeded"
     assert legacy["report"] == {"legacy": True}
     assert legacy["result_sha256"] is None
+
+
+def test_input_snapshot_digests_use_manifest_rfc8785_canonical_bytes(tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    backtest_id = response.json()["id"]
+    repository = api.app.state.repository
+    inputs = repository.get_backtest_inputs(backtest_id)
+
+    expected_strategy = rfc8785.dumps(inputs["strategy"]).decode("utf-8")
+    expected_dataset = rfc8785.dumps(inputs["bars"]).decode("utf-8")
+    with repository.connect() as connection:
+        row = connection.execute(
+            "SELECT strategy_snapshot_json, dataset_snapshot_json, "
+            "strategy_snapshot_sha256, dataset_snapshot_sha256 "
+            "FROM backtest_input_snapshots WHERE backtest_id = ?",
+            (backtest_id,),
+        ).fetchone()
+
+    assert inputs["canonicalization_version"] == "rfc8785-jcs-v1"
+    assert row["strategy_snapshot_json"] == expected_strategy
+    assert row["dataset_snapshot_json"] == expected_dataset
+    assert row["strategy_snapshot_sha256"] == hashlib.sha256(
+        expected_strategy.encode("utf-8")
+    ).hexdigest()
+    assert row["dataset_snapshot_sha256"] == hashlib.sha256(
+        expected_dataset.encode("utf-8")
+    ).hexdigest()
+
+
+def test_existing_snapshot_rows_receive_legacy_canonicalization_marker(tmp_path):
+    import json
+    import sqlite3
+
+    database = tmp_path / "legacy-snapshots.sqlite3"
+    strategy_json = '{"identity":{"id":"legacy"},"market":{"symbol":"XAUUSD","timeframe":"M5"}}'
+    dataset_json = '[{"timestamp":"2026-12-27T10:00:00Z"}]'
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE strategies (
+                id INTEGER PRIMARY KEY,
+                strategy_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                specification_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE backtests (
+                id INTEGER PRIMARY KEY,
+                strategy_record_id INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                request_json TEXT NOT NULL,
+                report_json TEXT,
+                error TEXT,
+                created_at TEXT NOT NULL,
+                finished_at TEXT
+            );
+            CREATE TABLE backtest_input_snapshots (
+                backtest_id INTEGER PRIMARY KEY,
+                strategy_snapshot_json TEXT NOT NULL,
+                dataset_snapshot_json TEXT NOT NULL,
+                strategy_snapshot_sha256 TEXT NOT NULL,
+                dataset_snapshot_sha256 TEXT NOT NULL,
+                reproducibility_status TEXT NOT NULL DEFAULT 'incomplete'
+            );
+            """
+        )
+        connection.execute(
+            "INSERT INTO strategies VALUES (1, 'legacy', 'Legacy', 1, 'XAUUSD', 'M5', ?, '2026-12-01T00:00:00Z')",
+            (strategy_json,),
+        )
+        connection.execute(
+            "INSERT INTO backtests VALUES (1, 1, 'running', '{}', NULL, NULL, '2026-12-01T00:00:00Z', NULL)"
+        )
+        connection.execute(
+            "INSERT INTO backtest_input_snapshots VALUES (1, ?, ?, ?, ?, 'incomplete')",
+            (
+                strategy_json,
+                dataset_json,
+                hashlib.sha256(strategy_json.encode()).hexdigest(),
+                hashlib.sha256(dataset_json.encode()).hexdigest(),
+            ),
+        )
+
+    repository = Repository(database)
+    inputs = repository.get_backtest_inputs(1)
+    assert inputs is not None
+    assert inputs["strategy"]["identity"]["id"] == "legacy"
+    assert inputs["bars"] == json.loads(dataset_json)
+    assert inputs["canonicalization_version"] == "legacy-json-v0"
+
+
+def test_jcs_snapshot_rejects_noncanonical_bytes_even_with_matching_recomputed_digest(tmp_path):
+    import sqlite3
+
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    backtest_id = response.json()["id"]
+    repository = api.app.state.repository
+    noncanonical = '[ { "timestamp" : "2026-12-27T10:00:00Z" } ]'
+
+    with repository.connect() as connection:
+        connection.execute("DROP TRIGGER backtest_snapshots_no_update")
+        connection.execute(
+            "UPDATE backtest_input_snapshots SET dataset_snapshot_json = ?, "
+            "dataset_snapshot_sha256 = ? WHERE backtest_id = ?",
+            (
+                noncanonical,
+                hashlib.sha256(noncanonical.encode("utf-8")).hexdigest(),
+                backtest_id,
+            ),
+        )
+
+    from backend.app.repository import SnapshotIntegrityError
+    with pytest.raises(SnapshotIntegrityError, match="canonicalization mismatch"):
+        repository.get_backtest_inputs(backtest_id)
