@@ -387,3 +387,30 @@ def test_backtest_fails_closed_when_persisted_snapshot_digest_is_tampered(monkey
     from backend.app.repository import SnapshotIntegrityError
     with pytest.raises(SnapshotIntegrityError, match="dataset snapshot digest mismatch"):
         repository.get_backtest_inputs(backtest_id)
+
+
+def test_api_marks_corrupt_snapshot_failed_without_running_engine(monkeypatch, tmp_path):
+    from backend.app.repository import SnapshotIntegrityError
+
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+
+    def corrupt_read(self, backtest_id):
+        raise SnapshotIntegrityError("dataset snapshot digest mismatch")
+
+    def should_not_run(*args, **kwargs):
+        raise AssertionError("engine must not run after snapshot integrity failure")
+
+    monkeypatch.setattr(Repository, "get_backtest_inputs", corrupt_read)
+    monkeypatch.setattr("backend.app.main.run_report", should_not_run)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 500
+    backtest_id = response.json()["detail"]["backtest_id"]
+    stored = Repository(str(tmp_path / "backend.sqlite3")).get_backtest(backtest_id)
+    assert stored["status"] == "failed"
+    assert stored["error"] == "backtest input snapshot integrity check failed"
