@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 
 import pytest
 
@@ -85,7 +86,7 @@ def _fixture(tmp_path, response_override=None, shared_blob=False):
 
     fake_git = tmp_path / "fake-git"
     fake_git.write_text(
-        "#!/usr/bin/env python3\n"
+        f"#!{sys.executable}\n"
         "import base64, json, sys\n"
         "from pathlib import Path\n"
         f"records = json.loads(Path({str(records_path)!r}).read_text(encoding='utf-8'))\n"
