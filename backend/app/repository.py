@@ -64,6 +64,7 @@ class Repository:
                     status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed')),
                     request_json TEXT NOT NULL,
                     report_json TEXT,
+                    result_sha256 TEXT CHECK(result_sha256 IS NULL OR length(result_sha256) = 64),
                     error TEXT,
                     created_at TEXT NOT NULL,
                     finished_at TEXT
@@ -87,6 +88,20 @@ class Repository:
                 BEGIN SELECT RAISE(ABORT, 'backtest input snapshots are immutable'); END;
                 """
             )
+            # Additive migration for existing databases; legacy rows remain readable.
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(backtests)")}
+            if "result_sha256" not in columns:
+                try:
+                    connection.execute("ALTER TABLE backtests ADD COLUMN result_sha256 TEXT")
+                except sqlite3.OperationalError:
+                    # Multiple workers may initialize the same database together.
+                    # Accept only the benign race where another worker added it.
+                    refreshed = {
+                        row["name"]
+                        for row in connection.execute("PRAGMA table_info(backtests)")
+                    }
+                    if "result_sha256" not in refreshed:
+                        raise
 
     @staticmethod
     def _strategy(row: sqlite3.Row) -> dict[str, Any]:
@@ -131,12 +146,20 @@ class Repository:
 
     @staticmethod
     def _backtest(row: sqlite3.Row) -> dict[str, Any]:
+        report_json = row["report_json"]
+        result_digest = row["result_sha256"]
+        if result_digest is not None:
+            if report_json is None:
+                raise SnapshotIntegrityError("backtest result digest has no report")
+            if not hmac.compare_digest(_sha256_text(report_json), result_digest):
+                raise SnapshotIntegrityError("backtest result digest mismatch")
         return {
             "id": row["id"],
             "strategy_id": row["strategy_record_id"],
             "status": row["status"],
             "request": json.loads(row["request_json"]),
-            "report": json.loads(row["report_json"]) if row["report_json"] else None,
+            "report": json.loads(report_json) if report_json else None,
+            "result_sha256": result_digest,
             "error": row["error"],
             "created_at": row["created_at"],
             "finished_at": row["finished_at"],
@@ -218,15 +241,17 @@ class Repository:
         if (report is None) == (error is None):
             raise ValueError("exactly one of report or error is required")
         new_status = "succeeded" if report is not None else "failed"
+        report_json = _canonical_json(report) if report is not None else None
+        result_digest = _sha256_text(report_json) if report_json is not None else None
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute(
                 """UPDATE backtests
-                   SET status = ?, report_json = ?, error = ?, finished_at = ?
+                   SET status = ?, report_json = ?, result_sha256 = ?,
+                       error = ?, finished_at = ?
                    WHERE id = ? AND status = 'running' AND finished_at IS NULL""",
                 (
-                    new_status,
-                    _canonical_json(report) if report is not None else None,
+                    new_status, report_json, result_digest,
                     error, utc_now(), backtest_id,
                 ),
             )

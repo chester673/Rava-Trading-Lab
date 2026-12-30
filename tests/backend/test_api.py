@@ -414,3 +414,101 @@ def test_api_marks_corrupt_snapshot_failed_without_running_engine(monkeypatch, t
     stored = Repository(str(tmp_path / "backend.sqlite3")).get_backtest(backtest_id)
     assert stored["status"] == "failed"
     assert stored["error"] == "backtest input snapshot integrity check failed"
+
+
+
+def test_backtest_result_digest_is_persisted_and_verified(tmp_path):
+    import hashlib
+    import sqlite3
+
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    backtest_id = response.json()["id"]
+    result_digest = response.json()["result_sha256"]
+    assert isinstance(result_digest, str)
+    assert len(result_digest) == 64
+
+    repository = api.app.state.repository
+    with repository.connect() as connection:
+        report_json = connection.execute(
+            "SELECT report_json FROM backtests WHERE id = ?", (backtest_id,)
+        ).fetchone()["report_json"]
+    assert hashlib.sha256(report_json.encode("utf-8")).hexdigest() == result_digest
+    assert repository.get_backtest(backtest_id)["result_sha256"] == result_digest
+
+    # A report changed without updating its recorded digest must fail closed.
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET report_json = ? WHERE id = ?",
+            ('{"tampered":true}', backtest_id),
+        )
+    from backend.app.repository import SnapshotIntegrityError
+    with pytest.raises(SnapshotIntegrityError, match="backtest result digest mismatch"):
+        repository.get_backtest(backtest_id)
+
+    # Removing the report while retaining its digest is also an integrity failure.
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET report_json = NULL WHERE id = ?", (backtest_id,)
+        )
+    with pytest.raises(SnapshotIntegrityError, match="digest has no report"):
+        repository.get_backtest(backtest_id)
+
+
+
+def test_result_digest_migration_preserves_existing_database_rows(tmp_path):
+    import sqlite3
+
+    database = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE strategies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                strategy_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                specification_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE backtests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                strategy_record_id INTEGER NOT NULL REFERENCES strategies(id),
+                status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed')),
+                request_json TEXT NOT NULL,
+                report_json TEXT,
+                error TEXT,
+                created_at TEXT NOT NULL,
+                finished_at TEXT
+            );
+            INSERT INTO strategies
+                (id, strategy_id, name, version, symbol, timeframe, specification_json, created_at)
+            VALUES (7, 'legacy', 'Legacy strategy', 1, 'XAUUSD', 'M5', '{}', '2026-12-01T00:00:00Z');
+            INSERT INTO backtests
+                (id, strategy_record_id, status, request_json, report_json, error, created_at, finished_at)
+            VALUES (9, 7, 'succeeded', '{}', '{"legacy":true}', NULL,
+                    '2026-12-01T00:00:00Z', '2026-12-01T00:01:00Z');
+            """
+        )
+
+    repository = Repository(database)
+    with repository.connect() as connection:
+        columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(backtests)")
+        }
+    assert "result_sha256" in columns
+
+    legacy = repository.get_backtest(9)
+    assert legacy is not None
+    assert legacy["status"] == "succeeded"
+    assert legacy["report"] == {"legacy": True}
+    assert legacy["result_sha256"] is None
