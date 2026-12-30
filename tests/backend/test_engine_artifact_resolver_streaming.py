@@ -15,8 +15,8 @@ REPOSITORY_IDENTITY = "https://github.com/chester673/Rava-Trading-Lab"
 
 
 def _git(repo, *args, input_bytes=None, env=None):
-    env = os.environ.copy()
-    env.update({
+    merged_env = os.environ.copy()
+    merged_env.update({
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
