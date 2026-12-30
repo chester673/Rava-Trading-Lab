@@ -25,7 +25,10 @@ def _input_requirements(path: Path) -> dict[str, Requirement]:
         if not line or line.startswith(("-r ", "--requirement ", "-c ", "--constraint ", "-")):
             continue
         requirement = Requirement(line)
-        requirements[_normalize(requirement.name)] = requirement
+        normalized = _normalize(requirement.name)
+        if normalized in requirements:
+            raise ValueError(f"duplicate package in requirements input: {normalized}")
+        requirements[normalized] = requirement
     return requirements
 
 
@@ -53,8 +56,8 @@ def _lock_entries(path: Path) -> dict[str, str]:
             if current is None:
                 raise ValueError("hash found without a preceding pinned package")
             found = _HASH.findall(line)
-            if not found:
-                raise ValueError("runtime lock contains a malformed SHA-256 hash")
+            if not found or line.count("--hash=") != len(found):
+                raise ValueError("runtime lock contains a malformed or unsupported hash")
             hashes.extend(found)
             continue
         if line.startswith("--"):
