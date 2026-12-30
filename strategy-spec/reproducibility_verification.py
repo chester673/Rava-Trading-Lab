@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import hashlib
+from types import MappingProxyType
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
+from git_object_verification import GitObjectVerificationError, verify_git_commit_tree
 from reproducibility_manifest import canonical_sha256, classify_reproducibility, sha256_digest
 
 VerificationStatus = Literal["verified", "missing", "digest_mismatch", "unverifiable"]
@@ -18,6 +20,22 @@ class EngineArtifactEvidence:
     source_commit: str
     tree_files: Mapping[str, bytes]
     build_bytes: bytes | None = None
+    repository_identity: str | None = None
+    object_format: Literal["sha1", "sha256"] | None = None
+    git_objects: Mapping[str, tuple[str, bytes]] | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.tree_files, Mapping):
+            snapshot = {key: bytes(value) if isinstance(value, bytes) else value for key, value in self.tree_files.items()}
+            object.__setattr__(self, "tree_files", MappingProxyType(snapshot))
+        if isinstance(self.git_objects, Mapping):
+            snapshot_objects = {
+                key: (value[0], bytes(value[1]))
+                if isinstance(value, tuple) and len(value) == 2 and isinstance(value[1], bytes)
+                else value
+                for key, value in self.git_objects.items()
+            }
+            object.__setattr__(self, "git_objects", MappingProxyType(snapshot_objects))
 
 
 class ArtifactResolver(Protocol):
@@ -30,6 +48,8 @@ class ArtifactResolver(Protocol):
     def resolve_dependency_lock(self, reference: str) -> Any: ...
 
     def resolve_engine_artifact(self, source_commit: str) -> EngineArtifactEvidence | Any: ...
+
+    def is_trusted_engine_repository(self, repository_identity: str) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -87,17 +107,43 @@ def _resolver_method(resolver: Any, name: str) -> Any:
 
 
 def _verify_engine_artifact(
-    evidence: Any, expected: Mapping[str, Any]
+    evidence: Any, expected: Mapping[str, Any], resolver: Any
 ) -> VerificationStatus:
     if not isinstance(evidence, EngineArtifactEvidence):
         return "unverifiable"
+    expected_repository = expected.get("engine_repository_identity")
+    if (
+        not isinstance(expected_repository, str)
+        or not expected_repository.strip()
+        or evidence.repository_identity != expected_repository
+    ):
+        return "unverifiable"
+    try:
+        trust_policy = _resolver_method(resolver, "is_trusted_engine_repository")
+        if trust_policy(expected_repository) is not True:
+            return "unverifiable"
+    except Exception:
+        return "unverifiable"
     if evidence.source_commit != expected.get("engine_source_commit"):
         return "digest_mismatch"
+    if evidence.object_format not in {"sha1", "sha256"} or not isinstance(evidence.git_objects, Mapping):
+        return "unverifiable"
     try:
-        derived_tree_digest = engine_tree_sha256(evidence.tree_files)
-    except (TypeError, ValueError, UnicodeError, OverflowError):
+        verified = verify_git_commit_tree(
+            object_format=evidence.object_format,
+            expected_commit_oid=expected["engine_source_commit"],
+            git_objects=evidence.git_objects,
+        )
+        derived_files = dict(verified.tree_files)
+        if dict(evidence.tree_files) != derived_files:
+            return "digest_mismatch"
+        derived_tree_digest = engine_tree_sha256(derived_files)
+    except (GitObjectVerificationError, KeyError, TypeError, ValueError, UnicodeError, OverflowError):
         return "unverifiable"
     if derived_tree_digest != expected.get("engine_tree_sha256"):
+        return "digest_mismatch"
+    pinned_tree_oid = expected.get("engine_git_tree_oid")
+    if pinned_tree_oid is not None and pinned_tree_oid != verified.root_tree_oid:
         return "digest_mismatch"
     expected_build = expected.get("application_build_digest")
     if expected_build is not None:
@@ -105,8 +151,6 @@ def _verify_engine_artifact(
             return "unverifiable"
         if sha256_digest(evidence.build_bytes) != expected_build:
             return "digest_mismatch"
-    elif evidence.build_bytes is not None and not isinstance(evidence.build_bytes, bytes):
-        return "unverifiable"
     return "verified"
 
 
@@ -190,7 +234,7 @@ def verify_manifest_artifacts(
         engine_content = _resolver_method(resolver, "resolve_engine_artifact")(
             engine["engine_source_commit"]
         )
-        statuses["engine_identity"] = _verify_engine_artifact(engine_content, engine)
+        statuses["engine_identity"] = _verify_engine_artifact(engine_content, engine, resolver)
     except Exception:
         statuses["engine_identity"] = "unverifiable"
 
