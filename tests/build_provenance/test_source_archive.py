@@ -39,10 +39,10 @@ def _build(repo: Path, commit: str, output: Path) -> None:
     subprocess.run(
         [sys.executable, str(BUILDER), "--repo", str(repo),
          "--commit", commit, "--output", str(output)],
-        check=True,
         capture_output=True,
         text=True,
     )
+    assert result.returncode == 0, result.stderr
 
 
 def test_source_archive_is_deterministic_and_contains_only_runtime_source(tmp_path: Path) -> None:
