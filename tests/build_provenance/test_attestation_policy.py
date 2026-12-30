@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.verify_attestation_policy import validate_verification_json
+from scripts.verify_attestation_policy import validate_verification_json, verify_artifacts
 
 SOURCE_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SOURCE_NAME = "rava-backend-source.tar.gz"
@@ -123,3 +123,31 @@ def test_trusted_root_report_records_version_and_digest(tmp_path: Path) -> None:
     metadata = _trusted_root_metadata(root)
     assert metadata["version"] == 42
     assert metadata["sha256"] == hashlib.sha256(root.read_bytes()).hexdigest()
+
+
+def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import scripts.verify_attestation_policy as policy
+
+    result, artifacts = _verification(tmp_path)
+    trusted_root = tmp_path / "trusted-root.jsonl"
+    trusted_root.write_text(
+        '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
+        '"tufRoot":{"signed":{"version":7}}}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(policy, "_run_verification", lambda *args: result)
+    report = tmp_path / "report.json"
+    verify_artifacts(
+        artifacts[SOURCE_NAME],
+        artifacts[LOCK_NAME],
+        SOURCE_COMMIT,
+        "offline",
+        report,
+        tmp_path / "bundle.json",
+        trusted_root,
+    )
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["trusted_root"]["sha256"] == hashlib.sha256(trusted_root.read_bytes()).hexdigest()
+    assert "cannot detect revocations" in data["offline_trust_limitation"]
+    assert "not an independently attested subject" in data["report_trust"]
