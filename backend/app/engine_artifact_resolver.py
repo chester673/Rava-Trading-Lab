@@ -159,6 +159,8 @@ class LocalBareGitArtifactResolver:
                 def read_line() -> bytes | None:
                     while True:
                         newline = buffer.find(b"\\n")
+                            if newline > 128:
+                                raise EngineArtifactResolverError("Git batch response header exceeds limit")
                         if newline >= 0:
                             if newline > 128:
                                 raise EngineArtifactResolverError("Git batch response header exceeds limit")
