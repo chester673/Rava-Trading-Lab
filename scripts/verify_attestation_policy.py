@@ -54,6 +54,7 @@ def _validate_single_attestation(
         "sourceRepositoryOwnerIdentifier": OWNER_ID,
         "sourceRepositoryRef": SOURCE_REF,
         "sourceRepositoryDigest": source_commit,
+        "githubWorkflowSHA": source_commit,
         "buildSignerURI": WORKFLOW_URI,
         "githubWorkflowTrigger": TRIGGER,
         "runnerEnvironment": "github-hosted",
