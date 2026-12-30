@@ -205,3 +205,15 @@ def test_verifies_objects_exported_from_a_real_local_git_repository(tmp_path):
     )
     assert verified.root_tree_oid == root_tree_oid
     assert dict(verified.tree_files) == {"src/engine.py": b"def run(): return 42\n"}
+
+
+def test_rejects_file_mode_tampering_in_tree_object():
+    fmt, commit, _, objects, _ = _fixture()
+    altered = dict(objects)
+    tree_oid = next(oid for oid, record in altered.items() if record[0] == "tree")
+    _, tree_data = altered[tree_oid]
+    altered[tree_oid] = ("tree", tree_data.replace(b"100644 ", b"100755 ", 1))
+    with pytest.raises(GitObjectVerificationError, match="identifier mismatch"):
+        verify_git_commit_tree(
+            object_format=fmt, expected_commit_oid=commit, git_objects=altered
+        )
