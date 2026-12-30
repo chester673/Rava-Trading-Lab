@@ -111,6 +111,13 @@ def _verify_engine_artifact(
 ) -> VerificationStatus:
     if not isinstance(evidence, EngineArtifactEvidence):
         return "unverifiable"
+    if evidence.source_commit != expected.get("engine_source_commit"):
+        return "digest_mismatch"
+    try:
+        if engine_tree_sha256(evidence.tree_files) != expected.get("engine_tree_sha256"):
+            return "digest_mismatch"
+    except (TypeError, ValueError, UnicodeError, OverflowError):
+        return "unverifiable"
     expected_repository = expected.get("engine_repository_identity")
     if (
         not isinstance(expected_repository, str)
@@ -123,13 +130,6 @@ def _verify_engine_artifact(
         if trust_policy(expected_repository) is not True:
             return "unverifiable"
     except Exception:
-        return "unverifiable"
-    if evidence.source_commit != expected.get("engine_source_commit"):
-        return "digest_mismatch"
-    try:
-        if engine_tree_sha256(evidence.tree_files) != expected.get("engine_tree_sha256"):
-            return "digest_mismatch"
-    except (TypeError, ValueError, UnicodeError, OverflowError):
         return "unverifiable"
     if evidence.object_format not in {"sha1", "sha256"} or not isinstance(evidence.git_objects, Mapping):
         return "unverifiable"
