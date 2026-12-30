@@ -31,6 +31,16 @@ jobs:
           python-version: '3.12.16'
           check-latest: false
 
+      - name: Install hash-verified Python build toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --require-hashes --only-binary=:all: \
+            -r .github/requirements-lock-toolchain-py312.lock
+          test "$(python -m pip --version | awk '{print $2}')" = "26.3.1"
+          test "$(pip-compile --version | awk '{print $3}')" = "7.7.0"
+          python -m pip check
+
       - name: Install pinned GitHub CLI
         shell: bash
         run: |
