@@ -10,6 +10,12 @@ import json
 import re
 from typing import Any
 
+from reproducibility_manifest import (
+    CANONICALIZATION_VERSION,
+    ManifestCanonicalizationError,
+    canonical_json_bytes,
+)
+
 from .repository import Repository
 
 
@@ -30,6 +36,8 @@ class SQLiteSnapshotResolver:
 
     References are parsed as opaque identifiers, never as filesystem paths or
     SQL fragments. Column names come exclusively from a fixed two-value allowlist.
+    Only snapshots carrying the current canonicalization marker and exact JCS
+    bytes are eligible for verification.
     """
 
     def __init__(self, repository: Repository) -> None:
@@ -58,12 +66,14 @@ class SQLiteSnapshotResolver:
         # above. All untrusted values remain bound SQL parameters.
         with self._repository.connect() as connection:
             size_row = connection.execute(
-                f"SELECT length({column}) AS snapshot_size "
+                f"SELECT length({column}) AS snapshot_size, canonicalization_version "
                 "FROM backtest_input_snapshots WHERE backtest_id = ?",
                 (backtest_id,),
             ).fetchone()
             if size_row is None:
                 return None
+            if size_row["canonicalization_version"] != CANONICALIZATION_VERSION:
+                raise SnapshotReferenceError("unsupported snapshot canonicalization version")
             if size_row["snapshot_size"] is None or size_row["snapshot_size"] > _MAX_SNAPSHOT_BYTES:
                 raise SnapshotReferenceError("stored snapshot exceeds resolver size limit")
             row = connection.execute(
@@ -86,6 +96,12 @@ class SQLiteSnapshotResolver:
             raise SnapshotReferenceError("stored snapshot is malformed JSON") from exc
         if not isinstance(value, expected_type):
             raise SnapshotReferenceError("stored snapshot has an unexpected JSON shape")
+        try:
+            canonical = canonical_json_bytes(value, version=CANONICALIZATION_VERSION).decode("utf-8")
+        except (ManifestCanonicalizationError, TypeError, ValueError, UnicodeError) as exc:
+            raise SnapshotReferenceError("stored snapshot violates its canonicalization contract") from exc
+        if raw != canonical:
+            raise SnapshotReferenceError("stored snapshot bytes are not canonical JCS")
         return value
 
     def resolve_strategy_snapshot(self, reference: str) -> dict[str, Any] | None:
