@@ -26,16 +26,40 @@ class EngineArtifactEvidence:
 
     def __post_init__(self) -> None:
         if isinstance(self.tree_files, Mapping):
-            snapshot = {key: bytes(value) if isinstance(value, bytes) else value for key, value in self.tree_files.items()}
+            if len(self.tree_files) > 100_000:
+                raise ValueError("engine evidence exceeds item limits")
+            snapshot: dict[str, bytes] = {}
+            total_bytes = 0
+            for key, value in self.tree_files.items():
+                if not isinstance(key, str) or not key or not isinstance(value, bytes):
+                    raise ValueError("malformed engine tree file evidence")
+                total_bytes += len(value)
+                if total_bytes > 128 * 1024 * 1024:
+                    raise ValueError("engine evidence exceeds byte limits")
+                snapshot[key] = value
             object.__setattr__(self, "tree_files", MappingProxyType(snapshot))
         if isinstance(self.git_objects, Mapping):
-            snapshot_objects = {
-                key: (value[0], bytes(value[1]))
-                if isinstance(value, tuple) and len(value) == 2 and isinstance(value[1], bytes)
-                else value
-                for key, value in self.git_objects.items()
-            }
+            if len(self.git_objects) > 100_000:
+                raise ValueError("engine evidence exceeds item limits")
+            snapshot_objects: dict[str, tuple[str, bytes]] = {}
+            total_bytes = 0
+            for key, value in self.git_objects.items():
+                if (
+                    not isinstance(key, str)
+                    or not isinstance(value, tuple)
+                    or len(value) != 2
+                    or not isinstance(value[0], str)
+                    or not isinstance(value[1], bytes)
+                ):
+                    raise ValueError("malformed raw Git object evidence")
+                total_bytes += len(value[1])
+                if total_bytes > 128 * 1024 * 1024:
+                    raise ValueError("engine evidence exceeds byte limits")
+                snapshot_objects[key] = (value[0], value[1])
             object.__setattr__(self, "git_objects", MappingProxyType(snapshot_objects))
+        if self.build_bytes is not None:
+            if not isinstance(self.build_bytes, bytes) or len(self.build_bytes) > 128 * 1024 * 1024:
+                raise ValueError("malformed or oversized build evidence")
 
 
 class ArtifactResolver(Protocol):
