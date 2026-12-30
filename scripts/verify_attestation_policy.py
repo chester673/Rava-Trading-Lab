@@ -52,6 +52,7 @@ def _validate_single_attestation(
         "sourceRepositoryURI": REPOSITORY_URI,
         "sourceRepositoryIdentifier": REPOSITORY_ID,
         "sourceRepositoryOwnerIdentifier": OWNER_ID,
+        "sourceRepositoryOwnerURI": "https://github.com/chester673",
         "sourceRepositoryRef": SOURCE_REF,
         "sourceRepositoryDigest": source_commit,
         "githubWorkflowSHA": source_commit,
