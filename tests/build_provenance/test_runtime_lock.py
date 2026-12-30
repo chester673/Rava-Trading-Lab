@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -37,6 +38,41 @@ def _run(tmp_path: Path, lock: str) -> subprocess.CompletedProcess[str]:
         text=True,
     )
 
+
+
+def test_build_toolchain_lock_pins_hash_verified_current_installer_stack() -> None:
+    lock = ROOT / ".github" / "requirements-lock-toolchain-py312.lock"
+    text = lock.read_text(encoding="utf-8")
+    expected = {
+        "build": "1.6.1",
+        "click": "8.5.1",
+        "packaging": "26.4",
+        "pip": "26.3.1",
+        "pip-tools": "7.7.0",
+        "pyproject-hooks": "1.3.3",
+        "setuptools": "84.2.1",
+        "wheel": "0.48.0",
+    }
+    entries: dict[str, tuple[str, list[str]]] = {}
+    current: str | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("--hash="):
+            if current is None:
+                raise AssertionError("toolchain hash without package")
+            entries[current][1].append(line)
+            continue
+        match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([^\\s]+) \\\\", line)
+        assert match, f"unexpected toolchain lock entry: {line}"
+        current = match.group(1).lower().replace("_", "-")
+        assert current not in entries
+        entries[current] = (match.group(2), [])
+    assert {name: version for name, (version, _) in entries.items()} == expected
+    for name, (_, hashes) in entries.items():
+        assert len(hashes) == 1, f"{name} must have exactly one approved wheel hash"
+        assert re.fullmatch(r"--hash=sha256:[0-9a-f]{64}", hashes[0]), name
 
 def test_runtime_lock_accepts_pinned_hashed_runtime_only_packages(tmp_path: Path) -> None:
     result = _run(tmp_path, GOOD_LOCK)
