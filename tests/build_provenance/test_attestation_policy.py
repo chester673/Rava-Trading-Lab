@@ -151,6 +151,14 @@ def test_attestation_policy_rejects_untrusted_predicate_claims(
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
 
+def test_attestation_policy_rejects_unrecognized_predicate_top_level_fields(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    predicate = result[0]["verificationResult"]["statement"]["predicate"]
+    predicate["unreviewed"] = {"claim": "not part of the approved SLSA predicate"}
+    with pytest.raises(ValueError, match="top-level fields"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
 def test_attestation_policy_rejects_unrecognized_external_parameters(tmp_path: Path) -> None:
     result, artifacts = _verification(tmp_path)
     predicate = result[0]["verificationResult"]["statement"]["predicate"]
