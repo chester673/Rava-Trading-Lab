@@ -356,3 +356,34 @@ def test_backtest_engine_receives_reloaded_persisted_snapshots(monkeypatch, tmp_
     assert observed["strategy"] == strategy_payload()
     assert observed["bars"] == bars()
     assert observed["cost_model"] == costs()
+
+
+def test_backtest_fails_closed_when_persisted_snapshot_digest_is_tampered(monkeypatch, tmp_path):
+    import sqlite3
+
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+
+    def should_not_run(*args, **kwargs):
+        raise AssertionError("engine must not run with a corrupted snapshot")
+
+    monkeypatch.setattr("backend.app.main.run_report", should_not_run)
+    repository = api.app.state.repository
+    backtest_id = repository.create_backtest_with_snapshots(strategy["id"], {
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+
+    # Simulate out-of-band database/file tampering that bypasses normal triggers.
+    with repository.connect() as connection:
+        connection.execute("DROP TRIGGER backtest_snapshots_no_update")
+        connection.execute(
+            "UPDATE backtest_input_snapshots SET dataset_snapshot_json = ? WHERE backtest_id = ?",
+            ("[]", backtest_id),
+        )
+
+    from backend.app.repository import SnapshotIntegrityError
+    with pytest.raises(SnapshotIntegrityError, match="dataset snapshot digest mismatch"):
+        repository.get_backtest_inputs(backtest_id)
