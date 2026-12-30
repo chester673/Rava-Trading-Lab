@@ -101,12 +101,12 @@ def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
         raise ValueError("SLSA predicate does not bind the expected source commit")
 
     run_details = _mapping(predicate.get("runDetails"), "runDetails")
-    if set(run_details) != {"builder", "metadata"}:
-        raise ValueError("SLSA predicate runDetails has missing or unrecognized fields")
     builder = _mapping(run_details.get("builder"), "runDetails.builder")
     if set(builder) != {"id"} or builder.get("id") != EXPECTED_BUILDER_ID:
         raise ValueError("SLSA predicate builder identity mismatch")
     metadata = _mapping(run_details.get("metadata"), "runDetails.metadata")
+    if set(run_details) != {"builder", "metadata"}:
+        raise ValueError("SLSA predicate runDetails has unrecognized fields")
     invocation_id = metadata.get("invocationId")
     expected_invocation = re.escape(REPOSITORY_URI) + r"/actions/runs/[0-9]+/attempts/[0-9]+"
     if set(metadata) != {"invocationId"} or not isinstance(invocation_id, str) or not re.fullmatch(expected_invocation, invocation_id):
