@@ -68,7 +68,7 @@ def test_source_archive_is_deterministic_and_contains_only_runtime_source(tmp_pa
         "contracts", "contracts/api.json",
         "requirements-runtime.in",
     }
-    assert archived_backend == b"fixture:backend/app.py\\n"
+    assert archived_backend == b"fixture:backend/app.py\n"
 
 
 def test_source_archive_rejects_a_non_commit_reference(tmp_path: Path) -> None:
