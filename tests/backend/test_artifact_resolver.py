@@ -7,6 +7,8 @@ from backend.app.artifact_resolver import (
     SnapshotReferenceError,
 )
 from backend.app.repository import Repository
+from reproducibility_manifest import canonical_sha256
+from reproducibility_verification import verify_manifest_artifacts
 
 
 def _repository(tmp_path):
@@ -145,3 +147,39 @@ def test_resolver_rejects_oversized_snapshot_before_fetching_content(tmp_path):
     )
     with pytest.raises(SnapshotReferenceError, match="size limit"):
         resolver.resolve_strategy_snapshot(reference)
+
+
+def test_verification_uses_snapshot_resolver_but_stays_incomplete_without_other_evidence(tmp_path):
+    repository, _, backtest_id = _repository(tmp_path)
+    resolver = SQLiteSnapshotResolver(repository)
+    strategy_ref = (
+        f"sqlite://backtest_input_snapshots/{backtest_id}/strategy_snapshot_json"
+    )
+    dataset_ref = (
+        f"sqlite://backtest_input_snapshots/{backtest_id}/dataset_snapshot_json"
+    )
+    strategy = resolver.resolve_strategy_snapshot(strategy_ref)
+    dataset = resolver.resolve_dataset_snapshot(dataset_ref)
+    manifest = {
+        "strategy": {
+            "snapshot_ref": strategy_ref,
+            "specification_sha256": canonical_sha256(strategy),
+        },
+        "dataset": {
+            "snapshot_ref": dataset_ref,
+            "canonical_bars_sha256": canonical_sha256(dataset),
+        },
+        "runtime": {"dependency_lock_ref": None, "dependency_lock_sha256": None},
+        "engine": {"engine_source_commit": None},
+        "execution": {},
+        "validation": {},
+    }
+
+    result = verify_manifest_artifacts(manifest, resolver)
+
+    assert dict(result.checks)["strategy_snapshot"] == "verified"
+    assert dict(result.checks)["dataset_snapshot"] == "verified"
+    assert dict(result.checks)["dependency_lock"] == "unverifiable"
+    assert dict(result.checks)["engine_identity"] == "unverifiable"
+    assert result.status == "unverifiable"
+    assert result.classification == "incomplete"
