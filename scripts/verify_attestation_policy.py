@@ -90,14 +90,13 @@ def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
     if not isinstance(dependencies, list) or len(dependencies) != 1:
         raise ValueError("SLSA predicate must contain exactly the expected source dependency")
     expected_source_uri = f"git+{REPOSITORY_URI}@{SOURCE_REF}"
-    source_dependency_found = any(
-        isinstance(dependency, dict)
-        and dependency.get("uri") == expected_source_uri
-        and isinstance(dependency.get("digest"), dict)
-        and dependency["digest"].get("gitCommit") == source_commit
-        for dependency in dependencies
-    )
-    if not source_dependency_found:
+    dependency = _mapping(dependencies[0], "resolvedDependencies[0]")
+    if set(dependency) != {"uri", "digest"}:
+        raise ValueError("SLSA predicate resolvedDependencies entry has missing or unrecognized fields")
+    dependency_digest = _mapping(dependency.get("digest"), "resolvedDependencies[0].digest")
+    if set(dependency_digest) != {"gitCommit"}:
+        raise ValueError("SLSA predicate source dependency digest has missing or unrecognized fields")
+    if dependency.get("uri") != expected_source_uri or dependency_digest.get("gitCommit") != source_commit:
         raise ValueError("SLSA predicate does not bind the expected source commit")
 
     run_details = _mapping(predicate.get("runDetails"), "runDetails")
