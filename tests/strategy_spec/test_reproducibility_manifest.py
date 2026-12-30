@@ -326,6 +326,7 @@ def _verification_fixture():
     commit = add_object("commit", commit_data)
 
     inputs["engine"]["engine_source_commit"] = commit
+    inputs["engine"]["engine_git_tree_oid"] = root_tree
     inputs["engine"]["engine_repository_identity"] = "https://github.com/chester673/Rava-Trading-Lab"
     inputs["engine"]["engine_tree_sha256"] = engine_tree_sha256(tree_files)
     inputs["runtime"]["dependency_lock_sha256"] = sha256_digest(lock)
