@@ -39,8 +39,9 @@ class LocalBareGitArtifactResolver:
 
     The repository path and identity are operator-supplied configuration, never
     manifest fields. The manifest contributes only a strictly validated commit OID.
-    All objects are read through Git's object plumbing and independently verified
-    by the raw-object verifier before evidence is returned.
+    Only the requested commit and its reachable tree/blob closure are read
+    through Git's object plumbing. Every returned raw object is independently
+    hash-verified before evidence is returned.
     """
 
     def __init__(
