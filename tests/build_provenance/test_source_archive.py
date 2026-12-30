@@ -60,6 +60,7 @@ def test_source_archive_is_deterministic_and_contains_only_runtime_source(tmp_pa
 
     with tarfile.open(tar_bytes, "r:") as archive:
         names = set(archive.getnames())
+        archived_backend = archive.extractfile("backend/app.py").read()
 
     assert names == {
         "backend", "backend/app.py",
@@ -67,6 +68,7 @@ def test_source_archive_is_deterministic_and_contains_only_runtime_source(tmp_pa
         "contracts", "contracts/api.json",
         "requirements-runtime.in",
     }
+    assert archived_backend == b"fixture:backend/app.py\\n"
 
 
 def test_source_archive_rejects_a_non_commit_reference(tmp_path: Path) -> None:
