@@ -30,6 +30,7 @@ def _verification(tmp_path: Path) -> tuple[list[dict], dict[str, Path]]:
         "sourceRepositoryURI": "https://github.com/chester673/Rava-Trading-Lab",
         "sourceRepositoryIdentifier": "1514120608",
         "sourceRepositoryOwnerIdentifier": "105516750",
+        "sourceRepositoryOwnerURI": "https://github.com/chester673",
         "sourceRepositoryRef": "refs/heads/main",
         "sourceRepositoryDigest": SOURCE_COMMIT,
         "githubWorkflowSHA": SOURCE_COMMIT,
@@ -64,6 +65,7 @@ def test_attestation_policy_accepts_the_exact_repo_workflow_and_two_artifact_dig
     [
         ("sourceRepositoryIdentifier", "999999999"),
         ("sourceRepositoryOwnerIdentifier", "999999999"),
+        ("sourceRepositoryOwnerURI", "https://github.com/other"),
         ("sourceRepositoryRef", "refs/heads/feature"),
         ("sourceRepositoryDigest", "f" * 40),
         ("githubWorkflowSHA", "e" * 40),
