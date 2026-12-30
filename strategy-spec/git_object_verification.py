@@ -148,7 +148,7 @@ def verify_git_commit_tree(
                 continue
             blob = objects.get(child_oid)
             if blob is None or blob[0] != "blob":
-                raise GitObjectVerificationError("referenced Git blob is missing")
+                raise GitObjectVerificationError("Git blob object is missing")
             if mode == "120000" and not blob[1]:
                 raise GitObjectVerificationError("empty symlink target")
             if blob[1].startswith(_LFS_PREFIX):
