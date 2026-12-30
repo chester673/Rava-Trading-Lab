@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 from pathlib import Path
 
@@ -165,3 +166,32 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
     assert data["trusted_root"]["sha256"] == hashlib.sha256(trusted_root.read_bytes()).hexdigest()
     assert "cannot detect revocations" in data["offline_trust_limitation"]
     assert "not an independently attested subject" in data["report_trust"]
+
+
+
+def test_attestation_policy_ignores_historical_lock_digest_when_current_pair_is_attested(
+    tmp_path: Path,
+) -> None:
+    result, artifacts = _verification(tmp_path)
+    historical = copy.deepcopy(result[0])
+    historical_subjects = historical["verificationResult"]["statement"]["subject"]
+    lock_subject = next(subject for subject in historical_subjects if subject["name"] == LOCK_NAME)
+    lock_subject["digest"]["sha256"] = "f" * 64
+
+    # GitHub may return the historical source-archive attestation first. It
+    # must not veto the later statement that covers the current source+lock pair.
+    validate_verification_json([historical, result[0]], artifacts, SOURCE_COMMIT)
+
+
+def test_attestation_policy_rejects_only_historical_artifact_pair(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    historical = copy.deepcopy(result[0])
+    lock_subject = next(
+        subject
+        for subject in historical["verificationResult"]["statement"]["subject"]
+        if subject["name"] == LOCK_NAME
+    )
+    lock_subject["digest"]["sha256"] = "f" * 64
+
+    with pytest.raises(ValueError, match="current artifact digests"):
+        validate_verification_json([historical], artifacts, SOURCE_COMMIT)
