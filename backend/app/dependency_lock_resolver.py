@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 _REFERENCE_RE = re.compile(
-    r"artifact://dependency-lock/sha256/([0-9a-f]{64})\\Z"
+    r"artifact://dependency-lock/sha256/([0-9a-f]{64})\Z"
 )
 _MAX_LOCK_BYTES = 16 * 1024 * 1024
 
