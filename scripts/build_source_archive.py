@@ -97,7 +97,7 @@ def _verify_archive_matches_commit(repo: Path, commit: str, archive_bytes: bytes
                     stream = tar.extractfile(member)
                     if stream is None or stream.read() != blob:
                         raise ValueError(f"source archive content differs from Git blob: {path}")
-                    expected_mode = 0o755 if mode == "100755" else 0o644
+                    expected_mode = 0o775 if mode == "100755" else 0o664
                     if member.mode & 0o777 != expected_mode:
                         raise ValueError(f"source archive mode differs from Git tree: {path}")
     except tarfile.TarError as exc:
@@ -115,7 +115,7 @@ def build_source_archive(repo: Path, commit: str, output: Path) -> None:
     if resolved.lower() != commit.lower():
         raise ValueError("commit did not resolve to the exact requested object")
 
-    archive = _git(repo, "archive", "--format=tar", resolved, "--", *SOURCE_PATHS)
+    archive = _git(repo, "-c", "tar.umask=0002", "archive", "--format=tar", resolved, "--", *SOURCE_PATHS)
     _verify_archive_matches_commit(repo, resolved, archive)
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
