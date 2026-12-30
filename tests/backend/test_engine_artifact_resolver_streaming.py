@@ -43,6 +43,7 @@ def _git(repo, *args, input_bytes=None, env=None):
 
 
 def _fixture(tmp_path, response_override=None, shared_blob=False):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     repo = tmp_path / "stream-fixture.git"
     subprocess.run(
         ["git", "init", "--bare", "--object-format=sha1", str(repo)],
@@ -170,12 +171,13 @@ def test_stream_parser_rejects_invalid_object_delimiter(tmp_path):
 
 
 def test_stream_parser_rejects_oversized_object_before_reading_body(tmp_path):
-    resolver, commit_oid, *_ = _fixture(
-        tmp_path,
-        f"{'0' * 40} commit 134217729\n".encode("ascii"),
+    _, commit_oid, *_ = _fixture(tmp_path)
+    resolver, _, *_ = _fixture(
+        tmp_path / "oversized",
+        f"{commit_oid} commit 134217729\n".encode("ascii"),
     )
 
-    with pytest.raises(EngineArtifactResolverError, match="mismatched Git batch response header"):
+    with pytest.raises(EngineArtifactResolverError, match="exceeds byte limits"):
         resolver.resolve_engine_artifact(commit_oid)
 
 
