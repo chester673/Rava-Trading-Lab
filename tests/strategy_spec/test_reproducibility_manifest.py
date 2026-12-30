@@ -273,6 +273,20 @@ def test_build_manifest_rejects_strategy_dataset_and_execution_price_basis_misma
         _builder()(**inputs)
 
 
+def test_manifest_records_schema_supported_but_engine_unsupported_price_basis():
+    inputs = _manifest_inputs()
+    inputs["strategy_snapshot"]["market"]["price_basis"] = "bid"
+    inputs["dataset_metadata"]["price_basis"] = "bid"
+    inputs["execution"]["price_basis"] = "bid"
+
+    manifest = _builder()(**inputs)
+
+    assert manifest["strategy"]["specification_sha256"]
+    assert manifest["dataset"]["canonical_bars_sha256"]
+    assert manifest["execution"]["price_basis"] == "bid"
+    assert manifest["reproducibility"]["status"] == "incomplete"
+
+
 def test_replayability_is_incomplete_when_effective_cost_inputs_are_partial():
     inputs = _manifest_inputs()
     del inputs["execution"]["cost_model"]["commission_per_lot_per_side"]
