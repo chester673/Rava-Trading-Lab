@@ -10,13 +10,13 @@ import json
 import re
 from typing import Any
 
+from .repository import Repository
+
 from reproducibility_manifest import (
     CANONICALIZATION_VERSION,
     ManifestCanonicalizationError,
     canonical_json_bytes,
 )
-
-from .repository import Repository
 
 
 _REFERENCE_RE = re.compile(
