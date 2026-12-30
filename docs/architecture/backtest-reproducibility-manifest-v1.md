@@ -112,12 +112,13 @@ Git tree object ID independently. Raw build bytes remain mandatory whenever
 `application_build_digest` is pinned. Evidence mappings are defensively
 snapshotted and bounded before verification; no engine code is executed.
 
-Content-addressed Git integrity is not publisher authenticity. A separate
-trusted repository policy must approve the exact repository identity before
-engine evidence can be marked verified. A valid commit/tree hash alone does
-not prove who published it. Until that trust policy and every other required
-artifact (including a fully resolved dependency lock) are verified, the
-manifest remains `incomplete`, never `replayable`.
+Content-addressed Git integrity is not publisher authenticity. The caller must
+supply an explicit trusted-repository allowlist to the verification boundary;
+the resolver that retrieves artifacts cannot approve its own source. A valid
+commit/tree hash alone does not prove who published it. Until that external
+allowlist and every other required artifact (including a fully resolved
+dependency lock) are verified, the manifest remains `incomplete`, never
+`replayable`.
 
 ### 3.4 Runtime identity
 
