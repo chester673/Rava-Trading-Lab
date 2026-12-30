@@ -126,6 +126,11 @@ def _verify_engine_artifact(
         return "unverifiable"
     if evidence.source_commit != expected.get("engine_source_commit"):
         return "digest_mismatch"
+    try:
+        if engine_tree_sha256(evidence.tree_files) != expected.get("engine_tree_sha256"):
+            return "digest_mismatch"
+    except (TypeError, ValueError, UnicodeError, OverflowError):
+        return "unverifiable"
     if evidence.object_format not in {"sha1", "sha256"} or not isinstance(evidence.git_objects, Mapping):
         return "unverifiable"
     try:
