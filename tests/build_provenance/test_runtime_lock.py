@@ -69,3 +69,13 @@ def test_runtime_lock_rejects_a_pinned_version_outside_runtime_constraints(tmp_p
     result = _run(tmp_path, lock)
     assert result.returncode != 0
     assert "does not satisfy runtime input" in result.stderr.lower()
+
+
+def test_runtime_lock_rejects_malformed_or_unsupported_extra_hashes(tmp_path: Path) -> None:
+    lock = GOOD_LOCK.replace(
+        "--hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --hash=sha512:bad",
+    )
+    result = _run(tmp_path, lock)
+    assert result.returncode != 0
+    assert "malformed or unsupported hash" in result.stderr.lower()
