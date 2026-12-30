@@ -39,19 +39,9 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def validate_verification_json(
-    verification: Any, artifacts: dict[str, Path], source_commit: str
+def _validate_single_attestation(
+    entry: Any, artifacts: dict[str, Path], source_commit: str
 ) -> None:
-    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source_commit):
-        raise ValueError("source commit must be a full lowercase Git object ID")
-    if set(artifacts) != EXPECTED_ARTIFACTS:
-        raise ValueError("policy requires exactly the two approved artifact subjects")
-    if any(not path.is_file() for path in artifacts.values()):
-        raise ValueError("one or more attested artifact files are missing")
-    if not isinstance(verification, list) or len(verification) != 1:
-        raise ValueError("verification must contain exactly one verified attestation")
-
-    entry = verification[0]
     result = entry.get("verificationResult") if isinstance(entry, dict) else None
     if not isinstance(result, dict):
         raise ValueError("verification result is missing")
@@ -111,6 +101,24 @@ def validate_verification_json(
     for name, path in artifacts.items():
         if observed[name] != _sha256(path):
             raise ValueError(f"subject digest mismatch for {name}")
+
+
+def validate_verification_json(
+    verification: Any, artifacts: dict[str, Path], source_commit: str
+) -> None:
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source_commit):
+        raise ValueError("source commit must be a full lowercase Git object ID")
+    if set(artifacts) != EXPECTED_ARTIFACTS:
+        raise ValueError("policy requires exactly the two approved artifact subjects")
+    if any(not path.is_file() for path in artifacts.values()):
+        raise ValueError("one or more attested artifact files are missing")
+    if not isinstance(verification, list) or not verification:
+        raise ValueError("verification contains no verified attestations")
+    # Online verification may return multiple attestations for a reproducible
+    # artifact digest after a workflow rerun. Accept only when every returned
+    # attestation independently satisfies the complete application policy.
+    for entry in verification:
+        _validate_single_attestation(entry, artifacts, source_commit)
 
 
 def _run_verification(
