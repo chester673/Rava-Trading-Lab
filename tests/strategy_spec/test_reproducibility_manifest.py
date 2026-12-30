@@ -289,6 +289,9 @@ class _ArtifactResolver:
     def resolve_engine_artifact(self, source_commit):
         return self.engine
 
+    def is_trusted_engine_repository(self, repository_identity):
+        return repository_identity == "https://github.com/chester673/Rava-Trading-Lab"
+
 
 def _verification_fixture():
     from copy import deepcopy
@@ -300,6 +303,32 @@ def _verification_fixture():
         "backend/app/engine.py": b"immutable-engine-source",
         "backend/app/version.json": b'{"version":"1.0.0"}',
     }
+    objects = {}
+
+    def add_object(kind, data):
+        payload = kind.encode() + b" " + str(len(data)).encode() + b"\\0" + data
+        oid = hashlib.sha1(payload).hexdigest()
+        objects[oid] = (kind, data)
+        return oid
+
+    engine_blob = add_object("blob", tree_files["backend/app/engine.py"])
+    version_blob = add_object("blob", tree_files["backend/app/version.json"])
+    nested_tree_data = (
+        b"100644 engine.py\\0" + bytes.fromhex(engine_blob)
+        + b"100644 version.json\\0" + bytes.fromhex(version_blob)
+    )
+    nested_tree = add_object("tree", nested_tree_data)
+    root_tree_data = b"40000 app\\0" + bytes.fromhex(nested_tree)
+    root_tree = add_object("tree", root_tree_data)
+    commit_data = (
+        b"tree " + root_tree.encode() + b"\\n"
+        b"author Test <test@example.invalid> 1 +0000\\n"
+        b"committer Test <test@example.invalid> 1 +0000\\n\\nfixture\\n"
+    )
+    commit = add_object("commit", commit_data)
+
+    inputs["engine"]["engine_source_commit"] = commit
+    inputs["engine"]["engine_repository_identity"] = "https://github.com/chester673/Rava-Trading-Lab"
     inputs["engine"]["engine_tree_sha256"] = engine_tree_sha256(tree_files)
     inputs["runtime"]["dependency_lock_sha256"] = sha256_digest(lock)
     manifest = _builder()(**inputs)
@@ -310,13 +339,23 @@ def _verification_fixture():
         dataset=normalized_bars,
         dependency_lock=lock,
         engine=EngineArtifactEvidence(
-            source_commit=manifest["engine"]["engine_source_commit"],
-            tree_files=tree_files,
+            source_commit=commit,
+            tree_files={
+                "app/engine.py": tree_files["backend/app/engine.py"],
+                "app/version.json": tree_files["backend/app/version.json"],
+            },
             build_bytes=None,
+            repository_identity=inputs["engine"]["engine_repository_identity"],
+            object_format="sha1",
+            git_objects=objects,
         ),
     )
+    # The Git tree contains app/* paths, so the legacy digest is derived from
+    # those exact repository-relative paths.
+    engine_files = dict(resolver.engine.tree_files)
+    inputs["engine"]["engine_tree_sha256"] = engine_tree_sha256(engine_files)
+    manifest = _builder()(**inputs)
     return inputs, manifest, resolver
-
 
 def test_placeholder_references_without_resolver_remain_incomplete():
     from reproducibility_verification import verify_manifest_artifacts
