@@ -151,6 +151,22 @@ def test_attestation_policy_rejects_untrusted_predicate_claims(
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
 
+def test_attestation_policy_rejects_unrecognized_external_parameters(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    predicate = result[0]["verificationResult"]["statement"]["predicate"]
+    predicate["buildDefinition"]["externalParameters"]["unreviewed"] = {"unsafe": True}
+    with pytest.raises(ValueError, match="external parameters"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+def test_attestation_policy_rejects_unbound_invocation_id(tmp_path: Path) -> None:
+    result, artifacts = _verification(tmp_path)
+    predicate = result[0]["verificationResult"]["statement"]["predicate"]
+    predicate["runDetails"]["metadata"]["invocationId"] = "https://github.com/other/repo/actions/runs/123/attempts/1"
+    with pytest.raises(ValueError, match="invocationId"):
+        validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
 def test_attestation_policy_rejects_missing_or_incomplete_slsa_predicate(tmp_path: Path) -> None:
     result, artifacts = _verification(tmp_path)
     del result[0]["verificationResult"]["statement"]["predicate"]["runDetails"]["builder"]
