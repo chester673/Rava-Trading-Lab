@@ -208,9 +208,13 @@ class Repository:
         if manifest_json is not None:
             try:
                 manifest = json.loads(manifest_json)
+                if not hmac.compare_digest(
+                    manifest_json, _canonical_snapshot_json(manifest)
+                ):
+                    raise SnapshotIntegrityError("manifest canonicalization mismatch")
                 artifacts = manifest["artifacts"]
                 manifest_digest = artifacts["manifest_sha256"]
-            except (KeyError, TypeError, json.JSONDecodeError) as exc:
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                 raise SnapshotIntegrityError("backtest manifest is malformed") from exc
             if manifest_digest is None:
                 if row["status"] != "running":
