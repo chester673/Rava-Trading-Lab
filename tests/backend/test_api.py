@@ -452,3 +452,55 @@ def test_backtest_result_digest_is_persisted_and_verified(tmp_path):
     from backend.app.repository import SnapshotIntegrityError
     with pytest.raises(SnapshotIntegrityError, match="backtest result digest mismatch"):
         repository.get_backtest(backtest_id)
+
+
+
+def test_result_digest_migration_preserves_existing_database_rows(tmp_path):
+    import sqlite3
+
+    database = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE strategies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                strategy_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                specification_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE backtests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                strategy_record_id INTEGER NOT NULL REFERENCES strategies(id),
+                status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed')),
+                request_json TEXT NOT NULL,
+                report_json TEXT,
+                error TEXT,
+                created_at TEXT NOT NULL,
+                finished_at TEXT
+            );
+            INSERT INTO strategies
+                (id, strategy_id, name, version, symbol, timeframe, specification_json, created_at)
+            VALUES (7, 'legacy', 'Legacy strategy', 1, 'XAUUSD', 'M5', '{}', '2026-12-01T00:00:00Z');
+            INSERT INTO backtests
+                (id, strategy_record_id, status, request_json, report_json, error, created_at, finished_at)
+            VALUES (9, 7, 'succeeded', '{}', '{"legacy":true}', NULL,
+                    '2026-12-01T00:00:00Z', '2026-12-01T00:01:00Z');
+            """
+        )
+
+    repository = Repository(database)
+    with repository.connect() as connection:
+        columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(backtests)")
+        }
+    assert "result_sha256" in columns
+
+    legacy = repository.get_backtest(9)
+    assert legacy is not None
+    assert legacy["status"] == "succeeded"
+    assert legacy["report"] == {"legacy": True}
+    assert legacy["result_sha256"] is None
