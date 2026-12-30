@@ -115,10 +115,13 @@ snapshotted and bounded before verification; no engine code is executed.
 Content-addressed Git integrity is not publisher authenticity. The caller must
 supply an explicit trusted-repository allowlist to the verification boundary;
 the resolver that retrieves artifacts cannot approve its own source. A valid
-commit/tree hash alone does not prove who published it. Until that external
-allowlist and every other required artifact (including a fully resolved
-dependency lock) are verified, the manifest remains `incomplete`, never
-`replayable`.
+commit/tree hash alone does not prove who published it. SHA-1 repositories are
+accepted for compatibility with existing GitHub repositories, but SHA-1 has
+weaker collision resistance than SHA-256; high-assurance deployments should
+add authenticated source attestations and plan an object-format migration
+where supported. Until that external allowlist and every other required
+artifact (including a fully resolved dependency lock) are verified, the
+manifest remains `incomplete`, never `replayable`.
 
 ### 3.4 Runtime identity
 
