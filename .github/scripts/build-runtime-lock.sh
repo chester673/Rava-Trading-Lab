@@ -20,11 +20,9 @@ PY
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 export PIP_NO_INPUT=1
 
-"${PYTHON_BIN}" -m pip install "pip==24.3.1"
-"${PYTHON_BIN}" -m pip install "pip-tools==7.5.1"
-
-test "$("${PYTHON_BIN}" -m pip --version | awk '{print $2}')" = "24.3.1"
-test "$(pip-compile --version | awk '{print $3}')" = "7.5.1"
+test "$("${PYTHON_BIN}" -m pip --version | awk '{print $2}')" = "26.3.1"
+test "$(pip-compile --version | awk '{print $3}')" = "7.7.0"
+"${PYTHON_BIN}" -m pip check
 
 temporary_lock="$(mktemp)"
 rm -f "${temporary_lock}"
@@ -38,7 +36,7 @@ pip-compile \
 
 {
   printf '%s\n' \
-    '# Rava runtime lock metadata: CPython 3.12.16; pip 24.3.1; pip-tools 7.5.1; ubuntu-24.04'
+    '# Rava runtime lock metadata: CPython 3.12.16; pip 26.3.1; pip-tools 7.7.0; ubuntu-24.04'
   cat "${temporary_lock}"
 } > "${OUTPUT}"
 
