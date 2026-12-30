@@ -33,6 +33,10 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-dev.txt
+      # pip-tools 7.5.1 relies on pip internals removed by pip 26.x.
+      # Keep the resolver toolchain on a known-compatible pip release.
+      - name: Pin compatible pip bootstrap
+        run: python -m pip install "pip==25.3"
       - name: Install pinned lock generator
         run: python -m pip install "pip-tools==7.5.1"
       - name: Resolve exact dependencies and package hashes
