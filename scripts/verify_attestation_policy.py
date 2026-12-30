@@ -210,6 +210,15 @@ def verify_artifacts(
     }
     if trusted_root is not None:
         report["trusted_root"] = _trusted_root_metadata(trusted_root)
+        report["offline_trust_limitation"] = (
+            "This verification uses the recorded Trusted Root snapshot. It cannot "
+            "detect revocations or trust-root updates published after this snapshot; "
+            "refresh the root and repeat online verification for current status."
+        )
+    report["report_trust"] = (
+        "This report is a CI verification record, not an independently attested subject "
+        "and not a manifest promotion authorization."
+    )
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
