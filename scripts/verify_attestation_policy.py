@@ -50,21 +50,29 @@ def _mapping(value: Any, description: str) -> dict[str, Any]:
 def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
     predicate = _mapping(predicate, "predicate")
     build_definition = _mapping(predicate.get("buildDefinition"), "buildDefinition")
+    if set(build_definition) != {"buildType", "externalParameters", "internalParameters", "resolvedDependencies"}:
+        raise ValueError("SLSA predicate buildDefinition has missing or unrecognized fields")
     if build_definition.get("buildType") != SLSA_BUILD_TYPE:
         raise ValueError("SLSA predicate buildType mismatch")
 
     external = _mapping(build_definition.get("externalParameters"), "externalParameters")
+    if set(external) != {"workflow"}:
+        raise ValueError("SLSA predicate contains missing or unrecognized external parameters")
     workflow = _mapping(external.get("workflow"), "externalParameters.workflow")
     expected_workflow = {
         "repository": REPOSITORY_URI,
         "ref": SOURCE_REF,
         "path": WORKFLOW_PATH,
     }
+    if set(workflow) != set(expected_workflow):
+        raise ValueError("SLSA predicate workflow has missing or unrecognized fields")
     for field, expected in expected_workflow.items():
         if workflow.get(field) != expected:
             raise ValueError(f"SLSA predicate workflow {field} mismatch")
 
     internal = _mapping(build_definition.get("internalParameters"), "internalParameters")
+    if set(internal) != {"github"}:
+        raise ValueError("SLSA predicate internalParameters are not the approved GitHub context")
     github = _mapping(internal.get("github"), "internalParameters.github")
     expected_github = {
         "repository_id": REPOSITORY_ID,
@@ -72,13 +80,15 @@ def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
         "event_name": TRIGGER,
         "runner_environment": "github-hosted",
     }
+    if set(github) != set(expected_github):
+        raise ValueError("SLSA predicate GitHub context has missing or unrecognized fields")
     for field, expected in expected_github.items():
         if github.get(field) != expected:
             raise ValueError(f"SLSA predicate GitHub {field} mismatch")
 
     dependencies = build_definition.get("resolvedDependencies")
-    if not isinstance(dependencies, list):
-        raise ValueError("SLSA predicate resolvedDependencies is missing or malformed")
+    if not isinstance(dependencies, list) or len(dependencies) != 1:
+        raise ValueError("SLSA predicate must contain exactly the expected source dependency")
     expected_source_uri = f"git+{REPOSITORY_URI}@{SOURCE_REF}"
     source_dependency_found = any(
         isinstance(dependency, dict)
@@ -91,9 +101,16 @@ def _validate_slsa_predicate(predicate: Any, source_commit: str) -> None:
         raise ValueError("SLSA predicate does not bind the expected source commit")
 
     run_details = _mapping(predicate.get("runDetails"), "runDetails")
+    if set(run_details) != {"builder", "metadata"}:
+        raise ValueError("SLSA predicate runDetails has missing or unrecognized fields")
     builder = _mapping(run_details.get("builder"), "runDetails.builder")
-    if builder.get("id") != EXPECTED_BUILDER_ID:
+    if set(builder) != {"id"} or builder.get("id") != EXPECTED_BUILDER_ID:
         raise ValueError("SLSA predicate builder identity mismatch")
+    metadata = _mapping(run_details.get("metadata"), "runDetails.metadata")
+    invocation_id = metadata.get("invocationId")
+    expected_invocation = re.escape(REPOSITORY_URI) + r"/actions/runs/[0-9]+/attempts/[0-9]+"
+    if set(metadata) != {"invocationId"} or not isinstance(invocation_id, str) or not re.fullmatch(expected_invocation, invocation_id):
+        raise ValueError("SLSA predicate invocationId is missing or outside the approved repository")
 
 
 def _validate_single_attestation(
