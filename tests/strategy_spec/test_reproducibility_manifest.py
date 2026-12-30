@@ -290,9 +290,6 @@ class _ArtifactResolver:
     def resolve_engine_artifact(self, source_commit):
         return self.engine
 
-    def is_trusted_engine_repository(self, repository_identity):
-        return repository_identity == "https://github.com/chester673/Rava-Trading-Lab"
-
 
 def _verification_fixture():
     from copy import deepcopy
@@ -372,7 +369,7 @@ def test_missing_strategy_snapshot_remains_incomplete():
 
     _, manifest, resolver = _verification_fixture()
     resolver.strategy = None
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "missing"
     assert verification.classification == "incomplete"
 
@@ -382,7 +379,7 @@ def test_missing_dataset_snapshot_remains_incomplete():
 
     _, manifest, resolver = _verification_fixture()
     resolver.dataset = None
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "missing"
     assert verification.classification == "incomplete"
 
@@ -392,7 +389,7 @@ def test_strategy_digest_mismatch_remains_incomplete():
 
     _, manifest, resolver = _verification_fixture()
     resolver.strategy = {"schema_version": "different"}
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "digest_mismatch"
     assert verification.classification == "incomplete"
 
@@ -402,7 +399,7 @@ def test_dataset_digest_mismatch_remains_incomplete():
 
     _, manifest, resolver = _verification_fixture()
     resolver.dataset[0]["close"] = 999.0
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "digest_mismatch"
     assert verification.classification == "incomplete"
 
@@ -412,7 +409,7 @@ def test_missing_dependency_lock_remains_incomplete():
 
     _, manifest, resolver = _verification_fixture()
     resolver.dependency_lock = None
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "missing"
     assert verification.classification == "incomplete"
 
@@ -422,7 +419,7 @@ def test_dependency_lock_digest_mismatch_remains_incomplete():
 
     _, manifest, resolver = _verification_fixture()
     resolver.dependency_lock = b"different-lock"
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "digest_mismatch"
     assert verification.classification == "incomplete"
 
@@ -432,7 +429,7 @@ def test_unverifiable_engine_identity_remains_incomplete():
 
     _, manifest, resolver = _verification_fixture()
     resolver.engine = None
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "unverifiable"
     assert verification.classification == "incomplete"
 
@@ -441,7 +438,7 @@ def test_matching_retrievable_artifacts_can_qualify_as_replayable():
     from reproducibility_verification import verify_manifest_artifacts
 
     _, manifest, resolver = _verification_fixture()
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "verified"
     assert verification.classification == "replayable"
 
@@ -457,7 +454,7 @@ def test_malformed_resolver_outputs_fail_closed(field, value):
 
     _, manifest, resolver = _verification_fixture()
     setattr(resolver, field, value)
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "unverifiable"
     assert verification.classification == "incomplete"
 
@@ -471,7 +468,7 @@ def test_resolver_exception_fails_closed():
         raise RuntimeError("secret storage path")
 
     resolver.resolve_strategy_snapshot = explode
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "unverifiable"
     assert "secret storage path" not in str(verification)
 
@@ -483,7 +480,7 @@ def test_failed_verification_does_not_mutate_original_manifest():
     _, manifest, resolver = _verification_fixture()
     original = deepcopy(manifest)
     resolver.dataset = None
-    verify_manifest_artifacts(manifest, resolver)
+    verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert manifest == original
 
 
@@ -491,8 +488,8 @@ def test_identical_verification_inputs_are_deterministic():
     from reproducibility_verification import verify_manifest_artifacts
 
     _, manifest, resolver = _verification_fixture()
-    first = verify_manifest_artifacts(manifest, resolver)
-    second = verify_manifest_artifacts(manifest, resolver)
+    first = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
+    second = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert first == second
 
 
@@ -505,7 +502,7 @@ def test_echoed_engine_metadata_without_artifact_evidence_is_rejected():
         "engine_source_commit": manifest["engine"]["engine_source_commit"],
         "engine_tree_sha256": manifest["engine"]["engine_tree_sha256"],
     }
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "unverifiable"
     assert verification.classification == "incomplete"
 
@@ -514,7 +511,7 @@ def test_independently_verified_engine_artifact_succeeds():
     from reproducibility_verification import verify_manifest_artifacts
 
     _, manifest, resolver = _verification_fixture()
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.checks[-1] == ("engine_identity", "verified")
     assert verification.classification == "replayable"
 
@@ -528,7 +525,7 @@ def test_engine_artifact_tree_mismatch_fails_closed():
         tree_files={"backend/app/engine.py": b"tampered-engine-source"},
         build_bytes=None,
     )
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "digest_mismatch"
     assert verification.classification == "incomplete"
 
@@ -546,7 +543,7 @@ def test_malformed_manifest_sections_fail_closed(section, value):
 
     _, manifest, resolver = _verification_fixture()
     manifest[section] = value
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "unverifiable"
     assert verification.classification == "incomplete"
 
@@ -563,7 +560,7 @@ def test_malformed_nested_manifest_values_fail_closed(path, value):
 
     _, manifest, resolver = _verification_fixture()
     manifest[path[0]][path[1]] = value
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.classification == "incomplete"
 
 
@@ -581,7 +578,7 @@ def test_pinned_build_digest_requires_and_verifies_raw_build_bytes():
         object_format=resolver.engine.object_format,
         git_objects=resolver.engine.git_objects,
     )
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "verified"
     assert verification.classification == "replayable"
 
@@ -591,7 +588,7 @@ def test_pinned_build_digest_without_raw_build_bytes_fails_closed():
 
     _, manifest, resolver = _verification_fixture()
     manifest["engine"]["application_build_digest"] = "a" * 64
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories={"https://github.com/chester673/Rava-Trading-Lab"})
     assert verification.status == "unverifiable"
     assert verification.classification == "incomplete"
 
@@ -600,8 +597,7 @@ def test_engine_repository_must_be_approved_by_trust_policy():
     from reproducibility_verification import verify_manifest_artifacts
 
     _, manifest, resolver = _verification_fixture()
-    resolver.is_trusted_engine_repository = lambda repository_identity: False
-    verification = verify_manifest_artifacts(manifest, resolver)
+    verification = verify_manifest_artifacts(manifest, resolver, trusted_engine_repositories=set())
     assert verification.status == "unverifiable"
     assert verification.classification == "incomplete"
     assert verification.checks[-1] == ("engine_identity", "unverifiable")
