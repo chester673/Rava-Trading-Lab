@@ -11,7 +11,7 @@ import tarfile
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 SOURCE_PATHS = ("backend", "strategy-spec", "contracts", "requirements-runtime.in")
 
@@ -32,11 +32,11 @@ def _verify_archive_matches_commit(repo: Path, commit: str, archive_bytes: bytes
         repo, "ls-tree", "-r", "-z", "--full-tree", commit, "--", *SOURCE_PATHS
     )
     expected: dict[str, tuple[str, str]] = {}
-    for record in tree_output.split(b"\\0"):
+    for record in tree_output.split(b"\0"):
         if not record:
             continue
         try:
-            metadata, raw_path = record.split(b"\\t", 1)
+            metadata, raw_path = record.split(b"\t", 1)
             mode, object_type, oid = metadata.decode("ascii").split(" ")
             path = raw_path.decode("utf-8")
         except (ValueError, UnicodeDecodeError) as exc:
