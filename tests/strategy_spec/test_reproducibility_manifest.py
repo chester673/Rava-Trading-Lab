@@ -121,6 +121,7 @@ def _manifest_inputs():
     engine = {
         "engine_name": "rava-backtest-engine",
         "engine_version": "1.0.0",
+        "engine_repository_identity": "https://github.com/chester673/Rava-Trading-Lab",
         "engine_source_commit": "1" * 40,
         "engine_tree_sha256": "2" * 64,
         "application_build_digest": None,
