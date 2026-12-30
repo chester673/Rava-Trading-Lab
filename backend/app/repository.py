@@ -253,6 +253,23 @@ class Repository:
             return None
         strategy_json = row["strategy_snapshot_json"]
         dataset_json = row["dataset_snapshot_json"]
+        canonicalization_version = row["canonicalization_version"]
+        if canonicalization_version == CANONICALIZATION_VERSION:
+            try:
+                canonical_strategy = _canonical_snapshot_json(json.loads(strategy_json))
+                canonical_dataset = _canonical_snapshot_json(json.loads(dataset_json))
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise SnapshotIntegrityError(
+                    "snapshot does not satisfy its canonicalization contract"
+                ) from exc
+            if (
+                not hmac.compare_digest(strategy_json, canonical_strategy)
+                or not hmac.compare_digest(dataset_json, canonical_dataset)
+            ):
+                raise SnapshotIntegrityError("snapshot canonicalization mismatch")
+        elif canonicalization_version != "legacy-json-v0":
+            raise SnapshotIntegrityError("unsupported snapshot canonicalization version")
+
         actual_strategy_digest = _sha256_text(strategy_json)
         actual_dataset_digest = _sha256_text(dataset_json)
         if not hmac.compare_digest(actual_strategy_digest, row["strategy_snapshot_sha256"]):
