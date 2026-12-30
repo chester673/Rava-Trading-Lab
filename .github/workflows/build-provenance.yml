@@ -54,6 +54,14 @@ jobs:
             --repo "${GITHUB_WORKSPACE}" \
             --commit "${GITHUB_SHA}" \
             --output "dist/rava-backend-source.tar.gz"
+          python scripts/build_source_archive.py \
+            --repo "${GITHUB_WORKSPACE}" \
+            --commit "${GITHUB_SHA}" \
+            --output "${RUNNER_TEMP}/rava-backend-source.second.tar.gz"
+          cmp --silent \
+            dist/rava-backend-source.tar.gz \
+            "${RUNNER_TEMP}/rava-backend-source.second.tar.gz"
+          rm -f "${RUNNER_TEMP}/rava-backend-source.second.tar.gz"
 
       - name: Generate hashed runtime lock
         shell: bash
