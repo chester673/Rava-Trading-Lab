@@ -95,7 +95,7 @@ jobs:
         with:
           name: rava-py312-runtime-and-dev-lock-candidates
           path: |
-            ${RUNNER_TEMP}/requirements-py312-runtime.lock
-            ${RUNNER_TEMP}/requirements-py312-dev.lock
+            ${{ runner.temp }}/requirements-py312-runtime.lock
+            ${{ runner.temp }}/requirements-py312-dev.lock
           if-no-files-found: error
           retention-days: 14
