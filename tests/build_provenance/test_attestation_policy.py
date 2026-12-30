@@ -117,7 +117,7 @@ def test_attestation_policy_rejects_missing_timestamp_or_untrusted_extra_attesta
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
     result, artifacts = _verification(tmp_path)
-    result.append(result[0])
+    result.append(copy.deepcopy(result[0]))
     validate_verification_json(result, artifacts, SOURCE_COMMIT)
     result[1]["verificationResult"]["signature"]["certificate"]["sourceRepositoryIdentifier"] = "999999999"
     with pytest.raises(ValueError, match="sourceRepositoryIdentifier"):
