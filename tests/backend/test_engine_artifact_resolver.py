@@ -174,6 +174,19 @@ def test_resolver_rejects_symlinks_inside_git_object_store(tmp_path):
         resolver.resolve_engine_artifact(commit_oid)
 
 
+
+def test_resolver_rejects_symlinked_reachable_loose_object(tmp_path):
+    repo, commit_oid, _ = _bare_repository(tmp_path)
+    loose_object = repo / "objects" / commit_oid[:2] / commit_oid[2:]
+    outside = tmp_path / "outside-commit-object"
+    outside.write_bytes(loose_object.read_bytes())
+    loose_object.unlink()
+    loose_object.symlink_to(outside)
+    resolver = LocalBareGitArtifactResolver(repo, repository_identity=REPOSITORY_IDENTITY)
+
+    with pytest.raises(EngineArtifactResolverError, match="symlinked loose Git object"):
+        resolver.resolve_engine_artifact(commit_oid)
+
 def test_resolver_rejects_symlinked_objects_directory(tmp_path):
     repo, commit_oid, _ = _bare_repository(tmp_path)
     real_objects = tmp_path / "real-objects"
