@@ -1,0 +1,6 @@
+# Production/runtime dependencies only.
+# Keep test tooling and optional server extras out of this input.
+fastapi>=0.110,<1
+uvicorn>=0.29,<1
+jsonschema>=4.21,<5
+rfc8785==0.1.4

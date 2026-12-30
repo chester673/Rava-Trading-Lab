@@ -1,8 +1,9 @@
-name: Hashed Dependency Lock
+name: Hashed Runtime and Development Dependency Locks
 
 on:
   push:
     paths:
+      - "requirements-runtime.in"
       - "requirements-dev.txt"
       - ".github/workflows/dependency-lock.yml"
       - "backend/**"
@@ -10,6 +11,7 @@ on:
       - "tests/**"
   pull_request:
     paths:
+      - "requirements-runtime.in"
       - "requirements-dev.txt"
       - ".github/workflows/dependency-lock.yml"
       - "backend/**"
@@ -32,29 +34,45 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: |
+            requirements-runtime.in
+            requirements-dev.txt
       # pip-tools 7.5.1 uses pip internals removed in newer pip releases.
       - name: Pin compatible pip bootstrap
         run: python -m pip install "pip==24.3.1"
       - name: Install pinned lock generator
         run: python -m pip install "pip-tools==7.5.1"
-      - name: Resolve exact dependencies and package hashes
+      - name: Resolve runtime dependencies and package hashes
         run: |
           pip-compile \
             --resolver=backtracking \
             --generate-hashes \
-            --output-file=/tmp/requirements-py312.lock \
+            --output-file=/tmp/requirements-py312-runtime.lock \
+            requirements-runtime.in
+      - name: Resolve development dependencies and package hashes
+        run: |
+          pip-compile \
+            --resolver=backtracking \
+            --generate-hashes \
+            --output-file=/tmp/requirements-py312-dev.lock \
             requirements-dev.txt
-      - name: Verify hash-enforced installation
-        run: python -m pip install --require-hashes -r /tmp/requirements-py312.lock
+      - name: Verify isolated runtime lock installation
+        run: |
+          python -m venv /tmp/rava-runtime-lock-check
+          /tmp/rava-runtime-lock-check/bin/python -m pip install --require-hashes -r /tmp/requirements-py312-runtime.lock
+          /tmp/rava-runtime-lock-check/bin/python -c "import fastapi, jsonschema, rfc8785, uvicorn"
+      - name: Verify development lock installation
+        run: python -m pip install --require-hashes -r /tmp/requirements-py312-dev.lock
       - name: Run test suite
         run: pytest -q
       - name: Validate Strategy Specification example
         run: python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
-      - name: Publish verified lock candidate
+      - name: Publish verified lock candidates
         uses: actions/upload-artifact@v4
         with:
-          name: requirements-py312-lock-candidate
-          path: /tmp/requirements-py312.lock
+          name: rava-py312-runtime-and-dev-lock-candidates
+          path: |
+            /tmp/requirements-py312-runtime.lock
+            /tmp/requirements-py312-dev.lock
           if-no-files-found: error
           retention-days: 14

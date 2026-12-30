@@ -8,6 +8,7 @@ on:
       - "contracts/**"
       - "tests/strategy_spec/**"
       - "tests/backend/**"
+      - "requirements-runtime.in"
       - "requirements-dev.txt"
       - "pytest.ini"
       - ".github/workflows/strategy-spec.yml"
@@ -18,7 +19,9 @@ on:
       - "contracts/**"
       - "tests/strategy_spec/**"
       - "tests/backend/**"
+      - "requirements-runtime.in"
       - "requirements-dev.txt"
+      - "pytest.ini"
       - ".github/workflows/strategy-spec.yml"
 
 jobs:
@@ -29,6 +32,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-runtime.in
+            requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
       - run: pytest -q
       - run: python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
