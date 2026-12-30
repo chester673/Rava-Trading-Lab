@@ -96,14 +96,28 @@ Required fields:
 A Git branch, tag without resolved SHA, or PR number is not an engine identity.
 
 Verification must not accept a dictionary that merely repeats these manifest
-fields. The resolver receives only the expected source commit and must return
-typed raw evidence: that commit plus a mapping of engine-tree paths to their
-raw bytes, and optional raw build bytes. Verification deterministically sorts
-the paths, hashes each path and content with unambiguous length framing, and
-compares the independently derived tree SHA-256 with `engine_tree_sha256`.
-When `application_build_digest` is non-null, raw build bytes are mandatory and
-their SHA-256 must match; missing, malformed, or mismatched evidence remains
-unverifiable or a digest mismatch and never qualifies as replayable.
+fields, nor accept a resolver-supplied commit string as proof. Engine evidence
+must include the canonical repository identity, Git object format, raw commit
+object, complete reachable tree and blob objects, and a raw path-to-bytes map.
+The verifier independently computes Git object IDs using Git's object framing,
+parses the commit's root tree, walks every reachable tree, and checks each blob
+against its object ID. File modes are retained; symlink blobs are verified as
+raw link-target bytes without following them. Unresolved gitlinks/submodules,
+Git LFS pointer objects without their payloads, incomplete trees, and
+unsupported object formats remain unverifiable.
+
+The legacy `engine_tree_sha256` remains a separate path/content digest; it is
+not a Git Tree Object ID. An optional `engine_git_tree_oid` records the root
+Git tree object ID independently. Raw build bytes remain mandatory whenever
+`application_build_digest` is pinned. Evidence mappings are defensively
+snapshotted and bounded before verification; no engine code is executed.
+
+Content-addressed Git integrity is not publisher authenticity. A separate
+trusted repository policy must approve the exact repository identity before
+engine evidence can be marked verified. A valid commit/tree hash alone does
+not prove who published it. Until that trust policy and every other required
+artifact (including a fully resolved dependency lock) are verified, the
+manifest remains `incomplete`, never `replayable`.
 
 ### 3.4 Runtime identity
 
