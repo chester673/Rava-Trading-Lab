@@ -127,10 +127,14 @@ def validate_verification_json(
     # least one single signed statement to cover the exact current artifact pair.
     # Historical statements remain valid evidence for their own subjects and
     # must not veto a newer matching statement.
-    if not any(
-        _validate_single_attestation(entry, artifacts, source_commit)
-        for entry in verification
-    ):
+    matching_attestation_found = False
+    for entry in verification:
+        # Validate every returned certificate before deciding whether at least
+        # one statement matches. Do not let an early match hide a later
+        # attestation with an untrusted signer identity.
+        if _validate_single_attestation(entry, artifacts, source_commit):
+            matching_attestation_found = True
+    if not matching_attestation_found:
         raise ValueError("no verified attestation matches the current artifact digests")
 
 
