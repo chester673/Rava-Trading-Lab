@@ -83,3 +83,31 @@ def test_source_archive_rejects_a_non_commit_reference(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert not output.exists()
+
+
+
+def test_source_archive_rejects_export_ignore_and_export_subst_rewriting(tmp_path: Path) -> None:
+    repo, _ = _fixture_repo(tmp_path)
+    (repo / "backend/app.py").write_text("original backend source\\n", encoding="utf-8")
+    (repo / "contracts/api.json").write_text(
+        'revision="$Format:%H$"\\n', encoding="utf-8"
+    )
+    (repo / ".gitattributes").write_text(
+        "backend/app.py export-ignore\\ncontracts/api.json export-subst\\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "add archive-transforming attributes")
+    commit = _git(repo, "rev-parse", "HEAD")
+    output = tmp_path / "rejected.tar.gz"
+
+    result = subprocess.run(
+        [sys.executable, str(BUILDER), "--repo", str(repo),
+         "--commit", commit, "--output", str(output)],
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert "source archive file set differs from Git tree" in result.stderr
+    assert not output.exists()
