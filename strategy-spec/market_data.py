@@ -4,6 +4,8 @@ This module is pure: it validates supplied data and never fetches or mutates it.
 """
 from __future__ import annotations
 
+MARKET_DATA_VALIDATOR_VERSION = "1.0.0"
+
 import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime
