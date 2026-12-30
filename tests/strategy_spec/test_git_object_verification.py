@@ -25,12 +25,12 @@ def _fixture(*, fmt: str = "sha1", mode: bytes = b"100644", content: bytes = b"e
         return oid
 
     blob_oid = add("blob", content)
-    tree_data = mode + b" engine.py\\0" + bytes.fromhex(blob_oid)
+    tree_data = mode + b" engine.py\0" + bytes.fromhex(blob_oid)
     tree_oid = add("tree", tree_data)
     commit_data = (
         b"tree " + tree_oid.encode() + b"\n"
-        b"author Test <test@example.invalid> 1 +0000\\n"
-        b"committer Test <test@example.invalid> 1 +0000\\n\\nfixture\\n"
+        b"author Test <test@example.invalid> 1 +0000\n"
+        b"committer Test <test@example.invalid> 1 +0000\n\nfixture\n"
     )
     commit_oid = add("commit", commit_data)
     return fmt, commit_oid, tree_oid, objects, {"engine.py": content}
@@ -80,9 +80,9 @@ def test_rejects_missing_reachable_blob():
 def test_rejects_unresolved_gitlink_submodule():
     fmt = "sha1"
     submodule_oid = "a" * 40
-    tree_data = b"160000 submodule\\0" + bytes.fromhex(submodule_oid)
+    tree_data = b"160000 submodule\0" + bytes.fromhex(submodule_oid)
     tree_oid = _oid("tree", tree_data)
-    commit_data = b"tree " + tree_oid.encode() + b"\\n\\na"
+    commit_data = b"tree " + tree_oid.encode() + b"\n\na"
     commit_oid = _oid("commit", commit_data)
     objects = {
         tree_oid: ("tree", tree_data),
@@ -96,8 +96,8 @@ def test_rejects_unresolved_gitlink_submodule():
 
 def test_rejects_unresolved_git_lfs_pointer():
     pointer = (
-        b"version https://git-lfs.github.com/spec/v1\\n"
-        b"oid sha256:" + b"1" * 64 + b"\\nsize 6\\n"
+        b"version https://git-lfs.github.com/spec/v1\n"
+        b"oid sha256:" + b"1" * 64 + b"\nsize 6\n"
     )
     fmt, commit, _, objects, _ = _fixture(content=pointer)
     with pytest.raises(GitObjectVerificationError, match="unresolved Git LFS"):
