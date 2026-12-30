@@ -19,6 +19,7 @@ on:
       - "requirements-runtime.in"
       - "requirements-dev.txt"
       - ".github/workflows/dependency-lock.yml"
+      - ".github/workflows/build-provenance.yml"
       - ".github/requirements-lock-toolchain-py312.lock"
       - ".github/scripts/**"
       - "scripts/**"
