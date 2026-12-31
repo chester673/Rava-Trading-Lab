@@ -420,6 +420,7 @@ def run_preflight(
         "/run/systemd/system",
         "/usr/local/lib/systemd/system",
         "/usr/lib/systemd/system",
+        "/lib/systemd/system",
         "/etc/systemd/system.control",
         "/run/systemd/system.control",
     )
@@ -430,6 +431,13 @@ def run_preflight(
         except ValueError as exc:
             dropin_findings.append(str(exc))
             continue
+        if base == "/lib/systemd/system":
+            lib_root = _host_path("/lib", root)
+            try:
+                if stat.S_ISLNK(lib_root.lstat().st_mode):
+                    continue
+            except FileNotFoundError:
+                continue
         if not base_path.exists():
             continue
         base_ok, base_message, _ = _inspect_path(base_path, expect="directory")
