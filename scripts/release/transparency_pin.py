@@ -123,7 +123,9 @@ class TransparencyPinStore:
                 ).fetchall()
                 if existing_tables:
                     raise TransparencyPinError("refusing to initialize a non-empty foreign database")
-            connection.execute("PRAGMA journal_mode=DELETE")
+            journal_mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+            if journal_mode.lower() != "delete":
+                raise TransparencyPinError("transparency pin database requires SQLite DELETE journal mode")
             connection.execute("BEGIN IMMEDIATE")
             application_id = connection.execute("PRAGMA application_id").fetchone()[0]
             if application_id not in (0, _APPLICATION_ID):
