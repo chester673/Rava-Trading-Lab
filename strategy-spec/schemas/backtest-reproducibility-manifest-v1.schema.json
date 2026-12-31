@@ -191,10 +191,10 @@
         "engine_version": {"type": "string", "minLength": 1},
         "engine_repository_identity": {"type": "string", "minLength": 1},
         "engine_source_commit": {
-          "type": "string",
+          "type": ["string", "null"],
           "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
         },
-        "engine_tree_sha256": {"$ref": "#/$defs/sha256"},
+        "engine_tree_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
         "engine_git_tree_oid": {
           "type": "string",
           "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
