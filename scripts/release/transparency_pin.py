@@ -119,7 +119,7 @@ class TransparencyPinStore:
                 raise TransparencyPinError("database belongs to another application")
             if application_id == 0:
                 existing_tables = connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                    "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
                 ).fetchall()
                 if existing_tables:
                     raise TransparencyPinError("refusing to initialize a non-empty foreign database")
@@ -130,7 +130,7 @@ class TransparencyPinStore:
                 raise TransparencyPinError("database belongs to another application")
             if application_id == 0:
                 existing_tables = connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                    "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
                 ).fetchall()
                 if existing_tables:
                     raise TransparencyPinError("refusing to initialize a non-empty foreign database")
