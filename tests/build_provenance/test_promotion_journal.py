@@ -127,3 +127,26 @@ def test_journal_events_are_append_only(tmp_path: Path) -> None:
         journal.accept(payload, digest)
         with pytest.raises(Exception, match="append-only"):
             journal.connection.execute("DELETE FROM promotion_events")
+
+
+@pytest.mark.parametrize(
+    ("column", "replacement"),
+    [
+        ("event_type", "ACTIVE"),
+        ("promotion_id", str(uuid.uuid4())),
+        ("recorded_at_utc", "2099-01-01T00:00:00Z"),
+    ],
+)
+def test_journal_rejects_row_metadata_that_disagrees_with_hashed_event(
+    tmp_path: Path, column: str, replacement: str
+) -> None:
+    payload = _payload()
+    digest = _signed(payload)
+    with PromotionJournal(tmp_path / "journal.db") as journal:
+        journal.accept(payload, digest)
+        journal.connection.execute("DROP TRIGGER promotion_events_no_update")
+        journal.connection.execute(
+            f"UPDATE promotion_events SET {column}=? WHERE event_id=1",
+            (replacement,),
+        )
+        assert journal.verify_event_chain() is False
