@@ -192,3 +192,27 @@ def test_activation_ipc_reconciles_interrupted_activation_after_restart(tmp_path
     assert journal.verify_event_chain()
     server.close()
     journal.close()
+
+
+def test_activation_ipc_finishes_rollback_interrupted_after_failure_record(tmp_path: Path) -> None:
+    journal, payload, digest = _accepted_operation(tmp_path / "journal.db")
+    journal.transition(payload["promotion_id"], "ACTIVATION_REQUESTED", details={
+        "expected_previous_release_id": "release-old",
+        "candidate_release_id": "release-new",
+    })
+    journal.transition(payload["promotion_id"], "ACTIVATING")
+    journal.transition(payload["promotion_id"], "ACTIVATION_FAILED", failure_code="SIMULATED_CRASH")
+    backend = FakeBackend()
+    backend.current = "release-old"
+    server = UnixActivationServer(
+        socket_path=tmp_path / "run" / "supervisor.sock",
+        allowed_uids={__import__("os").getuid()},
+        journal=journal,
+        backend=backend,
+    )
+    server.bind()
+    response = _send(server, _request(payload, digest))
+    assert response["status"] == "previous_release_restored"
+    assert journal.operation(payload["promotion_id"])["state"] == "ROLLBACK_COMPLETED"
+    server.close()
+    journal.close()
