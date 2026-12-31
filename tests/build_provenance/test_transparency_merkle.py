@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -23,6 +24,57 @@ def _tree_four():
     return leaves, left, right, merkle_node_hash(left, right)
 
 
+def _largest_power_of_two_less_than(size: int) -> int:
+    return 1 << ((size - 1).bit_length() - 1)
+
+
+def _tree_hash(leaves: list[bytes]) -> bytes:
+    if not leaves:
+        return hashlib.sha256(b"").digest()
+    if len(leaves) == 1:
+        return leaves[0]
+    split = _largest_power_of_two_less_than(len(leaves))
+    return merkle_node_hash(_tree_hash(leaves[:split]), _tree_hash(leaves[split:]))
+
+
+def _inclusion_proof(leaves: list[bytes], index: int) -> tuple[bytes, ...]:
+    if len(leaves) == 1:
+        return ()
+    split = _largest_power_of_two_less_than(len(leaves))
+    if index < split:
+        return _inclusion_proof(leaves[:split], index) + (_tree_hash(leaves[split:]),)
+    return _inclusion_proof(leaves[split:], index - split) + (_tree_hash(leaves[:split]),)
+
+
+def _consistency_subproof(
+    old_size: int, leaves: list[bytes], complete_subtree: bool
+) -> tuple[bytes, ...]:
+    if old_size == len(leaves):
+        return () if complete_subtree else (_tree_hash(leaves),)
+    split = _largest_power_of_two_less_than(len(leaves))
+    if old_size <= split:
+        return _consistency_subproof(old_size, leaves[:split], complete_subtree) + (
+            _tree_hash(leaves[split:]),
+        )
+    return _consistency_subproof(old_size - split, leaves[split:], False) + (
+        _tree_hash(leaves[:split]),
+    )
+
+
+def _consistency_proof(leaves: list[bytes], old_size: int) -> tuple[bytes, ...]:
+    return _consistency_subproof(old_size, leaves, True)
+
+
+def test_leaf_and_node_hashes_use_rfc6962_domain_separation_bytes():
+    leaf = hashlib.sha256(b"\x00" + b"canonical leaf").digest()
+    left = hashlib.sha256(b"\x00left").digest()
+    right = hashlib.sha256(b"\x00right").digest()
+    expected_node = hashlib.sha256(b"\x01" + left + right).digest()
+
+    assert merkle_leaf_hash(b"canonical leaf") == leaf
+    assert merkle_node_hash(left, right) == expected_node
+
+
 def test_inclusion_proof_accepts_each_leaf_in_four_leaf_tree():
     leaves, left, right, root = _tree_four()
     proofs = (
@@ -39,6 +91,21 @@ def test_inclusion_proof_accepts_each_leaf_in_four_leaf_tree():
             proof=proof,
             expected_root=root,
         )
+
+
+def test_inclusion_proofs_cover_non_power_of_two_tree_shapes():
+    leaves = [merkle_leaf_hash(f"leaf-{index}".encode()) for index in range(1, 25)]
+    for tree_size in range(1, len(leaves) + 1):
+        root = _tree_hash(leaves[:tree_size])
+        for leaf_index in range(tree_size):
+            proof = _inclusion_proof(leaves[:tree_size], leaf_index)
+            assert verify_inclusion_proof(
+                leaf_hash=leaves[leaf_index],
+                leaf_index=leaf_index,
+                tree_size=tree_size,
+                proof=proof,
+                expected_root=root,
+            )
 
 
 @pytest.mark.parametrize(
@@ -71,6 +138,22 @@ def test_consistency_proof_accepts_two_leaf_prefix_of_four_leaf_tree():
         new_root=new_root,
         proof=(right,),
     )
+
+
+def test_consistency_proofs_cover_all_prefixes_for_non_power_of_two_sizes():
+    leaves = [merkle_leaf_hash(f"leaf-{index}".encode()) for index in range(1, 25)]
+    for new_size in range(2, len(leaves) + 1):
+        new_root = _tree_hash(leaves[:new_size])
+        for old_size in range(1, new_size):
+            old_root = _tree_hash(leaves[:old_size])
+            proof = _consistency_proof(leaves[:new_size], old_size)
+            assert verify_consistency_proof(
+                old_tree_size=old_size,
+                new_tree_size=new_size,
+                old_root=old_root,
+                new_root=new_root,
+                proof=proof,
+            )
 
 
 def test_consistency_proof_rejects_mutation_and_invalid_tree_transitions():
