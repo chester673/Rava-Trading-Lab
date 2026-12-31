@@ -6,7 +6,7 @@ import os
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Path, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .engine import (
     StrategyValidationError,
@@ -24,6 +24,8 @@ DEFAULT_MAX_BARS = 10_000
 
 
 class BacktestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     strategy_id: int = Field(gt=0)
     bars: list[dict[str, Any]] = Field(min_length=2)
     cost_model: dict[str, Any]
@@ -111,10 +113,7 @@ def create_app(
                 timeframe=market["timeframe"],
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=422,
-                detail={"message": "invalid market data", "error": str(exc)},
-            ) from exc
+            raise HTTPException(status_code=422, detail="invalid market data") from None
         try:
             manifest_context = build_manifest_context(strategy["specification"], payload)
             backtest_id = repository.create_backtest_with_snapshots(
@@ -125,10 +124,7 @@ def create_app(
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="strategy not found") from exc
         except (KeyError, TypeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=422,
-                detail={"message": "backtest provenance inputs are invalid", "error": str(exc)},
-            ) from exc
+            raise HTTPException(status_code=422, detail="backtest provenance inputs are invalid") from None
         # Re-read the committed snapshot and request. Engine execution must not use
         # the mutable strategy row or the in-memory HTTP request after persistence.
         try:
@@ -144,29 +140,60 @@ def create_app(
                 detail={"message": "backtest input snapshot integrity check failed", "backtest_id": backtest_id},
             ) from None
         stored_request = persisted["request"]
+        manifest = persisted.get("manifest")
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("execution"), dict):
+            logger.error("Backtest execution snapshot is unavailable", extra={"backtest_id": backtest_id})
+            repository.finish_backtest(backtest_id, error="backtest execution snapshot unavailable")
+            raise HTTPException(
+                status_code=500,
+                detail={"message": "backtest execution snapshot unavailable", "backtest_id": backtest_id},
+            ) from None
+        execution_inputs = manifest["execution"]
         try:
             report = run_report(
                 inputs["strategy"],
                 bars=inputs["bars"],
-                cost_model=stored_request["cost_model"],
-                initial_balance=stored_request["initial_balance"],
-                point_size=stored_request.get("point_size"),
-                split_timestamp=stored_request.get("split_timestamp"),
+                cost_model=execution_inputs["cost_model"],
+                initial_balance=execution_inputs["initial_balance"],
+                point_size=execution_inputs["point_size"],
+                split_timestamp=execution_inputs["split_timestamp"],
+                execution_inputs=execution_inputs,
             )
-        except (ValueError, TypeError, KeyError) as exc:
-            message = str(exc)
-            repository.finish_backtest(backtest_id, error=message)
-            raise HTTPException(status_code=422, detail={"message": "backtest failed", "error": message, "backtest_id": backtest_id}) from exc
+        except (ValueError, TypeError, KeyError):
+            repository.finish_backtest(backtest_id, error="backtest failed: missing or invalid input")
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": "backtest failed",
+                    "error": "missing or invalid input",
+                    "backtest_id": backtest_id,
+                },
+            ) from None
         except Exception:
-            logger.exception("Unexpected backtest execution failure", extra={"backtest_id": backtest_id})
+            logger.error(
+                "Unexpected backtest execution failure",
+                extra={"backtest_id": backtest_id, "error_category": "engine_execution"},
+            )
             repository.finish_backtest(backtest_id, error="backtest execution failed")
-            raise HTTPException(status_code=500, detail={"message": "backtest execution failed", "backtest_id": backtest_id}) from None
+            raise HTTPException(
+                status_code=500,
+                detail={"message": "backtest execution failed", "backtest_id": backtest_id},
+            ) from None
         repository.finish_backtest(backtest_id, report=report)
-        return repository.get_backtest(backtest_id)
+        try:
+            result = repository.get_backtest(backtest_id)
+        except SnapshotIntegrityError:
+            raise HTTPException(status_code=500, detail="backtest provenance unavailable") from None
+        if result is None:
+            raise HTTPException(status_code=500, detail="backtest result unavailable")
+        return result
 
     @app.get("/api/v1/backtests/{backtest_id}")
     def get_backtest(backtest_id: int = Path(gt=0)) -> dict[str, Any]:
-        item = repository.get_backtest(backtest_id)
+        try:
+            item = repository.get_backtest(backtest_id)
+        except SnapshotIntegrityError:
+            raise HTTPException(status_code=500, detail="backtest provenance unavailable") from None
         if item is None:
             raise HTTPException(status_code=404, detail="backtest not found")
         return item
