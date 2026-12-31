@@ -66,9 +66,34 @@ def safe_extract_release(
     expected_dirs = _expected_directories(files)
     if staging_path.exists() or staging_path.is_symlink():
         raise ValueError("staging destination must not already exist")
+    # The staging parent chain must consist of real directories only.
+    # mkdir(parents=True) would otherwise silently follow a symlinked
+    # parent and extract the release outside the configured staging root.
+    ancestor = staging_path.parent
+    while not ancestor.exists():
+        if ancestor.is_symlink():
+            raise ValueError("staging parent must not be a symlink")
+        if ancestor.parent == ancestor:
+            break
+        ancestor = ancestor.parent
+    if ancestor.is_symlink() or not ancestor.is_dir():
+        raise ValueError("staging parent must be a real directory")
     if archive_path.stat().st_size > MAX_ARCHIVE_SIZE:
         raise ValueError("compressed archive exceeds installer size limit")
-    staging_path.mkdir(parents=True, mode=0o700)
+    # Create any missing staging components one at a time, re-checking
+    # lstat semantics per component so a symlink planted in the
+    # check/create window is rejected instead of followed.
+    missing: list[Path] = []
+    cursor = staging_path
+    while not cursor.exists():
+        missing.append(cursor)
+        cursor = cursor.parent
+    for component in reversed(missing):
+        if component.is_symlink() or component.exists():
+            raise ValueError("staging parent must be a real directory")
+        component.mkdir(mode=0o700)
+        if component.is_symlink() or not component.is_dir():
+            raise ValueError("staging parent must be a real directory")
 
     seen_files: set[str] = set()
     seen_dirs: set[str] = set()
@@ -100,10 +125,16 @@ def safe_extract_release(
                 if total_size > MAX_TOTAL_SIZE:
                     raise ValueError("archive expanded size exceeds installer limit")
                 destination = staging_path.joinpath(*PurePosixPath(name).parts)
-                destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                # Create parent components one at a time and re-check each
+                # with lstat semantics: mkdir(parents=True) before the
+                # symlink check would follow a planted link out of staging.
                 current = staging_path
                 for part in PurePosixPath(name).parts[:-1]:
                     current = current / part
+                    if current.is_symlink():
+                        raise ValueError(f"unsafe staging parent path: {name}")
+                    if not current.exists():
+                        current.mkdir(mode=0o700)
                     if current.is_symlink() or not current.is_dir():
                         raise ValueError(f"unsafe staging parent path: {name}")
                 mode = item["mode"]
@@ -151,6 +182,9 @@ def install_release(staging_path: Path, releases_root: Path, release_id: str) ->
         raise ValueError("release_id is not a safe immutable directory name")
     if not staging_path.is_dir() or staging_path.is_symlink():
         raise ValueError("staging path must be a real directory")
+    # Reject a symlinked releases root before mkdir can follow it.
+    if releases_root.is_symlink():
+        raise ValueError("release root must not be a symlink")
     releases_root.mkdir(parents=True, exist_ok=True)
     if releases_root.is_symlink():
         raise ValueError("release root must not be a symlink")
@@ -159,6 +193,17 @@ def install_release(staging_path: Path, releases_root: Path, release_id: str) ->
         raise FileExistsError("immutable release destination already exists")
     if os.stat(staging_path).st_dev != os.stat(releases_root).st_dev:
         raise ValueError("staging and release directories must be on the same filesystem")
-    os.rename(staging_path, destination)
+    try:
+        os.rename(staging_path, destination)
+    except FileExistsError:
+        raise
+    except OSError as exc:
+        # A destination planted in the check/rename window (non-empty dir
+        # or symlink-to-dir) surfaces as OSError from rename; normalize it
+        # to the same fail-closed FileExistsError instead of leaking a
+        # raw errno or, worse, replacing an empty attacker directory.
+        if destination.exists() or destination.is_symlink():
+            raise FileExistsError("immutable release destination already exists") from exc
+        raise
     _fsync_directory(releases_root)
     return destination

@@ -27,6 +27,10 @@ RESERVED_WINDOWS = {
 def _validate_path(raw: str) -> str:
     if not isinstance(raw, str) or not raw or "\\" in raw:
         raise ValueError("manifest path must be a non-empty POSIX relative path")
+    # Bound depth/length so pathological nesting fails closed here instead
+    # of surfacing as RecursionError or ENAMETOOLONG deep inside the walk.
+    if len(raw) > 1024 or raw.count("/") >= 32:
+        raise ValueError(f"manifest path exceeds supported depth or length: {raw!r}")
     path = PurePosixPath(raw)
     if path.is_absolute() or raw.startswith("/") or any(part in {"", ".", ".."} for part in raw.split("/")):
         raise ValueError(f"unsafe manifest path: {raw!r}")
@@ -44,9 +48,16 @@ def _validate_path(raw: str) -> str:
 
 
 def _inventory(root: Path) -> list[dict[str, Any]]:
-    root = root.resolve(strict=True)
-    if not root.is_dir():
+    # The release root itself must be a real directory, never a symlink:
+    # resolve() would silently follow a planted link and verify a tree
+    # outside the configured release root.
+    try:
+        root_info = root.lstat()
+    except OSError as exc:
+        raise ValueError(f"cannot inspect release root: {root}") from exc
+    if not stat.S_ISDIR(root_info.st_mode):
         raise ValueError("release root must be a directory")
+    root = root.resolve(strict=True)
     records: list[dict[str, Any]] = []
     folded: dict[str, str] = {}
 
@@ -64,7 +75,10 @@ def _inventory(root: Path) -> list[dict[str, Any]]:
             if previous is not None:
                 raise ValueError(f"case-insensitive or Unicode path collision: {previous!r}, {relative!r}")
             folded[folded_key] = relative
-            info = entry.stat(follow_symlinks=False)
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise ValueError(f"cannot inspect release entry: {relative}") from exc
             if stat.S_ISDIR(info.st_mode):
                 walk(path)
                 continue
@@ -74,9 +88,34 @@ def _inventory(root: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"release contains a hard-linked file: {relative}")
             mode = 0o755 if info.st_mode & 0o111 else 0o644
             digest_state = hashlib.sha256()
-            with path.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest_state.update(chunk)
+            # Open by descriptor without following a final-component symlink
+            # and bind the hashed bytes to the exact inode inspected above.
+            # A swap between lstat and open therefore fails closed instead
+            # of hashing content outside the release root (TOCTOU).
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            try:
+                descriptor = os.open(path, flags)
+            except OSError as exc:
+                raise ValueError(f"cannot open release file safely: {relative}") from exc
+            try:
+                opened = os.fstat(descriptor)
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or opened.st_nlink != 1
+                    or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino)
+                ):
+                    raise ValueError(f"release file changed during inspection: {relative}")
+                with os.fdopen(descriptor, "rb") as stream:
+                    descriptor = -1
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest_state.update(chunk)
+            except ValueError:
+                raise
+            except OSError as exc:
+                raise ValueError(f"cannot read release file safely: {relative}") from exc
+            finally:
+                if descriptor >= 0:
+                    os.close(descriptor)
             records.append({
                 "path": relative,
                 "type": "regular",
