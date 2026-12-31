@@ -75,7 +75,7 @@ class TransparencyPinStore:
             elif not stat.S_ISDIR(info.st_mode):
                 raise TransparencyPinError("transparency pin parent components must be directories")
             elif component == self.path.parent and info.st_mode & 0o077:
-                raise TransparencyPinError("transparency pin parent directory must not be group/world writable")
+                raise TransparencyPinError("transparency pin parent directory must be owner-only")
 
     def _connect(self) -> sqlite3.Connection:
         self._validate_path(allow_missing_file=True)
