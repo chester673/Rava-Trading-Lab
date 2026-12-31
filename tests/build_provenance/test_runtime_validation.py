@@ -48,6 +48,8 @@ def _runner(version: str, *, pip_ok: bool = True, health_ok: bool = True):
         if args[1] == "--version":
             return subprocess.CompletedProcess(args, 0, stdout=f"Python {version}.4\n", stderr="")
         if args[1:3] == ["-m", "pip"]:
+            if args[3:5] == ["list", "--format=json"]:
+                return subprocess.CompletedProcess(args, 0, stdout='[{"name":"fastapi","version":"0.115.0"}]', stderr="")
             return subprocess.CompletedProcess(args, 0 if pip_ok else 1, stdout="", stderr="")
         if args[1] == "-I":
             return subprocess.CompletedProcess(args, 0 if health_ok else 1, stdout="RAVA_RUNTIME_HEALTH_OK" if health_ok else "", stderr="")
@@ -70,7 +72,7 @@ def test_runtime_validator_checks_lock_python_and_local_health(tmp_path: Path) -
     assert result["release_id"] == "runtime-check-release"
     assert result["health_endpoint"] == "passed"
     assert result["dependency_check"] == "passed"
-    assert len(calls) == 3
+    assert len(calls) == 4
 
 
 def test_runtime_validator_rejects_python_version_mismatch(tmp_path: Path) -> None:
