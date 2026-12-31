@@ -116,13 +116,13 @@ The pin store does not itself authenticate a tree head: callers must supply a `V
 
 ## Implementation status and remaining gates
 
-The current code provides RFC 6962 Merkle leaf/node hashing, inclusion and consistency proof verification, versioned checkpoint-record leaf hashing, and Ed25519 signed tree-head verification. These are primitives, not a complete provider read verifier.
+The branch now contains the RFC 6962 Merkle primitives, checkpoint-record leaf binding, Ed25519 signed tree-head verification, durable monotonic pin storage, strict proof-envelope parsing, and ordered orchestration. The orchestration verifies checkpoint authenticity, tree-head authenticity, inclusion, and pin-relative consistency; it advances the durable pin before applying checkpoint freshness. Opaque verified results are required by the dedicated Journal reconciliation and promotion-gate wrappers.
 
 Still required before runtime integration:
-- a closed, versioned proof-envelope parser with strict size bounds;
-- one orchestration function that verifies checkpoint, signed tree head, inclusion and pin-relative consistency in the required order;
-- proof-envelope parser and orchestration that bind checkpoint inclusion and consistency proofs to the durable pin store;\n- process-concurrency and interrupted-commit tests on supported deployment filesystems;
-- tests for equivocation, stale/replayed heads, malformed proof envelopes, concurrent pin writers, and interrupted persistence;
-- wiring into promote_and_install() before reconcile_checkpoint().
 
-Until those gates are complete, the existing release path remains limited to signed-checkpoint authenticity and local journal reconciliation. It does not provide strong transparency-backed provider-history anti-rollback.
+- current-head CI and execution of the new test suite on the supported Linux deployment filesystem;
+- target-host permission, backup/restore, and power-loss testing for the durable pin database;
+- review of trust-anchor bootstrap provisioning and key-rotation lifecycle;
+- a reviewed integration into the release promotion path, gated by explicit approval.
+
+The current `promote_and_install()` release path has not been changed to consume this envelope. Until that integration is separately reviewed and approved, the existing release path remains limited to signed-checkpoint authenticity and local journal reconciliation. This branch does not yet provide production transparency-backed provider-history anti-rollback.
