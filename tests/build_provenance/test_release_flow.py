@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.release.canonical_json import canonicalize  # noqa: E402
 from scripts.release.journal import PromotionJournal  # noqa: E402
 from scripts.release.promotion import envelope_digest, sign_payload  # noqa: E402
-from scripts.release.release_flow import promote_and_install  # noqa: E402
+from scripts.release.release_flow import _store_verified_manifest, promote_and_install  # noqa: E402
 from scripts.release.trust_policy import verify_signed_policy  # noqa: E402
 
 
@@ -332,3 +332,22 @@ def test_existing_deployment_requires_external_anti_rollback_checkpoint(tmp_path
                 runtime_validator=lambda path: {"valid": True, "release_id": path.name},
             )
         assert journal.operation(data["payload"]["promotion_id"])["state"] == "ACTIVE"
+
+
+
+def test_verified_manifest_store_rejects_symlink_before_changing_target_permissions(tmp_path: Path) -> None:
+    releases_parent = tmp_path / "state"
+    releases_parent.mkdir()
+    releases_root = releases_parent / "releases"
+    releases_root.mkdir()
+    target = tmp_path / "attacker-controlled"
+    target.mkdir(mode=0o700)
+    target.chmod(0o700)
+    manifest_store = releases_parent / "manifests"
+    manifest_store.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="must not be a symlink"):
+        _store_verified_manifest(releases_root, "release-safe-check", b"{}")
+
+    assert target.stat().st_mode & 0o777 == 0o700
+    assert list(target.iterdir()) == []
