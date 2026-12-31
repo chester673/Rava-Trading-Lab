@@ -1,6 +1,7 @@
 """Authenticated local Unix-domain activation protocol for the Linux Supervisor."""
 from __future__ import annotations
 
+import errno
 import os
 import re
 import socket
@@ -77,6 +78,9 @@ class UnixActivationServer:
 
     def bind(self) -> None:
         self.socket_path.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+        if self.socket_path.parent.is_symlink():
+            raise ValueError("Supervisor socket directory must not be a symlink")
+        os.chmod(self.socket_path.parent, 0o750)
         if self.socket_path.is_symlink():
             raise ValueError("Supervisor socket path must not be a symlink")
         if self.socket_path.exists():
@@ -86,7 +90,9 @@ class UnixActivationServer:
             try:
                 probe.settimeout(0.2)
                 probe.connect(str(self.socket_path))
-            except OSError:
+            except OSError as exc:
+                if exc.errno not in {errno.ECONNREFUSED, errno.ENOENT}:
+                    raise RuntimeError("cannot safely determine whether the existing Supervisor socket is stale") from exc
                 self.socket_path.unlink()
             else:
                 raise RuntimeError("Supervisor socket is already accepting connections")
@@ -106,7 +112,8 @@ class UnixActivationServer:
             self.listener.close()
             self.listener = None
         try:
-            self.socket_path.unlink()
+            if stat.S_ISSOCK(self.socket_path.lstat().st_mode):
+                self.socket_path.unlink()
         except FileNotFoundError:
             pass
 
@@ -204,6 +211,8 @@ class UnixActivationServer:
                 response = {"status": "rejected", "error_code": "UNAUTHORIZED_PEER"}
             except (ValueError, PromotionConflict, RecoveryRequired, OSError):
                 response = {"status": "rejected", "error_code": "INVALID_OR_UNSAFE_ACTIVATION"}
+            except Exception:
+                response = {"status": "recovery_required", "error_code": "SUPERVISOR_INTERNAL_ERROR"}
             encoded = canonicalize(response) + b"\n"
             connection.sendall(encoded)
         return True
