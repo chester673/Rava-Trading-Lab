@@ -187,7 +187,7 @@ class TransparencyPinStore:
         try:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT log_id, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
+                "SELECT log_id, log_key_sha256, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
                 "FROM transparency_pin WHERE singleton=1"
             ).fetchone()
             if row is not None:
@@ -216,7 +216,7 @@ class TransparencyPinStore:
         try:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT log_id, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
+                "SELECT log_id, log_key_sha256, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
                 "FROM transparency_pin WHERE singleton=1"
             ).fetchone()
             current = self._to_pin(row)
