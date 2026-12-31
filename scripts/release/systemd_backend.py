@@ -188,7 +188,14 @@ class LinuxSystemdBackend:
         return resolved.name
 
     def drain(self, timeout_seconds: int) -> bool:
-        return self._systemctl("stop", timeout_seconds + 5)
+        # The backend unit allows TimeoutStopSec=75s for its stop job
+        # (deploy/systemd/rava-backend.service). The systemctl client
+        # must wait at least that long plus margin, otherwise a backend
+        # stop taking 65-75s would spuriously time out here and the
+        # caller would enter resume(previous) while the stop job is
+        # still in flight. Floor the client timeout at 80s; larger
+        # configured drains keep their drain+5 headroom.
+        return self._systemctl("stop", max(timeout_seconds + 5, 80))
 
     def _restore_runtime_identity(self, previous_content: bytes | None) -> None:
         parent = self.identity_env_path.parent

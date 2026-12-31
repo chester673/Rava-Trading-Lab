@@ -258,15 +258,15 @@ def test_idle_shutdown_exits_promptly(tmp_path: Path) -> None:
 
 def test_worst_case_budget_constants_fit_supervisor_timeout() -> None:
     """Behavioral budget guard derived from implementation constants:
-    drain subprocess timeout (drain+5) + start 60 + health 32.5 (30s
+    drain subprocess timeout max(drain+5, 80) + start 60 + health 32.5 (30s
     deadline + final 2.0s probe + 0.5s sleep) + rollback start 60 +
     rollback health 32.5 must fit TimeoutStopSec=300s for the shipped
     drain=60 config, and preflight must reject drain values that break it."""
     drain = 60  # supervisor.example.json / test fixture config
-    worst = (drain + 5) + 60 + 32.5 + 60 + 32.5
-    assert worst == 250.0
+    worst = max(drain + 5, 80) + 60 + 32.5 + 60 + 32.5
+    assert worst == 265.0
     assert worst < 300
     # A drain of 600 (schema maximum) has raw worst case 790s >> 300s and
     # is rejected by host_preflight supervisor hardening (see
     # test_host_preflight drain consistency tests).
-    assert (600 + 5) + 60 + 32.5 + 60 + 32.5 > 300
+    assert max(600 + 5, 80) + 60 + 32.5 + 60 + 32.5 > 300

@@ -736,14 +736,14 @@ def run_preflight(
         # synchronously, so SIGTERM cannot interrupt an in-flight request.
         # Worst case: effective drain + candidate start (60s) + candidate
         # health (32.5s) + rollback start (60s) + rollback health (32.5s).
-        # The drain subprocess timeout is drain+5, but the backend stop
-        # job is bounded by the backend TimeoutStopSec (75s), so the
-        # effective drain wait is min(drain+5, 75). Reject configs whose
-        # raw subprocess worst case would exceed the 300s Supervisor
-        # budget if that backend bound were ever weakened.
+        # The drain subprocess timeout is max(drain+5, 80): the 80s floor
+        # covers the backend TimeoutStopSec=75s stop job plus margin, so a
+        # 65-75s backend stop no longer spuriously times out into
+        # resume(previous) while the stop job is still in flight. Reject
+        # configs whose worst case exceeds the 300s Supervisor budget.
         drain_seconds = config.get("drain_timeout_seconds")
         if type(drain_seconds) is int:
-            raw_worst_case = (drain_seconds + 5) + 60 + 32.5 + 60 + 32.5
+            raw_worst_case = max(drain_seconds + 5, 80) + 60 + 32.5 + 60 + 32.5
             if raw_worst_case > 300:
                 supervisor_bad.append(
                     f"configured drain_timeout_seconds={drain_seconds} has a raw subprocess "

@@ -346,3 +346,71 @@ def test_http_health_probe_does_not_follow_redirects_to_another_origin() -> None
         target.server_close()
         redirect_thread.join(timeout=2)
         target_thread.join(timeout=2)
+
+
+def _backend_for_drain_test(tmp_path: Path, calls: list):
+    releases = tmp_path / "releases"
+    releases.mkdir(exist_ok=True)
+    (releases / "release-a").mkdir(exist_ok=True)
+    _write_manifests(tmp_path / "manifests", ["release-a"])
+    return LinuxSystemdBackend(
+        active_root=tmp_path / "active",
+        releases_root=releases,
+        manifest_store_root=tmp_path / "manifests",
+        identity_env_path=tmp_path / "runtime.env",
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
+        command_runner=_runner(calls),
+    )
+
+
+def test_drain_client_timeout_covers_backend_stop_job_window(tmp_path: Path) -> None:
+    """Regression: backend TimeoutStopSec=75s allows a stop job of 65-75s.
+    drain(60) must wait >=80s (max(60+5, 80)), not 65s, otherwise the
+    Supervisor spuriously enters resume(previous) while the stop job is
+    still in flight."""
+    calls = []
+    backend = _backend_for_drain_test(tmp_path, calls)
+    assert backend.drain(60) is True
+    assert calls[0][0] == ["/usr/bin/systemctl", "stop", "rava-backend.service"]
+    assert calls[0][1]["timeout"] == 80
+
+
+def test_drain_large_config_keeps_drain_plus_five_headroom(tmp_path: Path) -> None:
+    """For drain > 75 the floor must not shrink the configured headroom:
+    drain(600) uses timeout 605, drain(76) uses 81."""
+    calls = []
+    backend = _backend_for_drain_test(tmp_path, calls)
+    assert backend.drain(600) is True
+    assert calls[-1][1]["timeout"] == 605
+    calls.clear()
+    assert backend.drain(76) is True
+    assert calls[-1][1]["timeout"] == 81
+
+
+def test_drain_boundary_backend_stop_finishing_at_70s_still_succeeds(tmp_path: Path) -> None:
+    """Simulate a systemctl stop that needs 70s (inside the 65-75s window):
+    with the old 65s client timeout this raised TimeoutExpired -> drain
+    False -> resume(previous) race. With 80s it completes successfully."""
+    import subprocess as _sp
+
+    def slow_runner(args, **kwargs):
+        # Model a stop job finishing at 70s: succeed iff client timeout >= 70.
+        if kwargs.get("timeout", 0) >= 70:
+            return _sp.CompletedProcess(args, 0, stdout="", stderr="")
+        raise _sp.TimeoutExpired(args, kwargs.get("timeout"))
+
+    releases = tmp_path / "releases"
+    releases.mkdir(exist_ok=True)
+    (releases / "release-a").mkdir(exist_ok=True)
+    _write_manifests(tmp_path / "manifests", ["release-a"])
+    backend = LinuxSystemdBackend(
+        active_root=tmp_path / "active",
+        releases_root=releases,
+        manifest_store_root=tmp_path / "manifests",
+        identity_env_path=tmp_path / "runtime.env",
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
+        command_runner=slow_runner,
+    )
+    assert backend.drain(60) is True

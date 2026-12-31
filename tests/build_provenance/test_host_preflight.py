@@ -700,7 +700,7 @@ def test_preflight_rejects_drain_timeout_that_exceeds_supervisor_stop_budget(tmp
 
 
 def test_preflight_accepts_shipped_drain_within_supervisor_stop_budget(tmp_path: Path) -> None:
-    # Shipped drain=60: raw worst case 65+60+32.5+60+32.5=250s < 300s.
+    # Shipped drain=60: raw worst case max(65,80)+60+32.5+60+32.5=265s < 300s.
     root = tmp_path / "host"
     root.mkdir()
     config = _config()
