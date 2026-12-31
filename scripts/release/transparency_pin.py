@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Sequence
 
+from scripts.release.canonical_json import canonicalize, sha256_hex
 from scripts.release.transparency import (
     VerifiedTreeHead,
     verify_consistency_proof,
@@ -23,6 +24,7 @@ from scripts.release.transparency import (
 _SCHEMA_VERSION = 1
 _APPLICATION_ID = 0x52565031  # "RVP1"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
+_TREE_HEAD_DOMAIN = b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00"
 
 
 class TransparencyPinError(ValueError):
@@ -262,6 +264,16 @@ class TransparencyPinStore:
             tree_head.statement_sha256
         ):
             raise TransparencyPinError("authenticated tree head has an invalid statement digest")
+        document = {
+            "schema": "rava.transparency-tree-head/v1",
+            "log_id": tree_head.log_id,
+            "tree_size": tree_head.tree_size,
+            "root_hash": tree_head.root_hash.hex(),
+            "sth_timestamp_utc": tree_head.sth_timestamp_utc,
+        }
+        expected_statement_digest = sha256_hex(_TREE_HEAD_DOMAIN + canonicalize(document))
+        if tree_head.statement_sha256 != expected_statement_digest:
+            raise TransparencyPinError("authenticated tree-head evidence was modified after verification")
 
     @staticmethod
     def _pin_from_head(tree_head: VerifiedTreeHead) -> TransparencyPin:
