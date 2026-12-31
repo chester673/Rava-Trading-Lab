@@ -159,3 +159,32 @@ def test_preflight_reports_traversal_path_as_failure_without_crashing(tmp_path: 
     assert identity_check["status"] == "FAIL"
     assert report["schema"] == "rava.host-preflight/v1"
 
+def test_preflight_treats_static_backend_unit_as_not_boot_enabled(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+
+    def runner(args, **kwargs):
+        if args[1:] == ["--version"]:
+            return subprocess.CompletedProcess(args, 0, stdout="systemd 255\n", stderr="")
+        if args[1:] == ["is-enabled", "rava-backend.service"]:
+            return subprocess.CompletedProcess(args, 1, stdout="static\n", stderr="")
+        if args[1:] == ["is-enabled", "rava-supervisor.service"]:
+            return subprocess.CompletedProcess(args, 1, stdout="disabled\n", stderr="")
+        if args[1] == "verify":
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        raise AssertionError(f"unexpected preflight command: {args}")
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    backend_enabled = next(check for check in report["checks"] if check["id"] == "systemd.backend_enabled")
+    assert backend_enabled["status"] == "PASS"
+    assert "not enabled" in backend_enabled["message"].lower()
+
