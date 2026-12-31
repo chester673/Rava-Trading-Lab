@@ -156,6 +156,7 @@ def validate_runtime(
         health_code = """
 import asyncio
 import json
+import os
 import sys
 sys.path.insert(0, sys.argv[1])
 from backend.app.main import app
