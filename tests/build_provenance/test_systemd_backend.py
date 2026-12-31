@@ -51,6 +51,8 @@ def test_systemd_backend_switches_active_pointer_atomically_and_checks_release_i
         releases_root=releases,
         manifest_store_root=tmp_path / "state" / "manifests",
         identity_env_path=identity_env,
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
         command_runner=_runner(calls),
         health_probe=lambda url, timeout: {
             "status": "ok",
@@ -110,6 +112,8 @@ def test_systemd_backend_rejects_release_symlink_escape_and_invalid_pointer(tmp_
         releases_root=releases,
         manifest_store_root=tmp_path / "manifests",
         identity_env_path=tmp_path / "etc" / "runtime.env",
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
     )
     with pytest.raises(ValueError, match="real directory"):
         backend.switch_active("escape")
