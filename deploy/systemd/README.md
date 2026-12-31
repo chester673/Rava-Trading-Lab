@@ -7,7 +7,7 @@ These files are templates only. They have not been installed or exercised on a r
 ```text
 /etc/rava/
     backend.env                 # root:rava-runtime, 0640; secrets if required
-    runtime.env                 # written atomically by Supervisor, 0640
+    runtime.env                 # pre-created root:rava-runtime 0640; atomically replaced by Supervisor
     supervisor.json             # root:root, 0600
 /usr/local/lib/rava/
     run_active_backend.py       # root:root, 0755
@@ -29,7 +29,7 @@ The runtime account must be able to read the active release, its manifest and it
 1. Create dedicated `rava-runtime`, `rava-installer` and `rava-control` accounts/groups. Resolve their actual numeric UID/GID values on the target host.
 2. Replace the example UID/GID values in `supervisor.example.json`; do not copy the sample IDs blindly.
 3. Install the trusted launcher and Supervisor package under `/usr/local/lib/rava`, root-owned and not writable by either service account.
-4. Create `/etc/rava/supervisor.json` as root-owned mode `0600`. The Supervisor refuses a symlink, non-root-owned file, or group/world-writable config.
+4. Create `/etc/rava/supervisor.json` as root-owned mode `0600`. The Supervisor refuses a symlink, non-root-owned file, or group/world-writable config. Pre-create `/etc/rava/runtime.env` as a regular root-owned file with the configured backend group and mode `0640`; the Supervisor atomically replaces it with the verified Release ID and Source Commit before starting the backend.
 5. Create `/etc/rava/backend.env` as root-owned and readable only by the backend service group. Do not put private signing keys in it.
 6. Provision the initial Trust Anchor, Operator public keys and external Checkpoint source independently. The private keys must remain outside the VPS.
 7. Build a per-release venv from the approved offline wheelhouse with `runtime_environment.py`; do not use an online package index during production installation.
