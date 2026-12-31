@@ -26,10 +26,18 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """A Supervisor health probe must never follow a server-controlled redirect."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _http_health_probe(url: str, timeout_seconds: float) -> dict[str, Any] | None:
     request = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+    opener = urllib.request.build_opener(_NoRedirectHandler)
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+        with opener.open(request, timeout=timeout_seconds) as response:
             if response.status != 200:
                 return None
             value = json.loads(response.read(16_384).decode("utf-8"))
