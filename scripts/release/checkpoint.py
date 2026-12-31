@@ -224,7 +224,7 @@ def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: Verifie
         or pending["state"] not in {
             "ACCEPTED", "STAGING_CREATED", "ARTIFACTS_VERIFIED",
             "FILES_INSTALLED", "RUNTIME_VALIDATED", "ACTIVATION_REQUESTED",
-            "ACTIVATING", "ACTIVATION_FAILED", "RECOVERY_REQUIRED",
+            "ACTIVATING", "ACTIVATION_FAILED", "ROLLBACK_COMPLETED", "RECOVERY_REQUIRED",
         }
     ):
         raise CheckpointError("local successor is not a single recoverable promotion beyond the checkpoint")
