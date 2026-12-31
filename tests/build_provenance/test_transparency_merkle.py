@@ -482,3 +482,25 @@ def test_durable_pin_rejects_log_key_change_without_rotation(tmp_path: Path):
     with pytest.raises(TransparencyPinError, match="fingerprint"):
         store.advance(replacement_head, (appended_leaf,))
     assert store.read().tree_size == 1
+
+
+def test_durable_pin_refuses_to_claim_nonempty_foreign_sqlite_database(tmp_path: Path):
+    import sqlite3
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+
+    database = tmp_path / "foreign.sqlite3"
+    connection = sqlite3.connect(database)
+    connection.execute("CREATE TABLE unrelated_data (value TEXT NOT NULL)")
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(TransparencyPinError, match="non-empty foreign database"):
+        TransparencyPinStore(
+            database,
+            expected_log_id="rava-test-log",
+            expected_log_key_sha256="a" * 64,
+        )
+    connection = sqlite3.connect(database)
+    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    connection.close()
+    assert tables == {"unrelated_data"}
