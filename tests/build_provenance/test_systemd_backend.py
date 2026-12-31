@@ -10,20 +10,22 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts.release.systemd_backend import LinuxSystemdBackend
-
+from scripts.release.systemd_backend import LinuxSystemdBackend  # noqa: E402
 
 
 def _write_manifests(root: Path, release_ids: list[str]) -> dict[str, str]:
     root.mkdir(parents=True, exist_ok=True)
-    commits = {}
+    commits: dict[str, str] = {}
     for index, release_id in enumerate(release_ids, start=1):
         commit = f"{index:040x}"
         commits[release_id] = commit
-        (root / f"{release_id}.json").write_text(json.dumps({
-            "schema": "rava.release-manifest/v1",
-            "release": {"release_id": release_id, "source_commit": commit},
-        }), encoding="utf-8")
+        (root / f"{release_id}.json").write_text(
+            json.dumps({
+                "schema": "rava.release-manifest/v1",
+                "release": {"release_id": release_id, "source_commit": commit},
+            }),
+            encoding="utf-8",
+        )
     return commits
 
 
@@ -35,18 +37,26 @@ def _runner(calls, *, start_ok: bool = True):
     return run
 
 
-def test_systemd_backend_switches_active_pointer_atomically_and_checks_health(tmp_path: Path) -> None:
+def test_systemd_backend_switches_active_pointer_atomically_and_checks_release_identity(tmp_path: Path) -> None:
     active = tmp_path / "active"
     releases = tmp_path / "releases"
     releases.mkdir()
     (releases / "release-a").mkdir()
     (releases / "release-b").mkdir()
+    manifests = _write_manifests(tmp_path / "state" / "manifests", ["release-a", "release-b"])
+    identity_env = tmp_path / "etc" / "runtime.env"
     calls = []
     backend = LinuxSystemdBackend(
         active_root=active,
         releases_root=releases,
+        manifest_store_root=tmp_path / "state" / "manifests",
+        identity_env_path=identity_env,
         command_runner=_runner(calls),
-        health_probe=lambda url, timeout: {"status": "ok", "release_id": "release-b"},
+        health_probe=lambda url, timeout: {
+            "status": "ok",
+            "release_id": "release-b",
+            "source_commit": manifests["release-b"],
+        },
     )
     assert backend.current_release_id() is None
     backend.switch_active("release-a")
@@ -57,8 +67,9 @@ def test_systemd_backend_switches_active_pointer_atomically_and_checks_health(tm
     health = backend.health_check("release-b")
     assert health["healthy"] is True
     assert health["release_id"] == "release-b"
-    assert f'RAVA_RELEASE_ID="release-b"' in identity_env.read_text(encoding="ascii")
-    assert f'RAVA_SOURCE_COMMIT="{manifests["release-b"]}"' in identity_env.read_text(encoding="ascii")
+    identity_text = identity_env.read_text(encoding="ascii")
+    assert 'RAVA_RELEASE_ID="release-b"' in identity_text
+    assert f'RAVA_SOURCE_COMMIT="{manifests["release-b"]}"' in identity_text
     assert calls[0][0] == ["/usr/bin/systemctl", "stop", "rava-backend.service"]
     assert calls[1][0] == ["/usr/bin/systemctl", "start", "rava-backend.service"]
     assert not list(active.glob(".current.*.tmp"))
@@ -69,10 +80,13 @@ def test_systemd_backend_rejects_generic_health_without_release_identity(tmp_pat
     releases = tmp_path / "releases"
     releases.mkdir()
     (releases / "release-a").mkdir()
+    _write_manifests(tmp_path / "state" / "manifests", ["release-a"])
     clock_values = iter([0.0, 0.0, 31.0])
     backend = LinuxSystemdBackend(
         active_root=active,
         releases_root=releases,
+        manifest_store_root=tmp_path / "state" / "manifests",
+        identity_env_path=tmp_path / "runtime.env",
         command_runner=_runner([]),
         health_probe=lambda url, timeout: {"status": "ok"},
         monotonic=lambda: next(clock_values),
@@ -92,7 +106,8 @@ def test_systemd_backend_rejects_release_symlink_escape_and_invalid_pointer(tmp_
     outside.mkdir()
     (releases / "escape").symlink_to(outside, target_is_directory=True)
     backend = LinuxSystemdBackend(
-        active_root=active, releases_root=releases,
+        active_root=active,
+        releases_root=releases,
         manifest_store_root=tmp_path / "manifests",
         identity_env_path=tmp_path / "etc" / "runtime.env",
     )
@@ -107,9 +122,17 @@ def test_systemd_backend_fails_closed_on_unit_or_health_configuration(tmp_path: 
     releases = tmp_path / "releases"
     releases.mkdir()
     with pytest.raises(ValueError, match="unit name"):
-        LinuxSystemdBackend(active_root=tmp_path / "active", releases_root=releases, unit_name="rava;evil.service")
+        LinuxSystemdBackend(
+            active_root=tmp_path / "active",
+            releases_root=releases,
+            unit_name="rava;evil.service",
+        )
     with pytest.raises(ValueError, match="loopback"):
-        LinuxSystemdBackend(active_root=tmp_path / "active", releases_root=releases, health_url="http://example.com/health")
+        LinuxSystemdBackend(
+            active_root=tmp_path / "active",
+            releases_root=releases,
+            health_url="http://example.com/health",
+        )
 
 
 def test_systemd_backend_reports_start_failure_and_health_failure(tmp_path: Path) -> None:
@@ -117,17 +140,22 @@ def test_systemd_backend_reports_start_failure_and_health_failure(tmp_path: Path
     releases = tmp_path / "releases"
     releases.mkdir()
     (releases / "release-a").mkdir()
+    manifests = _write_manifests(tmp_path / "state" / "manifests", ["release-a"])
     calls = []
     clock_values = iter([0.0, 31.0])
-    manifests = _write_manifests(tmp_path / "manifests", ["release-a"])
     backend = LinuxSystemdBackend(
         active_root=active,
         releases_root=releases,
-        manifest_store_root=tmp_path / "manifests",
-        identity_env_path=tmp_path / "etc" / "runtime.env",
+        manifest_store_root=tmp_path / "state" / "manifests",
+        identity_env_path=tmp_path / "runtime.env",
         command_runner=_runner(calls, start_ok=False),
-        health_probe=lambda url, timeout: None,
+        health_probe=lambda url, timeout: {
+            "status": "ok",
+            "release_id": "release-a",
+            "source_commit": manifests["release-a"],
+        },
         monotonic=lambda: next(clock_values),
+        sleep=lambda delay: None,
     )
     backend.switch_active("release-a")
     with pytest.raises(RuntimeError, match="failed to start"):
