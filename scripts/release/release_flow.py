@@ -28,8 +28,9 @@ class ReleaseInstallResult:
 
 
 def _store_verified_manifest(releases_root: Path, release_id: str, manifest_bytes: bytes) -> Path:
-    manifest_root = releases_root.parent / "state" / "manifests"
-    manifest_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    manifest_root = releases_root.parent / "manifests"
+    manifest_root.mkdir(parents=True, exist_ok=True, mode=0o755)
+    os.chmod(manifest_root, 0o755)
     if manifest_root.is_symlink():
         raise ValueError("verified manifest store must not be a symlink")
     destination = manifest_root / f"{release_id}.json"
