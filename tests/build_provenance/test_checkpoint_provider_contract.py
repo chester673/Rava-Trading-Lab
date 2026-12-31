@@ -227,11 +227,13 @@ class TimeoutOnceProvider:
         commit_before_timeout: bool,
         read_unavailable: bool = False,
         competing_request: dict[str, Any] | None = None,
+        timeout_after_retry_commit: bool = False,
     ) -> None:
         self.provider = provider
         self.commit_before_timeout = commit_before_timeout
         self.read_unavailable = read_unavailable
         self.competing_request = competing_request
+        self.timeout_after_retry_commit = timeout_after_retry_commit
         self.publish_calls = 0
         self.read_calls = 0
 
@@ -243,6 +245,9 @@ class TimeoutOnceProvider:
             elif self.commit_before_timeout:
                 self.provider.publish_next(**request)
             raise TimeoutError("simulated lost publish response")
+        if self.publish_calls == 2 and self.timeout_after_retry_commit:
+            self.provider.publish_next(**request)
+            raise TimeoutError("simulated lost retry response")
         return self.provider.publish_next(**request)
 
     def read_latest(self, target_key: str) -> Record | None:
@@ -346,4 +351,20 @@ def test_unavailable_readback_keeps_outcome_ambiguous_without_retry() -> None:
     assert result.status == "AMBIGUOUS"
     assert faulting.publish_calls == 1
     assert faulting.read_calls == 1
+
+def test_timeout_after_retry_commit_is_resolved_without_third_publish() -> None:
+    provider = InMemoryCASProvider()
+    request = _request("target-a", 1, "release-a", None)
+    faulting = TimeoutOnceProvider(
+        provider,
+        commit_before_timeout=False,
+        timeout_after_retry_commit=True,
+    )
+
+    result = publish_with_readback(faulting, **request)
+
+    assert result.status == "ALREADY_COMMITTED"
+    assert result.record == provider.read_latest("target-a")
+    assert faulting.publish_calls == 2
+    assert faulting.read_calls == 2
 
