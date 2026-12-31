@@ -243,5 +243,5 @@ The client state machine must distinguish:
 
 The provider interface must not expose `sign(payload)`, arbitrary key operations, trust-policy mutation, history deletion, or an unconditional `set_latest` method. Those methods would widen the VPS authority beyond one approved next-sequence publication.
 
-This interface is a contract for future adapters, not a production implementation. A deterministic in-memory test double may exercise CAS and idempotency semantics, but it cannot satisfy the transparency, independent-approval, key-custody, or real-provider acceptance gates.
+This interface is a contract for future adapters, not a production implementation. A deterministic in-memory test double may exercise CAS and idempotency semantics, but it cannot satisfy the transparency, independent-approval, key-custody, or real-provider acceptance gates. The current test-only reference model is `tests/build_provenance/test_checkpoint_provider_contract.py`; it exercises compare-and-swap, same-request retry, sequence conflicts, concurrent publishers, and per-target isolation. Its in-memory state and process-local lock are not evidence of durable or distributed atomicity.
 
