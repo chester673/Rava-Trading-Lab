@@ -137,7 +137,7 @@ def _run_read_only(
 ) -> subprocess.CompletedProcess:
     executable = Path(args[0]).name if args else ""
     allowed = (
-        executable == "systemctl" and args[1:] == ["is-enabled", args[-1]] and len(args) == 3
+        executable == "systemctl" and len(args) == 3 and args[1] == "is-enabled"
     ) or (
         executable == "systemctl" and args[1:] == ["--version"]
     ) or (
@@ -171,6 +171,10 @@ def run_preflight(
     else:
         _check(checks, "host.python", "FAIL", "Python 3.12 or newer is required", version=platform.python_version())
 
+    config_ok, config_message, _ = _inspect_path(Path(config_path), expect="file")
+    if not config_ok:
+        _check(checks, "config.schema", "FAIL", f"Supervisor configuration path is unsafe: {config_message}")
+        return _report(checks)
     try:
         config = _load_config(Path(config_path))
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
@@ -230,7 +234,12 @@ def run_preflight(
             mode=oct(stat.S_IMODE(metadata.st_mode)) if metadata else None,
         )
 
-    identity_path = _host_path(config["identity_env_path"], root)
+    try:
+        identity_path = _host_path(config["identity_env_path"], root)
+    except ValueError as exc:
+        _check(checks, "identity.directory", "FAIL", str(exc))
+        _check(checks, "identity.file", "FAIL", str(exc))
+        return _report(checks)
     identity_dir = identity_path.parent
     for check_id, path, expected_gid, expected_mode, expect in (
         ("identity.directory", identity_dir, config["identity_gid"], 0o750, "directory"),
