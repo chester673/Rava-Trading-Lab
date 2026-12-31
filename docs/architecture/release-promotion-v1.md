@@ -78,7 +78,8 @@ The current implementation branch contains reference implementations for:
 - `scripts/release/release_flow.py`: end-to-end authorization, evidence binding, journal acceptance, installation and runtime-validation orchestration;
 - `scripts/release/runtime_validation.py`: isolated Python version, dependency consistency, exact lock-pin and local FastAPI health checks;
 - `scripts/release/supervisor.py` and `scripts/release/recovery.py`: activation state machine and conservative interrupted-activation reconciliation;
-- `scripts/release/systemd_backend.py`: Linux systemd process-control and atomic active-symlink adapter;\n- `scripts/release/activation_ipc.py`: Unix-domain Installer-to-Supervisor protocol with Linux peer-credential checks, bounded strict JSON, one-time UUIDv4 nonces and crash-recovery routing.
+- `scripts/release/systemd_backend.py`: Linux systemd process-control and atomic active-symlink adapter;
+- `scripts/release/activation_ipc.py`: Unix-domain Installer-to-Supervisor protocol with Linux peer-credential checks, bounded strict JSON, one-time UUIDv4 nonces and crash-recovery routing.
 
 The systemd adapter is an implementation adapter, not a deployed service. It assumes a privileged, trusted Supervisor process and a separately provisioned systemd unit. The adapter must not be exposed directly to untrusted callers.
 
