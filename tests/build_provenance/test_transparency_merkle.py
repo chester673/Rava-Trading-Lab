@@ -417,3 +417,14 @@ def test_durable_pin_requires_private_parent_directory(tmp_path: Path):
     public_parent.chmod(0o755)
     with pytest.raises(TransparencyPinError, match="owner-only"):
         TransparencyPinStore(public_parent / "pin.sqlite3", expected_log_id="rava-test-log")
+
+
+def test_durable_pin_rejects_root_mutation_after_tree_head_verification(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    private = Ed25519PrivateKey.generate()
+    head = _signed_head(private, 1, merkle_leaf_hash(b"leaf"))
+    object.__setattr__(head, "root_hash", b"x" * 32)
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    with pytest.raises(TransparencyPinError, match="evidence was modified"):
+        store.bootstrap(head)
+    assert store.read() is None
