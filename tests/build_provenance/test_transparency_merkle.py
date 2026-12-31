@@ -21,6 +21,8 @@ from scripts.release.transparency import (
     checkpoint_record_leaf_hash,
     verify_signed_tree_head,
 )
+from scripts.release.canonical_json import canonicalize, sha256_hex
+from scripts.release.checkpoint import DOMAIN as CHECKPOINT_DOMAIN
 
 
 def _tree_four():
@@ -192,10 +194,6 @@ def test_consistency_proof_rejects_mutation_and_invalid_tree_transitions():
         new_root=new_root,
         proof=(),
     )
-
-
-from scripts.release.canonical_json import canonicalize, sha256_hex
-from scripts.release.checkpoint import DOMAIN as CHECKPOINT_DOMAIN
 
 
 def test_checkpoint_leaf_binds_target_payload_signature_and_record_digest():
