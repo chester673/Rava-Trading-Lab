@@ -220,16 +220,16 @@ def run_preflight(
         ok, message, metadata = _inspect_path(mapped, expect=expected)
         if ok and metadata is not None and expected == "directory":
             mode = stat.S_IMODE(metadata.st_mode)
-            expected_gid = config["socket_gid"] if name == "socket_parent" else 0
+            expected_gid = (config["socket_gid"] if config["socket_gid"] is not None else 0) if name == "socket_parent" else 0
             if mode & 0o022:
                 ok = False
                 message = f"directory must not be group/world writable (found mode {mode:04o})"
             elif metadata.st_uid != 0:
                 ok = False
                 message = f"directory must be root-owned (found UID {metadata.st_uid})"
-            elif name == "socket_parent" and metadata.st_gid not in (0, expected_gid):
+            elif name == "socket_parent" and metadata.st_gid != expected_gid:
                 ok = False
-                message = f"socket directory must have root or configured socket GID {expected_gid}"
+                message = f"socket directory must have configured GID {expected_gid} (found {metadata.st_gid})"
             elif name == "socket_parent" and mode != 0o750:
                 ok = False
                 message = f"socket directory must have mode 0750 (found {mode:04o})"
@@ -266,7 +266,7 @@ def run_preflight(
             _check(checks, "path.socket", "WARN", "Supervisor will create the IPC socket on first start", path=str(socket_path))
         elif ok and metadata is not None and (
             metadata.st_uid != 0
-            or metadata.st_gid not in (0, config["socket_gid"])
+            or metadata.st_gid != (config["socket_gid"] if config["socket_gid"] is not None else 0)
             or stat.S_IMODE(metadata.st_mode) != 0o660
         ):
             _check(checks, "path.socket", "FAIL", "existing IPC socket must be root-owned, socket-group-owned and mode 0660", path=str(socket_path))
@@ -591,6 +591,9 @@ def run_preflight(
         }
         if not required_read_only.issubset(backend_read_only):
             backend_bad.append("backend ReadOnlyPaths must cover active, releases, manifests and runtime roots")
+        if "network.target" not in _values(backend, "Unit", "After"):
+            backend_bad.append("backend unit must start after network.target")
+
         if "[Install]" in backend:
             backend_bad.append("backend unit must not define [Install]")
         _check(checks, "unit.backend_hardening", "PASS" if not backend_bad else "FAIL",
@@ -617,6 +620,9 @@ def run_preflight(
             supervisor_bad.append("Supervisor ReadWritePaths must exactly match the configured activation/state directories")
         if "rava-backend.service" not in _values(supervisor, "Unit", "Before"):
             supervisor_bad.append("Supervisor must start before the backend unit")
+        if "local-fs.target" not in _values(supervisor, "Unit", "After"):
+            supervisor_bad.append("Supervisor must start after local-fs.target")
+
         if "multi-user.target" not in _values(supervisor, "Install", "WantedBy"):
             supervisor_bad.append("Supervisor must be enabled for multi-user.target")
         _check(checks, "unit.supervisor_hardening", "PASS" if not supervisor_bad else "FAIL",
