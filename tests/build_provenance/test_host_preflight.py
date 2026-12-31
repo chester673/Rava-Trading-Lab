@@ -485,3 +485,25 @@ def test_preflight_rejects_backend_launcher_or_working_directory_override(tmp_pa
     binding = next(check for check in report["checks"] if check["id"] == "unit.backend_binding")
     assert binding["status"] == "FAIL"
 
+def test_preflight_rejects_database_path_override_in_backend_env(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    backend_env = root / "etc/rava/backend.env"
+    backend_env.parent.mkdir(parents=True, exist_ok=True)
+    backend_env.write_text("RAVA_DB_PATH=/etc/passwd\n", encoding="utf-8")
+    backend_env.chmod(0o640)
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    env_content = next(check for check in report["checks"] if check["id"] == "path.backend_env_content")
+    assert env_content["status"] == "FAIL"
+    assert "RAVA_DB_PATH" in env_content["message"]
+
