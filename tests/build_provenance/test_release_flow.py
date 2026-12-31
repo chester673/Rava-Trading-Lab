@@ -351,3 +351,23 @@ def test_verified_manifest_store_rejects_symlink_before_changing_target_permissi
 
     assert target.stat().st_mode & 0o777 == 0o700
     assert list(target.iterdir()) == []
+
+
+def test_promotion_rejects_symlinked_manifest_input_before_journaling(tmp_path: Path) -> None:
+    data = _fixture(tmp_path / "symlink-manifest")
+    data.pop("operator_private")
+    original = data["manifest_path"]
+    linked = original.with_name("manifest-link.json")
+    linked.symlink_to(original)
+    data["manifest_path"] = linked
+
+    with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
+        with pytest.raises(ValueError, match="regular non-symlink file"):
+            promote_and_install(
+                **data,
+                journal=journal,
+                staging_path=tmp_path / "staging" / "candidate",
+                releases_root=tmp_path / "releases",
+                runtime_validator=lambda path: {"valid": True, "release_id": path.name},
+            )
+        assert journal.operation(data["payload"]["promotion_id"]) is None
