@@ -37,5 +37,3 @@ SystemCallFilter=@system-service
 ReadOnlyPaths=/var/lib/rava/releases /var/lib/rava/active /var/lib/rava/manifests /var/lib/rava/runtime
 ReadWritePaths=/var/lib/rava/data
 
-[Install]
-WantedBy=multi-user.target
