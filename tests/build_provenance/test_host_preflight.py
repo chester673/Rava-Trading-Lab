@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -606,4 +607,34 @@ def test_preflight_requires_supervisor_enabled_only_for_multi_user_target(tmp_pa
 
     supervisor_hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
     assert supervisor_hardening["status"] == "FAIL"
+
+def test_shipped_systemd_units_match_the_preflight_contract(tmp_path: Path) -> None:
+    repository = Path(__file__).resolve().parents[2]
+    root = tmp_path / "host"
+    config_path = root / "etc/rava/supervisor.json"
+    unit_dir = root / "etc/systemd/system"
+    config_path.parent.mkdir(parents=True)
+    unit_dir.mkdir(parents=True)
+    shutil.copyfile(repository / "deploy/systemd/supervisor.example.json", config_path)
+    shutil.copyfile(repository / "deploy/systemd/rava-backend.service", unit_dir / "rava-backend.service")
+    shutil.copyfile(repository / "deploy/systemd/rava-supervisor.service", unit_dir / "rava-supervisor.service")
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    for check_id in (
+        "config.unit_name",
+        "unit.backend_hardening",
+        "unit.backend_binding",
+        "unit.identity_binding",
+        "unit.supervisor_hardening",
+        "unit.supervisor_binding",
+        "unit.dropins",
+    ):
+        check = next(item for item in report["checks"] if item["id"] == check_id)
+        assert check["status"] == "PASS", f"{check_id}: {check['message']}"
 
