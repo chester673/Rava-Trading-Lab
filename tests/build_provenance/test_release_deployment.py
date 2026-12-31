@@ -291,3 +291,29 @@ def test_host_preflight_failure_blocks_interrupted_activation_recovery(tmp_path,
     assert journal.operation(promotion_id)["state"] == "ACTIVATING"
     journal.close()
 
+def test_unhashable_preflight_status_is_reported_as_a_closed_failure(tmp_path, monkeypatch):
+    _allow_host_preflight(
+        monkeypatch,
+        {
+            "schema": "rava.host-preflight/v1",
+            "summary": {"pass": 0, "warn": 0, "fail": 0},
+            "checks": [{"id": "unit.syntax", "status": [], "message": "malformed"}],
+        },
+    )
+    journal, promotion_id = _journal(tmp_path / "journal.db", "RUNTIME_VALIDATED")
+    install_calls = []
+    monkeypatch.setattr(
+        deployment, "promote_and_install",
+        lambda **kwargs: install_calls.append(kwargs) or _install_result(promotion_id),
+    )
+
+    with pytest.raises(deployment.HostPreflightFailed, match="malformed check"):
+        deployment.promote_install_and_activate(
+            journal=journal, supervisor=Backend("release-old"),
+            expected_previous_release_id="release-old", install_arguments={},
+        )
+
+    assert install_calls == []
+    assert journal.operation(promotion_id)["state"] == "RUNTIME_VALIDATED"
+    journal.close()
+
