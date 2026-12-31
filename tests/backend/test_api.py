@@ -841,3 +841,15 @@ def test_runtime_dependency_inventory_is_canonical_but_not_misrepresented_as_loc
     assert runtime["dependency_lock_ref"] is None
 
 
+
+
+def test_health_reports_runtime_release_identity(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAVA_RELEASE_ID", "release-health-test")
+    monkeypatch.setenv("RAVA_SOURCE_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+    response = client(tmp_path).get("/health")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "release_id": "release-health-test",
+        "source_commit": "0123456789abcdef0123456789abcdef01234567",
+    }
