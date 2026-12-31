@@ -7,6 +7,7 @@ this module rejects symlinked path components and symlink/non-regular DB files.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import stat
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from scripts.release.transparency import (
 
 _SCHEMA_VERSION = 1
 _APPLICATION_ID = 0x52565031  # "RVP1"
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class TransparencyPinError(ValueError):
@@ -138,10 +140,11 @@ class TransparencyPinStore:
                 or type(tree_size) is not int
                 or tree_size < 1
                 or not isinstance(root_hash, str)
-                or len(root_hash) != 64
+                or not _HEX64.fullmatch(root_hash)
                 or not isinstance(timestamp, str)
+                or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z", timestamp)
                 or not isinstance(statement_digest, str)
-                or len(statement_digest) != 64
+                or not _HEX64.fullmatch(statement_digest)
             ):
                 raise ValueError
             return TransparencyPin(log_id, tree_size, root_hash, timestamp, statement_digest)
@@ -242,6 +245,18 @@ class TransparencyPinStore:
             raise TransparencyPinError("tree head must be authenticated by verify_signed_tree_head")
         if tree_head.log_id != self.expected_log_id:
             raise TransparencyPinError("tree head belongs to a different transparency log")
+        if type(tree_head.tree_size) is not int or tree_head.tree_size < 1:
+            raise TransparencyPinError("authenticated tree head has an invalid tree size")
+        if not isinstance(tree_head.root_hash, bytes) or len(tree_head.root_hash) != 32:
+            raise TransparencyPinError("authenticated tree head has an invalid root hash")
+        if not isinstance(tree_head.sth_timestamp_utc, str) or not re.fullmatch(
+            r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z", tree_head.sth_timestamp_utc
+        ):
+            raise TransparencyPinError("authenticated tree head has an invalid timestamp")
+        if not isinstance(tree_head.statement_sha256, str) or not _HEX64.fullmatch(
+            tree_head.statement_sha256
+        ):
+            raise TransparencyPinError("authenticated tree head has an invalid statement digest")
 
     @staticmethod
     def _pin_from_head(tree_head: VerifiedTreeHead) -> TransparencyPin:
