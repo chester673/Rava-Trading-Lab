@@ -129,21 +129,26 @@ def create_app(
         # the mutable strategy row or the in-memory HTTP request after persistence.
         try:
             inputs = repository.get_backtest_inputs(backtest_id)
-            persisted = repository.get_backtest(backtest_id)
-            if inputs is None or persisted is None:
-                raise RuntimeError("backtest snapshot unavailable")
-        except (SnapshotIntegrityError, RuntimeError):
+        except SnapshotIntegrityError:
             logger.error("Backtest input snapshot integrity check failed", extra={"backtest_id": backtest_id})
             repository.finish_backtest(backtest_id, error="backtest input snapshot integrity check failed")
             raise HTTPException(
                 status_code=500,
                 detail={"message": "backtest input snapshot integrity check failed", "backtest_id": backtest_id},
             ) from None
+        if inputs is None:
+            raise HTTPException(status_code=500, detail="backtest input snapshot unavailable")
+        try:
+            persisted = repository.get_backtest(backtest_id)
+        except SnapshotIntegrityError:
+            logger.error("Backtest manifest integrity check failed", extra={"backtest_id": backtest_id})
+            raise HTTPException(status_code=500, detail="backtest provenance unavailable") from None
+        if persisted is None:
+            raise HTTPException(status_code=500, detail="backtest result unavailable")
         stored_request = persisted["request"]
         manifest = persisted.get("manifest")
         if not isinstance(manifest, dict) or not isinstance(manifest.get("execution"), dict):
             logger.error("Backtest execution snapshot is unavailable", extra={"backtest_id": backtest_id})
-            repository.finish_backtest(backtest_id, error="backtest execution snapshot unavailable")
             raise HTTPException(
                 status_code=500,
                 detail={"message": "backtest execution snapshot unavailable", "backtest_id": backtest_id},
