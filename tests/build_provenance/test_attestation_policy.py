@@ -273,7 +273,7 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
         trusted_root,
     )
     data = json.loads(report.read_text(encoding="utf-8"))
-    assert data["verification_status"] == "verified_offline_snapshot"
+    assert data["verification_status"] == "verified_offline_historical"
     assert data["attestation_eligibility"] == "historical_offline_only"
     assert data["promotion_authorized"] is False
     assert data["report_schema"] == "rava.attestation-verification-report/v2"
@@ -364,7 +364,7 @@ def test_verification_report_records_verifier_policy_and_evidence(tmp_path: Path
         report,
     )
     data = json.loads(report.read_text(encoding="utf-8"))
-    assert data["verification_status"] == "verified"
+    assert data["verification_status"] == "verified_online"
     assert data["report_schema"] == "rava.attestation-verification-report/v2"
     assert data["attestation_eligibility"] == "online_current"
     assert data["promotion_authorized"] is False
