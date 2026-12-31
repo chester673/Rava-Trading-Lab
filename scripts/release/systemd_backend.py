@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import stat
 import tempfile
 import time
 import urllib.error
@@ -92,12 +93,34 @@ class LinuxSystemdBackend:
     def _load_release_identity(self, release_id: str) -> dict[str, str]:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", release_id):
             raise ValueError("release ID is not a safe directory name")
-        if self.manifest_store_root.is_symlink():
-            raise ValueError("verified manifest store must not be a symlink")
-        manifest_path = self.manifest_store_root / f"{release_id}.json"
-        if manifest_path.is_symlink() or not manifest_path.is_file():
-            raise ValueError("verified release manifest is missing")
-        manifest = parse_json_bytes(manifest_path.read_bytes())
+        directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        try:
+            directory_fd = os.open(self.manifest_store_root, directory_flags)
+        except OSError as exc:
+            raise ValueError("verified manifest store must be opened as a real directory") from exc
+        try:
+            try:
+                descriptor = os.open(f"{release_id}.json", file_flags, dir_fd=directory_fd)
+            except OSError as exc:
+                raise ValueError("verified release manifest must be opened without following symlinks") from exc
+            try:
+                metadata = os.fstat(descriptor)
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise ValueError("verified release manifest must be a regular non-symlink file")
+                if metadata.st_size > 1024 * 1024:
+                    raise ValueError("verified release manifest exceeds the 1 MiB size limit")
+                with os.fdopen(descriptor, "rb") as stream:
+                    descriptor = -1
+                    raw = stream.read(1024 * 1024 + 1)
+                if len(raw) > 1024 * 1024:
+                    raise ValueError("verified release manifest exceeds the 1 MiB size limit")
+            finally:
+                if descriptor >= 0:
+                    os.close(descriptor)
+        finally:
+            os.close(directory_fd)
+        manifest = parse_json_bytes(raw)
         release = manifest.get("release") if isinstance(manifest, dict) else None
         if not isinstance(release, dict) or release.get("release_id") != release_id:
             raise ValueError("verified release manifest identity mismatch")
