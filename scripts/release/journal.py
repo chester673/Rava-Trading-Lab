@@ -278,6 +278,17 @@ class PromotionJournal:
             history.append({"event_type": row["event_type"], "payload": payload, "event_digest": row["event_digest"]})
         return history
 
+    def last_event_digest_for_target(self, target_key: str) -> str | None:
+        row = self.connection.execute(
+            """SELECT e.event_digest
+               FROM promotion_events AS e
+               JOIN promotion_operations AS o ON o.promotion_id=e.promotion_id
+               WHERE o.target_key=?
+               ORDER BY e.event_id DESC LIMIT 1""",
+            (target_key,),
+        ).fetchone()
+        return row["event_digest"] if row is not None else None
+
     def verify_event_chain(self) -> bool:
         previous: str | None = None
         rows = self.connection.execute(
