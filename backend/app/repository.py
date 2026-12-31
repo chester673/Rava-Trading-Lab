@@ -166,6 +166,9 @@ class Repository:
             if row["status"] in {"succeeded", "failed"} and not stored_manifest_digest:
                 raise ValueError("stored finalized manifest digest is missing")
             if stored_manifest_digest is not None:
+                embedded_manifest_digest = manifest["artifacts"]["manifest_sha256"]
+                if embedded_manifest_digest != stored_manifest_digest:
+                    raise ValueError("stored manifest digest binding integrity failure")
                 digest_payload = json.loads(json.dumps(manifest))
                 digest_payload["artifacts"].pop("manifest_sha256", None)
                 if canonical_sha256(digest_payload) != stored_manifest_digest:
