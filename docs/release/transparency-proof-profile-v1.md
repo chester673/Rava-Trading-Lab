@@ -73,6 +73,20 @@ The caller must first validate the checkpoint schema and Ed25519 signature using
 
 No VerifiedTreeHead object by itself proves inclusion or consistency. The complete proof envelope must be checked, and a future aggregate verified result must not be constructible from caller-supplied booleans.
 
+## Durable transparency pin store
+
+The reference pin store is SQLite-backed and stores one pin per configured log. It persists the log ID, tree size, root hash, signed-head timestamp, and signed-statement digest. Its monotonic update rules are:
+
+- Bootstrap is allowed only when no pin exists. The log public key and expected log ID must already be provisioned out of band; a provider response cannot choose them.
+- A smaller tree size is rejected.
+- An equal tree size is accepted only when the root hash is identical. A different root at the same size is treated as log equivocation.
+- A larger tree size is accepted only with a valid RFC 6962 consistency proof from the currently pinned root.
+- The compare-and-update occurs under a SQLite write transaction. SQLite's database locking serializes concurrent processes; commits use synchronous FULL and rollback-journal mode.
+
+The database path must be absolute, its existing path components must not be symlinks, and the containing directory must be private to the deployment service account. The database is restricted to owner read/write permissions. These checks reduce accidental and opportunistic path substitution but do not defend against a hostile process with the same service-account privileges or an attacker able to replace parent directories concurrently. Production deployment must provision and protect the parent directory accordingly. SQLite durability is only as strong as the underlying filesystem and storage device honoring flush requests.
+
+The pin store does not itself authenticate a tree head: callers must supply a `VerifiedTreeHead` produced by the Ed25519 verifier with an independently provisioned log key. Bootstrap remains a controlled trust-on-first-use boundary and must be performed from an independently authenticated initial tree head, not from an untrusted provider response.
+
 ## Implementation status and remaining gates
 
 The current code provides RFC 6962 Merkle leaf/node hashing, inclusion and consistency proof verification, versioned checkpoint-record leaf hashing, and Ed25519 signed tree-head verification. These are primitives, not a complete provider read verifier.
@@ -80,7 +94,7 @@ The current code provides RFC 6962 Merkle leaf/node hashing, inclusion and consi
 Still required before runtime integration:
 - a closed, versioned proof-envelope parser with strict size bounds;
 - one orchestration function that verifies checkpoint, signed tree head, inclusion and pin-relative consistency in the required order;
-- a durable atomic pin store with explicit bootstrap and crash-recovery behavior;
+- proof-envelope parser and orchestration that bind checkpoint inclusion and consistency proofs to the durable pin store;\n- process-concurrency and interrupted-commit tests on supported deployment filesystems;
 - tests for equivocation, stale/replayed heads, malformed proof envelopes, concurrent pin writers, and interrupted persistence;
 - wiring into promote_and_install() before reconcile_checkpoint().
 
