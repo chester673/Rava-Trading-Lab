@@ -89,6 +89,8 @@ def test_systemd_backend_rejects_generic_health_without_release_identity(tmp_pat
         releases_root=releases,
         manifest_store_root=tmp_path / "state" / "manifests",
         identity_env_path=tmp_path / "runtime.env",
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
         command_runner=_runner([]),
         health_probe=lambda url, timeout: {"status": "ok"},
         monotonic=lambda: next(clock_values),
@@ -152,6 +154,8 @@ def test_systemd_backend_reports_start_failure_and_health_failure(tmp_path: Path
         releases_root=releases,
         manifest_store_root=tmp_path / "state" / "manifests",
         identity_env_path=tmp_path / "runtime.env",
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
         command_runner=_runner(calls, start_ok=False),
         health_probe=lambda url, timeout: {
             "status": "ok",
