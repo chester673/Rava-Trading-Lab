@@ -232,7 +232,7 @@ The concrete result types must be closed, versioned data contracts:
 - `CheckpointPublishResult`: exactly one of `COMMITTED`, `ALREADY_COMMITTED`, `CONFLICT`, or `REJECTED`. Both success statuses must include the complete committed record and proof envelope. Conflict/rejection responses must not be interpreted as a committed checkpoint.
 - `OperatorApprovalEvidence`: a separately authenticated, one-use approval bound to the target key, exact sequence, payload digest, and transition type. It is not a bearer token accepted for arbitrary payloads, and it must not be generated solely by the VPS process.
 
-The idempotency key is deterministically derived from `target_key || sequence || payload_sha256` using a versioned domain separator. The provider must recompute it; it must not trust a caller-supplied key that does not match the request. The provider must bind approval evidence to the same tuple and reject reuse for another tuple.
+The idempotency key is the lowercase hexadecimal SHA-256 digest of the following byte sequence: the UTF-8 domain separator `RAVA-CHECKPOINT-IDEMPOTENCY-V1` followed by a NUL byte, UTF-8 target key, a NUL byte, the ASCII decimal sequence, a NUL byte, and the ASCII lowercase hexadecimal payload SHA-256. The payload SHA-256 is computed over RFC 8785 canonical payload bytes. The provider must recompute the key; it must not trust a caller-supplied key that does not match the request. The provider must bind approval evidence to the same tuple and reject reuse for another tuple.
 
 The client state machine must distinguish:
 - `NOT_FOUND` during authorized first-time bootstrap;
