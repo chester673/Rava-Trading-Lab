@@ -233,9 +233,9 @@ def test_trusted_root_report_records_version_and_digest(tmp_path: Path) -> None:
     root = tmp_path / "trusted-root.jsonl"
     root.write_text(
         '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
-        '"tufRoot":{"signed":{"version":42}}}\n'
+        '"tufRoot":{"signed":{"version":42,"expires":"2027-01-31T00:00:00Z"}}}\n'
         '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
-        '"tufRoot":{"signed":{"version":43}}}\n',
+        '"tufRoot":{"signed":{"version":43,"expires":"2027-01-31T00:00:00Z"}}}\n',
         encoding="utf-8",
     )
     metadata = _trusted_root_metadata(root)
@@ -251,10 +251,11 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
     trusted_root = tmp_path / "trusted-root.jsonl"
     trusted_root.write_text(
         '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
-        '"tufRoot":{"signed":{"version":7}}}\n',
+        '"tufRoot":{"signed":{"version":7,"expires":"2027-01-31T00:00:00Z"}}}\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(policy, "_run_verification", lambda *args: result)
+    monkeypatch.setattr(policy, "_gh_cli_version", lambda: "2.108.0")
     report = tmp_path / "report.json"
     verify_artifacts(
         artifacts[SOURCE_NAME],
@@ -266,7 +267,9 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
         trusted_root,
     )
     data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["verification_status"] == "verified_offline_snapshot"
     assert data["trusted_root"]["sha256"] == hashlib.sha256(trusted_root.read_bytes()).hexdigest()
+    assert data["trusted_root"]["freshness_status"] == "unexpired_snapshot"
     assert "cannot detect revocations" in data["offline_trust_limitation"]
     assert "not an independently attested subject" in data["report_trust"]
 
@@ -318,3 +321,59 @@ def test_attestation_policy_rejects_unrecognized_source_dependency_digest_fields
 
     with pytest.raises(ValueError, match="source dependency digest"):
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
+
+
+def test_trusted_root_rejects_expired_tuf_metadata(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+    from scripts.verify_attestation_policy import _trusted_root_metadata
+
+    root = tmp_path / "expired-root.jsonl"
+    root.write_text(
+        '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
+        '"tufRoot":{"signed":{"version":7,"expires":"2026-12-30T00:00:00Z"}}}\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="expired"):
+        _trusted_root_metadata(root, now=datetime(2026, 12, 31, tzinfo=timezone.utc))
+
+
+def test_verification_report_records_verifier_policy_and_evidence(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import scripts.verify_attestation_policy as policy
+
+    result, artifacts = _verification(tmp_path)
+    monkeypatch.setattr(policy, "_run_verification", lambda *args: result)
+    monkeypatch.setattr(policy, "_gh_cli_version", lambda: "2.108.0")
+    report = tmp_path / "online-report.json"
+    verify_artifacts(
+        artifacts[SOURCE_NAME],
+        artifacts[LOCK_NAME],
+        SOURCE_COMMIT,
+        "online",
+        report,
+    )
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["verification_status"] == "verified"
+    assert data["policy"] == {"id": "rava-build-provenance", "version": "1.0.0"}
+    assert data["verifier"]["version"] == "2.108.0"
+    assert data["verifier"]["expected_version"] == "2.108.0"
+    evidence = data["verification_evidence"]
+    assert {item["artifact"] for item in evidence} == {SOURCE_NAME, LOCK_NAME}
+    for item in evidence:
+        assert len(item["certificate_sha256"]) == 64
+        assert item["certificate_issuer"] == "https://token.actions.githubusercontent.com"
+        assert item["verified_timestamps"]
+        assert all(len(ts["evidence_sha256"]) == 64 for ts in item["verified_timestamps"])
+
+
+def test_gh_cli_version_must_match_policy_pin(monkeypatch) -> None:
+    import subprocess
+    import scripts.verify_attestation_policy as policy
+
+    monkeypatch.setattr(
+        policy.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, "gh version 2.107.0\\n", ""),
+    )
+    with pytest.raises(ValueError, match="version mismatch"):
+        policy._gh_cli_version()
