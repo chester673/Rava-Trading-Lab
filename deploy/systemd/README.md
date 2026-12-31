@@ -17,7 +17,7 @@ These files are templates only. They have not been installed or exercised on a r
     data/                       # writable only by rava-runtime
     releases/<release-id>/      # immutable application source
     runtime/<release-id>/       # immutable per-release Python venv
-    state/manifests/<release-id>.json
+    manifests/<release-id>.json
     state/promotion-journal.db
 /run/rava/supervisor.sock
 ```
