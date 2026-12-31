@@ -186,7 +186,9 @@ def verify_transparency_envelope(
             maximum_age_seconds=checkpoint_maximum_age_seconds,
             allowed_clock_skew_seconds=allowed_clock_skew_seconds,
         )
-    except (CheckpointError, TransparencyError, TransparencyPinError) as exc:
+    except TransparencyEnvelopeError:
+        raise
+    except (CheckpointError, TransparencyError, TransparencyPinError, TypeError, ValueError) as exc:
         raise TransparencyEnvelopeError(str(exc)) from exc
 
     return VerifiedTransparencyEnvelope(
