@@ -226,6 +226,8 @@ class TransparencyPinStore:
             if tree_head.tree_size == current.tree_size:
                 if tree_head.root_hash.hex() != current.root_hash:
                     raise TransparencyPinError("transparency log equivocation at a pinned tree size")
+                if not isinstance(consistency_proof, (tuple, list)) or len(consistency_proof) != 0:
+                    raise TransparencyPinError("equal-size tree heads require an empty consistency proof")
                 connection.commit()
                 return current
             if not verify_consistency_proof(
