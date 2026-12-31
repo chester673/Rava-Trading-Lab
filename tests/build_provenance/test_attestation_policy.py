@@ -379,7 +379,7 @@ def test_gh_cli_version_must_match_policy_pin(monkeypatch) -> None:
     monkeypatch.setattr(
         policy.subprocess,
         "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, "gh version 2.107.0\\n", ""),
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, "gh version 2.107.0\n", ""),
     )
     with pytest.raises(ValueError, match="version mismatch"):
         policy._gh_cli_version()
