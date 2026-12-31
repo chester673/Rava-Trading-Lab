@@ -479,6 +479,6 @@ def test_durable_pin_rejects_log_key_change_without_rotation(tmp_path: Path):
     replacement_head = _signed_head(
         replacement_key, 2, merkle_node_hash(old_leaf, appended_leaf)
     )
-    with pytest.raises(TransparencyPinError, match="key changed"):
+    with pytest.raises(TransparencyPinError, match="fingerprint"):
         store.advance(replacement_head, (appended_leaf,))
     assert store.read().tree_size == 1
