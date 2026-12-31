@@ -10,6 +10,7 @@ import os
 import re
 import sqlite3
 import stat
+from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -142,7 +143,7 @@ class TransparencyPinStore:
                 or not isinstance(root_hash, str)
                 or not _HEX64.fullmatch(root_hash)
                 or not isinstance(timestamp, str)
-                or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z", timestamp)
+                or not re.fullmatch(r"\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z", timestamp)
                 or not isinstance(statement_digest, str)
                 or not _HEX64.fullmatch(statement_digest)
             ):
@@ -250,7 +251,7 @@ class TransparencyPinStore:
         if not isinstance(tree_head.root_hash, bytes) or len(tree_head.root_hash) != 32:
             raise TransparencyPinError("authenticated tree head has an invalid root hash")
         if not isinstance(tree_head.sth_timestamp_utc, str) or not re.fullmatch(
-            r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z", tree_head.sth_timestamp_utc
+            r"\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z", tree_head.sth_timestamp_utc
         ):
             raise TransparencyPinError("authenticated tree head has an invalid timestamp")
         if not isinstance(tree_head.statement_sha256, str) or not _HEX64.fullmatch(
