@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,20 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from scripts.release.systemd_backend import LinuxSystemdBackend
+
+
+
+def _write_manifests(root: Path, release_ids: list[str]) -> dict[str, str]:
+    root.mkdir(parents=True, exist_ok=True)
+    commits = {}
+    for index, release_id in enumerate(release_ids, start=1):
+        commit = f"{index:040x}"
+        commits[release_id] = commit
+        (root / f"{release_id}.json").write_text(json.dumps({
+            "schema": "rava.release-manifest/v1",
+            "release": {"release_id": release_id, "source_commit": commit},
+        }), encoding="utf-8")
+    return commits
 
 
 def _runner(calls, *, start_ok: bool = True):
@@ -42,6 +57,8 @@ def test_systemd_backend_switches_active_pointer_atomically_and_checks_health(tm
     health = backend.health_check("release-b")
     assert health["healthy"] is True
     assert health["release_id"] == "release-b"
+    assert f'RAVA_RELEASE_ID="release-b"' in identity_env.read_text(encoding="ascii")
+    assert f'RAVA_SOURCE_COMMIT="{manifests["release-b"]}"' in identity_env.read_text(encoding="ascii")
     assert calls[0][0] == ["/usr/bin/systemctl", "stop", "rava-backend.service"]
     assert calls[1][0] == ["/usr/bin/systemctl", "start", "rava-backend.service"]
     assert not list(active.glob(".current.*.tmp"))
@@ -74,7 +91,11 @@ def test_systemd_backend_rejects_release_symlink_escape_and_invalid_pointer(tmp_
     outside = tmp_path / "outside"
     outside.mkdir()
     (releases / "escape").symlink_to(outside, target_is_directory=True)
-    backend = LinuxSystemdBackend(active_root=active, releases_root=releases)
+    backend = LinuxSystemdBackend(
+        active_root=active, releases_root=releases,
+        manifest_store_root=tmp_path / "manifests",
+        identity_env_path=tmp_path / "etc" / "runtime.env",
+    )
     with pytest.raises(ValueError, match="real directory"):
         backend.switch_active("escape")
     (active / "current").write_text("not a symlink", encoding="utf-8")
@@ -98,9 +119,12 @@ def test_systemd_backend_reports_start_failure_and_health_failure(tmp_path: Path
     (releases / "release-a").mkdir()
     calls = []
     clock_values = iter([0.0, 31.0])
+    manifests = _write_manifests(tmp_path / "manifests", ["release-a"])
     backend = LinuxSystemdBackend(
         active_root=active,
         releases_root=releases,
+        manifest_store_root=tmp_path / "manifests",
+        identity_env_path=tmp_path / "etc" / "runtime.env",
         command_runner=_runner(calls, start_ok=False),
         health_probe=lambda url, timeout: None,
         monotonic=lambda: next(clock_values),
