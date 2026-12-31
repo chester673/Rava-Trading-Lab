@@ -191,7 +191,7 @@ def promote_and_install(
             all(value is not None for value in checkpoint_inputs),
             "an externally signed anti-rollback checkpoint is required for an existing deployment",
         )
-        verify_checkpoint(
+        verified_checkpoint = verify_checkpoint(
             checkpoint_payload,
             checkpoint_signature,
             checkpoint_anchor_public_key_pem,
@@ -199,7 +199,7 @@ def promote_and_install(
             minimum_trust_epoch=checkpoint_minimum_trust_epoch,
             now_utc=now_utc,
         )
-        reconcile_checkpoint(journal, checkpoint_payload)
+        reconcile_checkpoint(journal, verified_checkpoint)
     elif any(value is not None for value in checkpoint_inputs):
         raise ValueError("checkpoint supplied but local journal has no matching deployment head")
 
