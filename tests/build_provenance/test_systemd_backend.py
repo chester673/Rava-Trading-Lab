@@ -207,6 +207,6 @@ def test_systemd_backend_restores_previous_runtime_identity_when_pointer_switch_
 
     assert backend.current_release_id() == "release-a"
     assert identity_env.read_text(encoding="ascii") == (
-        'RAVA_RELEASE_ID="release-a"\\n'
-        f'RAVA_SOURCE_COMMIT="{manifests["release-a"]}"\\n'
+        'RAVA_RELEASE_ID="release-a"\n'
+        f'RAVA_SOURCE_COMMIT="{manifests["release-a"]}"\n'
     )
