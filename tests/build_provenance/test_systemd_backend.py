@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from scripts.release.systemd_backend import LinuxSystemdBackend
 
@@ -74,12 +77,13 @@ def test_systemd_backend_reports_start_failure_and_health_failure(tmp_path: Path
     releases.mkdir()
     (releases / "release-a").mkdir()
     calls = []
+    clock_values = iter([0.0, 31.0])
     backend = LinuxSystemdBackend(
         active_root=active,
         releases_root=releases,
         command_runner=_runner(calls, start_ok=False),
         health_probe=lambda url, timeout: None,
-        monotonic=lambda: 31.0,
+        monotonic=lambda: next(clock_values),
     )
     backend.switch_active("release-a")
     with pytest.raises(RuntimeError, match="failed to start"):
