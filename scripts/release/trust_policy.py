@@ -190,9 +190,11 @@ def verify_promotion_with_policy(
     validate_policy(policy)
     if payload["trust_epoch"] != policy["trust_epoch"]:
         raise ValueError("promotion Trust Epoch does not match current policy")
+    if payload["digests"]["trust_policy_sha256"] != sha256_hex(canonicalize(policy)):
+        raise ValueError("promotion is bound to a different Trust Policy digest")
     if payload["digests"]["verifier_sha256"] not in policy["verifier"]["allowed_binary_sha256"]:
         raise ValueError("promotion verifier digest is not trusted")
-    if payload["digests"]["policy_sha256"] not in policy["verifier"]["allowed_policy_sha256"]:
+    if payload["digests"]["verification_policy_sha256"] not in policy["verifier"]["allowed_policy_sha256"]:
         raise ValueError("promotion verifier policy digest is not trusted")
     target = payload["target"]
     public_raw = authorize_operator_key(policy, payload["key_id"], target, payload["issued_at_utc"])
