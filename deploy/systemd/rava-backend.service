@@ -8,7 +8,7 @@ Type=simple
 User=rava-runtime
 Group=rava-runtime
 WorkingDirectory=/var/lib/rava/active/current
-EnvironmentFile=/etc/rava/runtime.env
+EnvironmentFile=/var/lib/rava/runtime-identity/runtime.env
 EnvironmentFile=-/etc/rava/backend.env
 Environment=RAVA_DB_PATH=/var/lib/rava/data/rava.sqlite3
 ExecStart=/usr/local/lib/rava/run_active_backend.py
