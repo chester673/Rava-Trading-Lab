@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from scripts.release.canonical_json import canonicalize, canonical_sha256
+from scripts.release.canonical_json import canonicalize, canonical_sha256, sha256_hex
 from scripts.release.promotion import validate_payload
 
 TRANSITIONS = {
@@ -304,6 +304,10 @@ class PromotionJournal:
                 "INSERT INTO activation_nonces (nonce, promotion_id, envelope_digest, claimed_at_utc) VALUES (?, ?, ?, ?)",
                 (nonce, promotion_id, envelope_digest, self._now()),
             )
+            self._append_event(promotion_id, "ACTIVATION_NONCE_CLAIMED", {
+                "nonce_sha256": sha256_hex(nonce.encode("ascii")),
+                "envelope_digest": envelope_digest,
+            })
             db.execute("COMMIT")
             return True
         except Exception:
