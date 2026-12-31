@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.release.canonical_json import canonicalize, sha256_hex
 from scripts.release.promotion import sign_payload
 from scripts.release.trust_policy import (
+    VerifiedTrustPolicy,
     authorize_operator_key,
     verify_promotion_with_policy,
     verify_signed_policy,
@@ -194,3 +195,8 @@ def test_promotion_verifier_rejects_unverified_policy_objects() -> None:
     payload, signature = _promotion(verified_policy, private_pem)
     with pytest.raises(ValueError, match="verified against an external Trust Anchor"):
         verify_promotion_with_policy(payload, signature, policy, now_utc=datetime.now(timezone.utc))
+
+
+def test_verified_policy_cannot_be_constructed_without_verification_proof() -> None:
+    with pytest.raises(ValueError, match="must come from verify_signed_policy"):
+        VerifiedTrustPolicy(document={}, sha256="a" * 64, _verification_token=None)
