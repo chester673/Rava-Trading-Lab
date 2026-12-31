@@ -108,6 +108,9 @@ def _write_units(root: Path, config: dict, *, backend_read_write: str = "/var/li
         "[Unit]\nDescription=Backend\nAfter=network.target\n\n"
         "[Service]\nUser=rava-runtime\nGroup=rava-runtime\n"
         f"EnvironmentFile={config['identity_env_path']}\n"
+        "WorkingDirectory=/var/lib/rava/active/current\n"
+        "Environment=RAVA_DB_PATH=/var/lib/rava/data/rava.sqlite3\n"
+        "ExecStart=/usr/local/lib/rava/run_active_backend.py\n"
         "NoNewPrivileges=true\nProtectSystem=strict\n"
         "ReadOnlyPaths=/var/lib/rava/releases /var/lib/rava/active /var/lib/rava/manifests /var/lib/rava/runtime\n"
         f"ReadWritePaths={backend_read_write}\n",
@@ -116,6 +119,8 @@ def _write_units(root: Path, config: dict, *, backend_read_write: str = "/var/li
     (unit_dir / "rava-supervisor.service").write_text(
         "[Unit]\nDescription=Supervisor\nBefore=rava-backend.service\nAfter=local-fs.target\n\n"
         "[Service]\nUser=root\nGroup=root\nNoNewPrivileges=true\nProtectSystem=strict\n"
+        "WorkingDirectory=/usr/local/lib/rava\n"
+        "ExecStart=/usr/bin/python3 -m scripts.release.supervisor_service --config /etc/rava/supervisor.json\n"
         "RuntimeDirectory=rava\nRuntimeDirectoryMode=0750\n"
         "ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /var/lib/rava/runtime-identity /run/rava\n\n"
         "[Install]\nWantedBy=multi-user.target\n",
@@ -402,4 +407,33 @@ def test_preflight_rejects_indirect_backend_enablement(tmp_path: Path, monkeypat
 
     backend_enabled = next(check for check in report["checks"] if check["id"] == "systemd.backend_enabled")
     assert backend_enabled["status"] == "FAIL"
+
+def test_preflight_rejects_configured_backend_and_supervisor_unit_mismatch(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config["unit_name"] = "rava-other.service"
+    config_path = root / "etc/rava/supervisor.json"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    _write_units(root, config)
+    supervisor_unit = root / "etc/systemd/system/rava-supervisor.service"
+    supervisor_unit.write_text(
+        supervisor_unit.read_text(encoding="utf-8").replace(
+            "--config /etc/rava/supervisor.json", "--config /etc/rava/other.json"
+        ),
+        encoding="utf-8",
+    )
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    config_binding = next(check for check in report["checks"] if check["id"] == "config.unit_name")
+    supervisor_binding = next(check for check in report["checks"] if check["id"] == "unit.supervisor_binding")
+    assert config_binding["status"] == "FAIL"
+    assert supervisor_binding["status"] == "FAIL"
 
