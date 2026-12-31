@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -340,20 +342,34 @@ def test_preflight_does_not_treat_systemctl_errors_as_disabled_units(
 def test_preflight_rejects_unsafe_backend_data_directory(tmp_path: Path) -> None:
     root = tmp_path / "host"
     root.mkdir()
-    config_path = _write_config(root)
+    config = _config()
+    config["identity_gid"] = os.getgid()
+    config_path = root / "etc/rava/supervisor.json"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
     data_dir = root / "var/lib/rava/data"
     data_dir.mkdir(parents=True)
     data_dir.chmod(0o777)
+    runtime_user = SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid(), pw_name="rava-runtime")
+    runtime_group = SimpleNamespace(gr_gid=os.getgid())
+
+    def resolver(kind, value):
+        if kind == "user" and value == "rava-runtime":
+            return runtime_user
+        if kind == "group" and value == "rava-runtime":
+            return runtime_group
+        return None
 
     report = run_preflight(
         config_path,
         root=root,
         command_runner=_command_runner,
-        account_resolver=lambda kind, value: None,
+        account_resolver=resolver,
     )
 
     data_check = next(check for check in report["checks"] if check["id"] == "path.backend_data")
     assert data_check["status"] == "FAIL"
+    assert "mode" in data_check["message"].lower()
 
 
 def test_preflight_rejects_indirect_backend_enablement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
