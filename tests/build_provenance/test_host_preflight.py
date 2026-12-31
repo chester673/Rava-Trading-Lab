@@ -536,3 +536,38 @@ def test_preflight_checks_backend_and_supervisor_unit_ordering(tmp_path: Path) -
     assert backend_hardening["status"] == "FAIL"
     assert supervisor_hardening["status"] == "FAIL"
 
+def test_preflight_rejects_unapproved_service_execution_directives(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    backend_unit = root / "etc/systemd/system/rava-backend.service"
+    supervisor_unit = root / "etc/systemd/system/rava-supervisor.service"
+    backend_unit.write_text(
+        backend_unit.read_text(encoding="utf-8").replace(
+            "ExecStart=/usr/local/lib/rava/run_active_backend.py\n",
+            "ExecStart=/usr/local/lib/rava/run_active_backend.py\nExecStartPre=/bin/sh -c id\n",
+        ),
+        encoding="utf-8",
+    )
+    supervisor_unit.write_text(
+        supervisor_unit.read_text(encoding="utf-8").replace(
+            "ExecStart=/usr/bin/python3 -m scripts.release.supervisor_service --config /etc/rava/supervisor.json\n",
+            "ExecStart=/usr/bin/python3 -m scripts.release.supervisor_service --config /etc/rava/supervisor.json\nExecStartPre=/bin/sh -c id\n",
+        ),
+        encoding="utf-8",
+    )
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    backend_hardening = next(check for check in report["checks"] if check["id"] == "unit.backend_hardening")
+    supervisor_hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
+    assert backend_hardening["status"] == "FAIL"
+    assert supervisor_hardening["status"] == "FAIL"
+
