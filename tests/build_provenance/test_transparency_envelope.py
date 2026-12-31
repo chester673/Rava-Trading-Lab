@@ -64,7 +64,7 @@ def _tree_head(private: Ed25519PrivateKey, size: int, root: bytes):
         "sth_timestamp_utc": _NOW.isoformat().replace("+00:00", "Z"),
     }
     signature = private.sign(
-        b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00" + canonicalize(document)
+        b"RAVA-TRANSPARENCY-TREE-HEAD-V1\x00" + canonicalize(document)
     )
     verified = verify_signed_tree_head(
         document,
