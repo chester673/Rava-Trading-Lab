@@ -62,10 +62,12 @@ def prepare_runtime_environment(
         raise ValueError("runtime lock digest does not match approved release")
     _inspect_wheelhouse(wheelhouse)
 
-    runtime_root.mkdir(parents=True, exist_ok=True, mode=0o755)
-    os.chmod(runtime_root, 0o755)
     if runtime_root.is_symlink():
         raise ValueError("runtime root must not be a symlink")
+    runtime_root.mkdir(parents=True, exist_ok=True, mode=0o755)
+    if runtime_root.is_symlink():
+        raise ValueError("runtime root must not be a symlink")
+    os.chmod(runtime_root, 0o755)
     destination = runtime_root / release_id
     if destination.exists() or destination.is_symlink():
         raise ValueError("per-release runtime environment already exists")
