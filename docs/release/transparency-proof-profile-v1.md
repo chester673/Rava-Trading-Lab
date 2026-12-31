@@ -105,7 +105,7 @@ No VerifiedTreeHead object by itself proves inclusion or consistency. The comple
 The reference pin store is SQLite-backed and stores one pin per configured log. It persists the log ID, tree size, root hash, signed-head timestamp, and signed-statement digest. Its monotonic update rules are:
 
 - Bootstrap is allowed only when no pin exists. The log public key and expected log ID must already be provisioned out of band; its DER-SPKI SHA-256 fingerprint is persisted with the pin. A provider response cannot choose them.
-- A different log-key fingerprint is rejected; key rotation requires a separately authenticated transition, which v1 does not implement.\n- A smaller tree size is rejected.
+- A different log-key fingerprint is rejected; key rotation requires a separately authenticated transition, which v1 does not implement.\n- A smaller tree size is rejected, and a larger tree head cannot move its signed timestamp backwards.
 - An equal tree size is accepted only when the root hash is identical. A different root at the same size is treated as log equivocation.
 - A larger tree size is accepted only with a valid RFC 6962 consistency proof from the currently pinned root.
 - The compare-and-update occurs under a SQLite write transaction. SQLite's database locking serializes concurrent processes; commits use synchronous FULL and rollback-journal mode.
