@@ -1,0 +1,250 @@
+"""Durable, monotonic pin storage for authenticated transparency tree heads.
+
+SQLite supplies cross-process writer serialization and transactional commits.
+The containing directory must be private to the deployment service account;
+this module rejects symlinked path components and symlink/non-regular DB files.
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Sequence
+
+from scripts.release.transparency import (
+    TransparencyError,
+    VerifiedTreeHead,
+    verify_consistency_proof,
+)
+
+_SCHEMA_VERSION = 1
+_APPLICATION_ID = 0x52565031  # "RVP1"
+
+
+class TransparencyPinError(ValueError):
+    """The durable transparency pin is missing, unsafe, or non-monotonic."""
+
+
+@dataclass(frozen=True)
+class TransparencyPin:
+    log_id: str
+    tree_size: int
+    root_hash: str
+    sth_timestamp_utc: str
+    statement_sha256: str
+
+
+class TransparencyPinStore:
+    """SQLite-backed pin store; the database path must be absolute."""
+
+    def __init__(self, database_path: str | os.PathLike[str], *, expected_log_id: str):
+        path = Path(database_path)
+        if not path.is_absolute():
+            raise TransparencyPinError("transparency pin database path must be absolute")
+        if not isinstance(expected_log_id, str) or not expected_log_id or len(expected_log_id) > 128:
+            raise TransparencyPinError("expected transparency log ID is invalid")
+        self.path = path
+        self.expected_log_id = expected_log_id
+        self._validate_path(allow_missing_file=True)
+        self._initialize()
+
+    def _validate_path(self, *, allow_missing_file: bool) -> None:
+        # Check every existing component without resolving through symlinks.
+        for component in reversed((self.path, *self.path.parents)):
+            try:
+                info = component.lstat()
+            except FileNotFoundError:
+                if component == self.path and allow_missing_file:
+                    continue
+                raise TransparencyPinError("transparency pin path component does not exist")
+            except OSError as exc:
+                raise TransparencyPinError("cannot inspect transparency pin path") from exc
+            if stat.S_ISLNK(info.st_mode):
+                raise TransparencyPinError("symlinks are forbidden in the transparency pin path")
+            if component == self.path:
+                if not stat.S_ISREG(info.st_mode):
+                    raise TransparencyPinError("transparency pin database must be a regular file")
+                if info.st_mode & 0o022:
+                    raise TransparencyPinError("transparency pin database must not be group/world writable")
+            elif not stat.S_ISDIR(info.st_mode):
+                raise TransparencyPinError("transparency pin parent components must be directories")
+
+    def _connect(self) -> sqlite3.Connection:
+        self._validate_path(allow_missing_file=True)
+        try:
+            connection = sqlite3.connect(self.path, timeout=10.0, isolation_level=None)
+            connection.execute("PRAGMA busy_timeout=10000")
+            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute("PRAGMA trusted_schema=OFF")
+            return connection
+        except (OSError, sqlite3.Error) as exc:
+            raise TransparencyPinError("cannot open durable transparency pin database") from exc
+
+    def _initialize(self) -> None:
+        connection = self._connect()
+        try:
+            connection.execute("PRAGMA journal_mode=DELETE")
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS transparency_pin_meta "
+                "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), schema_version INTEGER NOT NULL)"
+            )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS transparency_pin "
+                "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), log_id TEXT NOT NULL, "
+                "tree_size INTEGER NOT NULL CHECK(tree_size > 0), root_hash TEXT NOT NULL, "
+                "sth_timestamp_utc TEXT NOT NULL, statement_sha256 TEXT NOT NULL)"
+            )
+            meta = connection.execute(
+                "SELECT schema_version FROM transparency_pin_meta WHERE singleton=1"
+            ).fetchone()
+            if meta is None:
+                connection.execute(
+                    "INSERT INTO transparency_pin_meta(singleton, schema_version) VALUES(1, ?)",
+                    (_SCHEMA_VERSION,),
+                )
+            elif meta[0] != _SCHEMA_VERSION:
+                raise TransparencyPinError("unsupported transparency pin database schema")
+            application_id = connection.execute("PRAGMA application_id").fetchone()[0]
+            if application_id not in (0, _APPLICATION_ID):
+                raise TransparencyPinError("database belongs to another application")
+            connection.execute(f"PRAGMA application_id={_APPLICATION_ID}")
+            connection.commit()
+        except (sqlite3.Error, OSError) as exc:
+            connection.rollback()
+            raise TransparencyPinError("cannot initialize transparency pin database") from exc
+        finally:
+            connection.close()
+        self._validate_path(allow_missing_file=False)
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError as exc:
+            raise TransparencyPinError("cannot restrict transparency pin database permissions") from exc
+
+    @staticmethod
+    def _to_pin(row: tuple[object, ...] | None) -> TransparencyPin | None:
+        if row is None:
+            return None
+        try:
+            log_id, tree_size, root_hash, timestamp, statement_digest = row
+            if (
+                not isinstance(log_id, str)
+                or type(tree_size) is not int
+                or tree_size < 1
+                or not isinstance(root_hash, str)
+                or len(root_hash) != 64
+                or not isinstance(timestamp, str)
+                or not isinstance(statement_digest, str)
+                or len(statement_digest) != 64
+            ):
+                raise ValueError
+            return TransparencyPin(log_id, tree_size, root_hash, timestamp, statement_digest)
+        except (TypeError, ValueError) as exc:
+            raise TransparencyPinError("stored transparency pin is malformed") from exc
+
+    def read(self) -> TransparencyPin | None:
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT log_id, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
+                "FROM transparency_pin WHERE singleton=1"
+            ).fetchone()
+            pin = self._to_pin(row)
+            if pin is not None and pin.log_id != self.expected_log_id:
+                raise TransparencyPinError("stored transparency pin belongs to a different log")
+            return pin
+        except sqlite3.Error as exc:
+            raise TransparencyPinError("cannot read durable transparency pin") from exc
+        finally:
+            connection.close()
+
+    def bootstrap(self, tree_head: VerifiedTreeHead) -> TransparencyPin:
+        """Install the first pin only; caller must provision the log key out of band."""
+        self._validate_head(tree_head)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT log_id, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
+                "FROM transparency_pin WHERE singleton=1"
+            ).fetchone()
+            if row is not None:
+                raise TransparencyPinError("transparency pin is already initialized")
+            connection.execute(
+                "INSERT INTO transparency_pin VALUES(1, ?, ?, ?, ?, ?)",
+                (tree_head.log_id, tree_head.tree_size, tree_head.root_hash.hex(),
+                 tree_head.sth_timestamp_utc, tree_head.statement_sha256),
+            )
+            connection.commit()
+            return self._pin_from_head(tree_head)
+        except (sqlite3.Error, OSError) as exc:
+            connection.rollback()
+            raise TransparencyPinError("cannot durably bootstrap transparency pin") from exc
+        finally:
+            connection.close()
+
+    def advance(
+        self,
+        tree_head: VerifiedTreeHead,
+        consistency_proof: Sequence[bytes],
+    ) -> TransparencyPin:
+        """Advance only to a non-regressing, consistency-proven signed tree head."""
+        self._validate_head(tree_head)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT log_id, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
+                "FROM transparency_pin WHERE singleton=1"
+            ).fetchone()
+            current = self._to_pin(row)
+            if current is None:
+                raise TransparencyPinError("transparency pin must be bootstrapped out of band first")
+            if current.log_id != self.expected_log_id:
+                raise TransparencyPinError("stored transparency pin belongs to a different log")
+            if tree_head.tree_size < current.tree_size:
+                raise TransparencyPinError("transparency tree size rollback detected")
+            if tree_head.tree_size == current.tree_size:
+                if tree_head.root_hash.hex() != current.root_hash:
+                    raise TransparencyPinError("transparency log equivocation at a pinned tree size")
+                connection.commit()
+                return current
+            if not verify_consistency_proof(
+                old_tree_size=current.tree_size,
+                new_tree_size=tree_head.tree_size,
+                old_root=bytes.fromhex(current.root_hash),
+                new_root=tree_head.root_hash,
+                proof=consistency_proof,
+            ):
+                raise TransparencyPinError("transparency tree-head consistency proof is invalid")
+            connection.execute(
+                "UPDATE transparency_pin SET log_id=?, tree_size=?, root_hash=?, "
+                "sth_timestamp_utc=?, statement_sha256=? WHERE singleton=1",
+                (tree_head.log_id, tree_head.tree_size, tree_head.root_hash.hex(),
+                 tree_head.sth_timestamp_utc, tree_head.statement_sha256),
+            )
+            connection.commit()
+            return self._pin_from_head(tree_head)
+        except (sqlite3.Error, OSError) as exc:
+            connection.rollback()
+            raise TransparencyPinError("cannot durably advance transparency pin") from exc
+        finally:
+            connection.close()
+
+    def _validate_head(self, tree_head: VerifiedTreeHead) -> None:
+        if not isinstance(tree_head, VerifiedTreeHead):
+            raise TransparencyPinError("tree head must be authenticated by verify_signed_tree_head")
+        if tree_head.log_id != self.expected_log_id:
+            raise TransparencyPinError("tree head belongs to a different transparency log")
+
+    @staticmethod
+    def _pin_from_head(tree_head: VerifiedTreeHead) -> TransparencyPin:
+        return TransparencyPin(
+            tree_head.log_id,
+            tree_head.tree_size,
+            tree_head.root_hash.hex(),
+            tree_head.sth_timestamp_utc,
+            tree_head.statement_sha256,
+        )
