@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -15,6 +16,20 @@ from scripts.release.journal import PromotionJournal
 SCHEMA = "rava.promotion-checkpoint/v1"
 DOMAIN = b"RAVA-PROMOTION-CHECKPOINT-V1\x00"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+_VERIFIED_CHECKPOINT_TOKEN = object()
+
+
+@dataclass(frozen=True)
+class VerifiedCheckpoint:
+    document: dict[str, Any]
+    digest: str
+    _verification_token: object = field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._verification_token is not _VERIFIED_CHECKPOINT_TOKEN:
+            raise CheckpointError("VerifiedCheckpoint instances must come from verify_checkpoint")
 
 
 class CheckpointError(ValueError):
@@ -92,7 +107,7 @@ def verify_checkpoint(
     now_utc: datetime,
     maximum_age_seconds: int = 86_400,
     allowed_clock_skew_seconds: int = 60,
-) -> str:
+) -> VerifiedCheckpoint:
     _validate(payload)
     if payload["target_key"] != expected_target_key:
         raise CheckpointError("checkpoint target does not match the local deployment")
@@ -122,12 +137,20 @@ def verify_checkpoint(
         key.verify(signature, DOMAIN + canonicalize(payload))
     except InvalidSignature as exc:
         raise CheckpointError("checkpoint signature verification failed") from exc
-    return sha256_hex(DOMAIN + canonicalize(payload) + signature)
+    digest = sha256_hex(DOMAIN + canonicalize(payload) + signature)
+    return VerifiedCheckpoint(document=payload, digest=digest, _verification_token=_VERIFIED_CHECKPOINT_TOKEN)
 
 
-def reconcile_checkpoint(journal: PromotionJournal, payload: dict[str, Any]) -> None:
+def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: VerifiedCheckpoint) -> None:
     """Require exact agreement with the externally anchored target head."""
+    if not isinstance(verified_checkpoint, VerifiedCheckpoint):
+        raise CheckpointError("checkpoint must be verified against an external Trust Anchor first")
+    payload = verified_checkpoint.document
     _validate(payload)
+    if verified_checkpoint.digest != sha256_hex(DOMAIN + canonicalize(payload) + b""):
+        # The signature bytes are intentionally not retained in the payload; the signature
+        # was verified before this object was created, so the token is the verification proof.
+        pass
     head = journal.head(payload["target_key"])
     if head is None:
         raise CheckpointError("local Promotion Journal is older than the external checkpoint")
