@@ -235,6 +235,10 @@ def test_end_to_end_promotion_verifies_and_installs_before_runtime_validation(tm
         assert result.status == "runtime_validated"
         assert result.release_path is not None
         assert (result.release_path / "app.py").is_file()
+        stored_manifest = tmp_path / "state" / "manifests" / "release-flow-test.json"
+        assert stored_manifest.is_file()
+        assert stored_manifest.read_bytes() == data["manifest_path"].read_bytes()
+        assert stored_manifest.stat().st_mode & 0o777 == 0o444
         assert journal.operation(data["payload"]["promotion_id"])["state"] == "RUNTIME_VALIDATED"
 
 
