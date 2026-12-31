@@ -348,8 +348,36 @@ def run_preflight(
             _check(checks, "path.backend_env", "FAIL", f"backend environment file must be root:{runtime_group.gr_gid} mode 0640; found {env_meta.st_uid}:{env_meta.st_gid} mode {stat.S_IMODE(env_meta.st_mode):04o}", path=str(backend_env))
         else:
             _check(checks, "path.backend_env", "PASS", "backend environment file ownership and mode are safe", path=str(backend_env))
+        if not env_ok and "does not exist" in env_message:
+            _check(checks, "path.backend_env_content", "WARN", "optional backend environment file is absent")
+        elif env_ok:
+            try:
+                if backend_env.stat().st_size > 65_536:
+                    raise ValueError("backend environment file exceeds 64 KiB")
+                env_lines = backend_env.read_text(encoding="utf-8").splitlines()
+                overrides = []
+                for line in env_lines:
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith(("#", ";")):
+                        continue
+                    key = stripped.split("=", 1)[0].strip()
+                    if key.startswith("export "):
+                        key = key[7:].strip()
+                    if key == "RAVA_DB_PATH":
+                        overrides.append(key)
+                if overrides:
+                    _check(checks, "path.backend_env_content", "FAIL",
+                           "backend.env must not override the protected RAVA_DB_PATH setting")
+                else:
+                    _check(checks, "path.backend_env_content", "PASS",
+                           "backend.env does not override the protected database path")
+            except (OSError, UnicodeError, ValueError) as exc:
+                _check(checks, "path.backend_env_content", "FAIL", f"cannot safely inspect backend.env: {exc}")
+        else:
+            _check(checks, "path.backend_env_content", "FAIL", env_message)
     except ValueError as exc:
         _check(checks, "path.backend_env", "FAIL", str(exc))
+        _check(checks, "path.backend_env_content", "FAIL", str(exc))
 
     try:
         backend_data = _host_path("/var/lib/rava/data", root)
