@@ -170,10 +170,15 @@ def test_journal_rejects_second_successor_while_first_is_unresolved(tmp_path: Pa
         "key_id": "operator-key",
         "algorithm": "Ed25519",
     }
-    # The first accepted successor remains unresolved; a second chain advance is forbidden.
-    journal.transition(current["promotion_id"], "RECOVERY_REQUIRED") if current["state"] == "ACTIVE" else None
+    # The first successor is accepted but remains unresolved; a second chain advance is forbidden.
+    journal.accept(successor, "7" * 64)
+    second = dict(successor)
+    second["promotion_id"] = str(uuid.uuid4())
+    second["sequence"] += 1
+    second["release_id"] = "release-after-pending"
+    second["previous_envelope_sha256"] = "7" * 64
     with pytest.raises(ValueError, match="previous promotion must be completed"):
-        journal.accept(successor, "8" * 64)
+        journal.accept(second, "8" * 64)
     journal.close()
 
 
