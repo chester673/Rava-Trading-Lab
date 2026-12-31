@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from scripts.release.canonical_json import canonicalize, canonical_sha256, sha256_hex
+from scripts.release.canonical_json import canonicalize, canonical_sha256, parse_json_bytes, sha256_hex
 from scripts.release.promotion import validate_payload
 
 TRANSITIONS = {
@@ -377,22 +377,38 @@ class PromotionJournal:
     def verify_event_chain(self) -> bool:
         previous: str | None = None
         rows = self.connection.execute(
-            "SELECT event_payload, previous_event_digest, event_digest FROM promotion_events ORDER BY event_id"
+            """SELECT promotion_id, event_type, recorded_at_utc, event_payload,
+                      previous_event_digest, event_digest
+               FROM promotion_events ORDER BY event_id"""
         ).fetchall()
         for row in rows:
             if row["previous_event_digest"] != previous:
                 return False
             try:
-                payload = json.loads(bytes(row["event_payload"]).decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
+                raw = bytes(row["event_payload"])
+                payload = parse_json_bytes(raw)
+            except (TypeError, ValueError, UnicodeDecodeError):
+                return False
+            if not isinstance(payload, dict) or set(payload) != {
+                "promotion_id", "event_type", "recorded_at_utc",
+                "details", "previous_event_digest",
+            }:
                 return False
             if (
-                payload.get("previous_event_digest") != previous
-                or payload.get("event_type") is None
-                or payload.get("promotion_id") is None
+                payload["promotion_id"] != row["promotion_id"]
+                or payload["event_type"] != row["event_type"]
+                or payload["recorded_at_utc"] != row["recorded_at_utc"]
+                or not isinstance(payload["promotion_id"], str)
+                or not isinstance(payload["event_type"], str)
+                or not isinstance(payload["recorded_at_utc"], str)
+                or not isinstance(payload["details"], dict)
+                or payload["previous_event_digest"] != previous
             ):
                 return False
-            if canonical_sha256(payload) != row["event_digest"]:
+            if canonicalize(payload) != raw:
                 return False
-            previous = row["event_digest"]
+            digest = row["event_digest"]
+            if not isinstance(digest, str) or canonical_sha256(payload) != digest:
+                return False
+            previous = digest
         return True
