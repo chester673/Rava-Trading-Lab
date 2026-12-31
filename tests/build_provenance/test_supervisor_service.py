@@ -65,7 +65,7 @@ def test_systemd_backend_unit_is_not_enabled_for_unconditional_boot() -> None:
     supervisor_unit = (ROOT / "deploy/systemd/rava-supervisor.service").read_text(encoding="utf-8")
 
     assert "[Install]" not in backend_unit
-    assert "EnvironmentFile=/etc/rava/runtime.env" in backend_unit
+    assert "EnvironmentFile=/var/lib/rava/runtime-identity/runtime.env" in backend_unit
     assert "User=rava-runtime" in backend_unit
     assert "NoNewPrivileges=true" in backend_unit
     assert "[Install]" in supervisor_unit
