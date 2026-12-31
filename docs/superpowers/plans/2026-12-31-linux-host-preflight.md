@@ -79,6 +79,6 @@
 
 - TDD RED: initial test collection failed because scripts.release.host_preflight did not exist; expected missing-feature failure observed.
 - TDD GREEN: initial implementation reached 430 passing tests; subsequent security-policy regressions were demonstrated by focused CI failures and corrected.
-- Final CI on the implementation branch: 436 passed, 1 pre-existing Starlette/httpx deprecation warning; Strategy Specification validation passed.
-- No real host commands were run against a target VPS. Unit command behavior was verified with injected read-only command fakes.
+- Final CI on the implementation branch: 442 passed, 1 pre-existing Starlette/httpx deprecation warning; Strategy Specification validation passed.
+- No real host commands were run against a target VPS. Unit command behavior was verified with injected read-only command fakes. Tests cover symlinked journal rejection, path overlap, drop-in rejection, backend data isolation, static/indirect/unknown systemd states, CLI JSON/exit behavior, and the strict read-only command allow-list.
 - The branch remains a Draft PR and is not a production deployment authorization.
