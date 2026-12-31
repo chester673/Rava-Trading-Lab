@@ -93,6 +93,11 @@ def test_journal_requires_contiguous_chain_and_previous_digest(tmp_path: Path) -
         wrong_link = _payload(sequence=2, previous="f" * 64)
         with pytest.raises(PromotionConflict, match="previous envelope"):
             journal.accept(wrong_link, _signed(wrong_link))
+        for state in (
+            "STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED",
+            "RUNTIME_VALIDATED", "ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVE",
+        ):
+            journal.transition(first["promotion_id"], state)
         second = _payload(sequence=2, previous=first_digest)
         assert journal.accept(second, _signed(second)) == "accepted"
 
