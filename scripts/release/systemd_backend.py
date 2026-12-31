@@ -64,7 +64,7 @@ class LinuxSystemdBackend:
         self.releases_root = releases_root
         self.unit_name = unit_name
         self.health_url = health_url
-        self.manifest_store_root = manifest_store_root or (active_root.parent / "state" / "manifests")
+        self.manifest_store_root = manifest_store_root or (active_root.parent / "manifests")
         self.identity_env_path = identity_env_path
         self.identity_gid = identity_gid
         self.command_runner = command_runner
