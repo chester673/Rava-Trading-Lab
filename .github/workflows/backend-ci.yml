@@ -1,0 +1,96 @@
+name: Backend Reproducibility CI
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "strategy-spec/**"
+      - "contracts/**"
+      - "tests/backend/**"
+      - "tests/strategy_spec/**"
+      - "requirements-dev.txt"
+      - ".github/requirements-lock-toolchain-py312.lock"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "strategy-spec/**"
+      - "contracts/**"
+      - "tests/backend/**"
+      - "tests/strategy_spec/**"
+      - "requirements-dev.txt"
+      - ".github/requirements-lock-toolchain-py312.lock"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  backend-reproducibility:
+    name: backend-reproducibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.16"
+          check-latest: false
+
+      - name: Install hash-verified dependency lock toolchain
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: \
+            -r .github/requirements-lock-toolchain-py312.lock
+
+      - name: Verify pinned lock toolchain
+        run: |
+          test "$(python -m pip --version | awk '{print $2}')" = "26.3.1"
+          test "$(pip-compile --version | awk '{print $3}')" = "7.7.0"
+          python -m pip check
+
+      # requirements-dev.txt is a range-based input on this branch, not a
+      # committed lock. Resolve a per-run lock with hashes, then install only
+      # artifacts whose hashes match that generated lock. This is not a
+      # time-independent dependency snapshot; it is hash-verified per run.
+      - name: Resolve hash-verified development dependency lock
+        run: |
+          pip-compile \
+            --resolver=backtracking \
+            --generate-hashes \
+            --strip-extras \
+            --output-file="${RUNNER_TEMP}/requirements-py312-dev.lock" \
+            requirements-dev.txt
+
+      - name: Install development dependencies from generated lock
+        run: |
+          python -m pip install \
+            --require-hashes --only-binary=:all: \
+            -r "${RUNNER_TEMP}/requirements-py312-dev.lock"
+          python -m pip check
+
+      - name: Run focused backend tests
+        run: python -m pytest -q tests/backend
+
+      - name: Run complete test suite
+        run: python -m pytest -q
+
+      - name: Validate Strategy Specification
+        run: python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
+
+      - name: Compile Python sources
+        run: python -m compileall -q backend strategy-spec
+
+      - name: Check patch whitespace
+        run: git diff --check
