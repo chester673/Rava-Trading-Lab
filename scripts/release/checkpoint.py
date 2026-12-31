@@ -185,8 +185,15 @@ def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: Verifie
         rollback_event = journal.event_digest_for(anchored_operation["promotion_id"], "ROLLBACK_COMPLETED")
         if rollback_event != payload["last_event_digest"]:
             raise CheckpointError("checkpoint rollback event does not match the anchored promotion")
-        prior = journal.operation_at(payload["target_key"], payload["sequence"] - 1)
-        if prior is None or prior["release_id"] != payload["active_release_id"]:
+        activation_requests = [
+            event["payload"].get("details", {})
+            for event in journal.event_history(anchored_operation["promotion_id"])
+            if event["event_type"] == "ACTIVATION_REQUESTED"
+        ]
+        if (
+            len(activation_requests) != 1
+            or activation_requests[0].get("expected_previous_release_id") != payload["active_release_id"]
+        ):
             raise CheckpointError("checkpoint does not identify the preserved previous release")
 
     if head["last_sequence"] == payload["sequence"]:
