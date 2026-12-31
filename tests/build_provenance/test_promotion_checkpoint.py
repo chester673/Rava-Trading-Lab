@@ -18,6 +18,7 @@ from scripts.release.checkpoint import (
     VerifiedCheckpoint,
     create_checkpoint,
     reconcile_checkpoint,
+    require_checkpoint_allows_promotion,
     verify_checkpoint,
 )
 from scripts.release.journal import PromotionJournal
@@ -98,6 +99,12 @@ def test_signed_checkpoint_verifies_and_matches_local_journal(tmp_path: Path) ->
     )
     assert len(verified.digest) == 64
     reconcile_checkpoint(journal, verified)
+    with pytest.raises(
+        CheckpointError, match="refreshed before accepting a different promotion"
+    ):
+        require_checkpoint_allows_promotion(journal, verified, str(uuid.uuid4()))
+    # Retrying the same completed rollback remains idempotently recognizable.
+    require_checkpoint_allows_promotion(journal, verified, promotion_id)
     journal.close()
 
 
