@@ -994,5 +994,6 @@ def test_get_backtest_rejects_rehashed_manifest_with_broken_bindings(
             (rfc8785.dumps(manifest).decode("utf-8"), created.json()["id"]),
         )
 
-    with pytest.raises(Exception, match=""):
+    from backend.app.repository import SnapshotIntegrityError
+    with pytest.raises(SnapshotIntegrityError, match="manifest binding mismatch"):
         repository.get_backtest(created.json()["id"])
