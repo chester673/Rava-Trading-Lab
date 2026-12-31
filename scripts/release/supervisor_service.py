@@ -49,7 +49,7 @@ def validate_config(value: Any) -> dict[str, Any]:
     unit_name = value["unit_name"]
     if (
         not isinstance(unit_name, str)
-        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}\\.service", unit_name)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}\.service", unit_name)
     ):
         raise ValueError("unit_name must be a safe systemd service name")
     health_url = value["health_url"]
