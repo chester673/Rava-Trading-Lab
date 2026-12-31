@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import base64
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -125,12 +125,20 @@ def validate_policy(policy: Any) -> None:
             raise ValueError(f"{name} contains duplicate digests")
 
 
+_VERIFIED_POLICY_TOKEN = object()
+
+
 @dataclass(frozen=True)
 class VerifiedTrustPolicy:
     """Trust Policy whose canonical bytes passed an external Trust Anchor signature check."""
 
     document: dict[str, Any]
     sha256: str
+    _verification_token: object = field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._verification_token is not _VERIFIED_POLICY_TOKEN:
+            raise ValueError("VerifiedTrustPolicy instances must come from verify_signed_policy")
 
 
 def verify_signed_policy(
@@ -159,7 +167,7 @@ def verify_signed_policy(
         anchor.verify(signature, DOMAIN + canonical)
     except InvalidSignature as exc:
         raise ValueError("Trust Policy signature verification failed") from exc
-    return VerifiedTrustPolicy(document=policy, sha256=sha256_hex(canonical))
+    return VerifiedTrustPolicy(document=policy, sha256=sha256_hex(canonical), _verification_token=_VERIFIED_POLICY_TOKEN)
 
 
 def authorize_operator_key(
