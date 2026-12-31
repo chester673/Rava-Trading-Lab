@@ -227,7 +227,7 @@ def verify_signed_tree_head(
         or document["log_id"] != expected_log_id
     ):
         raise TransparencyError("tree-head log identity does not match the pinned log")
-    if type(document["tree_size"]) is not int or document["tree_size"] < 1:
+    if type(document["tree_size"]) is not int or not 1 <= document["tree_size"] <= (2**64 - 1):
         raise TransparencyError("tree-head size must be a positive integer")
     root_hex = document["root_hash"]
     if not isinstance(root_hex, str) or not _HEX64.fullmatch(root_hex):
@@ -248,7 +248,7 @@ def verify_signed_tree_head(
         or allowed_clock_skew_seconds < 0
     ):
         raise TransparencyError("tree-head freshness policy is invalid")
-    if now_utc.tzinfo is None or now_utc.utcoffset() is None:
+    if not isinstance(now_utc, datetime) or now_utc.tzinfo is None or now_utc.utcoffset() is None:
         raise TransparencyError("tree-head verification requires a timezone-aware clock")
     now = now_utc.astimezone(timezone.utc)
     if issued > now + timedelta(seconds=allowed_clock_skew_seconds):
