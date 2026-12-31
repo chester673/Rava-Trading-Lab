@@ -1,0 +1,62 @@
+# Release Promotion v1 — Operator Runbook
+
+## Scope and safety boundary
+
+This runbook describes the current reference implementation on the feature branch. It is not an authorization to deploy. The repository does not yet provide a production-ready installer CLI, authenticated Installer-to-Supervisor IPC, a provisioned systemd unit, or a production checkpoint service.
+
+Never run a promotion against a real trading environment until every production gate in this document is satisfied and independently reviewed. The current branch has not been merged into `main`, and no production release has been created.
+
+## Required trust material
+
+Keep these trust domains separate:
+
+- **Attestation Trust Root:** used by the provenance verifier to validate GitHub build attestations.
+- **Promotion Trust Anchor:** public key pinned by the installer to verify the signed Trust Policy.
+- **Operator signing key:** private Ed25519 key used to sign a Promotion Envelope. It must remain outside CI and the application backend, preferably in an HSM or OS-protected operator device.
+- **Checkpoint signing key:** independently controlled key used to sign the external anti-rollback checkpoint. Do not reuse the Operator key.
+
+The installer must receive only public verification material. Never place private signing keys in the repository, release archive, CI variables, backend environment, or VPS filesystem.
+
+## Promotion sequence
+
+1. Build the source archive and runtime lock using the approved provenance workflow on its permitted release ref.
+2. Verify the attestation online with the pinned verifier and application-owned policy. Preserve the bundle, Trusted Root snapshot, verifier identity/version, policy digest, certificate identity and timestamp evidence.
+3. Build the canonical Release Manifest and independently verify its exact file set and digests.
+4. Verify the Trust Policy against the pinned Promotion Trust Anchor. Check the policy trust epoch and the Operator key's status, validity interval, repository scope and target scope.
+5. Construct and sign the Promotion Envelope offline. Confirm the target, sequence, previous-envelope digest and all artifact/report/verifier/policy digests before signing.
+6. Transfer only the signed envelope, detached signature, manifest, verified evidence, and release archive to the trusted installer boundary.
+7. Before installation, verify all bindings and freshness. Reject offline-historical attestation reports for production promotion.
+8. For an existing deployment, reconcile the local journal with a fresh externally signed checkpoint before accepting the next sequence.
+9. Install into a new immutable release directory, verify the extracted tree against the manifest, and run runtime validation.
+10. Send a one-time authenticated activation request to the trusted Supervisor. The Supervisor drains the previous service, atomically switches the active pointer, starts the candidate and checks health.
+11. Confirm the journal reaches `ACTIVE`. If activation is interrupted, inspect the Supervisor's actual active pointer and health; use the conservative recovery path. Never blindly repeat a switch.
+12. After successful activation, have the independent checkpoint signer issue and durably store a new checkpoint reflecting the new journal head and active release.
+
+## Rollback and recovery
+
+- Do not delete the previous release until the candidate is confirmed healthy and the retention policy permits removal.
+- If candidate startup or health validation fails, restore the previous active pointer, restart the previous service and verify its health before recording `ROLLBACK_COMPLETED`.
+- If neither candidate nor previous release can be proven healthy, leave the operation in `RECOVERY_REQUIRED` and require operator intervention. Do not attempt automatic repeated restarts.
+- Preserve the journal database, WAL files, event evidence, signed checkpoint, envelope and verification bundle for investigation.
+- A local SQLite journal is not an anti-rollback trust anchor. Restoring an old disk snapshot can restore old local state; only an independent checkpoint service/medium or hardware monotonic state can detect that rollback.
+- If the external checkpoint is unavailable, stale, has a lower trust epoch, or disagrees with the local journal, fail closed. Do not bypass the checkpoint gate to recover availability.
+
+## Pre-production gates
+
+- [ ] Trust Anchor and Operator key provisioned and independently backed up under separate custody.
+- [ ] Checkpoint signer and independent durable checkpoint storage provisioned.
+- [ ] Authenticated local IPC implemented, including Linux peer-credential checks and one-time request replay protection.
+- [ ] Immutable per-release virtual environment built from a hash-verified offline wheelhouse.
+- [ ] Root-owned systemd unit and bootstrap launcher provisioned and reviewed.
+- [ ] Runtime health endpoint proves the running release identity, not only generic process liveness.
+- [ ] Installer and Supervisor filesystem ownership, permissions and symlink boundaries tested on the target host.
+- [ ] Crash/power-loss fault injection completed on the actual target filesystem.
+- [ ] SQLite WAL recovery and backup/restore tested.
+- [ ] Windows deployment contract implemented and tested separately.
+- [ ] Independent security review completed.
+- [ ] All CI checks for the exact release commit completed successfully.
+- [ ] Explicit operator approval recorded for the specific release and target.
+
+## Current implementation limitations
+
+The Python modules are reference contracts and testable building blocks. They do not establish secure key custody, remote checkpoint availability, authenticated IPC, real-host systemd hardening, universal filesystem crash consistency, or a production-ready deployment process. CI passing is necessary but does not close those operational security gates.
