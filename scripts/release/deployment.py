@@ -51,9 +51,10 @@ def _require_host_preflight() -> dict[str, Any]:
 
     observed = {"pass": 0, "warn": 0, "fail": 0}
     for check in checks:
-        if not isinstance(check, dict) or check.get("status") not in {"PASS", "WARN", "FAIL"}:
+        status = check.get("status") if isinstance(check, dict) else None
+        if not isinstance(status, str) or status not in {"PASS", "WARN", "FAIL"}:
             raise HostPreflightFailed(report, "host preflight report contains a malformed check")
-        observed[check["status"].lower()] += 1
+        observed[status.lower()] += 1
 
     for key, count in summary.items():
         if type(count) is not int or count < 0 or count != observed[key]:
