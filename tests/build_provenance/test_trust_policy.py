@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts.release.canonical_json import canonicalize
+from scripts.release.canonical_json import canonicalize, sha256_hex
 from scripts.release.promotion import sign_payload
 from scripts.release.trust_policy import (
     authorize_operator_key,
@@ -83,7 +83,7 @@ def _policy(raw_public: bytes) -> dict:
 
 def _promotion(policy: dict, private_pem: bytes) -> tuple[dict, bytes]:
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    policy_digest = "e" * 64
+    policy_digest = sha256_hex(canonicalize(policy))
     payload = {
         "schema": "rava.promotion-envelope/v1",
         "promotion_id": str(uuid.uuid4()),
