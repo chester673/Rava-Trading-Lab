@@ -425,6 +425,23 @@ def test_durable_pin_requires_private_parent_directory(tmp_path: Path):
         TransparencyPinStore(public_parent / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256="a" * 64)
 
 
+def test_durable_pin_rejects_writable_non_sticky_ancestor(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+
+    writable_ancestor = tmp_path / "writable-ancestor"
+    private_parent = writable_ancestor / "private-parent"
+    private_parent.mkdir(parents=True)
+    writable_ancestor.chmod(0o777)
+    private_parent.chmod(0o700)
+
+    with pytest.raises(TransparencyPinError, match="ancestor directory"):
+        TransparencyPinStore(
+            private_parent / "pin.sqlite3",
+            expected_log_id="rava-test-log",
+            expected_log_key_sha256="a" * 64,
+        )
+
+
 def test_durable_pin_rejects_root_mutation_after_tree_head_verification(tmp_path: Path):
     from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
     private = Ed25519PrivateKey.generate()
