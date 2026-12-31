@@ -194,6 +194,34 @@ def test_activation_request_schema_and_nonce_rebinding_are_rejected(tmp_path: Pa
     journal.close()
 
 
+def test_activation_ipc_binds_recovery_to_journaled_previous_release(tmp_path: Path) -> None:
+    journal, payload, digest = _accepted_operation(tmp_path / "journal.db")
+    journal.transition(payload["promotion_id"], "ACTIVATION_REQUESTED", details={
+        "expected_previous_release_id": "release-old",
+        "candidate_release_id": "release-new",
+    })
+    journal.transition(payload["promotion_id"], "ACTIVATING")
+    backend = FakeBackend()
+    backend.current = "release-new"
+    server = UnixActivationServer(
+        socket_path=tmp_path / "run" / "supervisor.sock",
+        allowed_uids={__import__("os").getuid()},
+        journal=journal,
+        backend=backend,
+    )
+    server.bind()
+    tampered = _request(payload, digest)
+    tampered["expected_previous_release_id"] = "release-attacker"
+    rejected = _send(server, tampered)
+    assert rejected["status"] == "rejected"
+    assert journal.operation(payload["promotion_id"])["state"] == "ACTIVATING"
+    recovered = _send(server, _request(payload, digest))
+    assert recovered["status"] == "active_confirmed"
+    assert journal.operation(payload["promotion_id"])["state"] == "ACTIVE"
+    server.close()
+    journal.close()
+
+
 def test_activation_ipc_reconciles_interrupted_activation_after_restart(tmp_path: Path) -> None:
     journal, payload, digest = _accepted_operation(tmp_path / "journal.db")
     journal.transition(payload["promotion_id"], "ACTIVATION_REQUESTED", details={
