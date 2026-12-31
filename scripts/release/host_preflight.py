@@ -106,12 +106,16 @@ def _inspect_path(path: Path, *, expect: str) -> tuple[bool, str, os.stat_result
         return False, f"path is not a directory: {path}", metadata
     if expect == "file" and not stat.S_ISREG(metadata.st_mode):
         return False, f"path is not a regular file: {path}", metadata
+    if expect == "socket" and not stat.S_ISSOCK(metadata.st_mode):
+        return False, f"path is not a Unix socket: {path}", metadata
     return True, "path exists with the expected type and no symlink components", metadata
 
 
 def _parse_unit(path: Path) -> dict[str, dict[str, list[str]]]:
     sections: dict[str, dict[str, list[str]]] = {}
     section: str | None = None
+    if path.stat().st_size > 262_144:
+        raise ValueError(f"systemd unit file exceeds 256 KiB: {path}")
     for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith(("#", ";")):
@@ -177,7 +181,7 @@ def run_preflight(
         return _report(checks)
     try:
         config = _load_config(Path(config_path))
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, RecursionError) as exc:
         _check(checks, "config.schema", "FAIL", f"Supervisor configuration is invalid: {exc}")
         return _report(checks)
     _check(checks, "config.schema", "PASS", "Supervisor configuration passed strict schema validation")
@@ -209,7 +213,62 @@ def run_preflight(
         except ValueError as exc:
             _check(checks, f"path.{name}", "FAIL", str(exc), configured_path=configured_path)
             continue
-        ok, message, metadata = _inspect_path(mapped, expect=expected)
+        ok, message, metadata = _inspect_path(mapped, expect=expected)    
+    try:
+        journal_path = _host_path(config["journal_path"], root)
+        ok, message, metadata = _inspect_path(journal_path, expect="file")
+        if not ok and "does not exist" in message:
+            _check(checks, "path.journal_file", "WARN", "Supervisor will create the promotion journal on first start", path=str(journal_path))
+        elif ok and metadata is not None and (
+            metadata.st_uid != 0 or metadata.st_gid != 0 or stat.S_IMODE(metadata.st_mode) != 0o600
+        ):
+            _check(checks, "path.journal_file", "FAIL", "journal database must be root:root mode 0600", path=str(journal_path))
+        else:
+            _check(checks, "path.journal_file", "PASS" if ok else "FAIL", message, path=str(journal_path))
+    except ValueError as exc:
+        _check(checks, "path.journal_file", "FAIL", str(exc))
+
+    try:
+        socket_path = _host_path(config["socket_path"], root)
+        ok, message, metadata = _inspect_path(socket_path, expect="socket")
+        if not ok and "does not exist" in message:
+            _check(checks, "path.socket", "WARN", "Supervisor will create the IPC socket on first start", path=str(socket_path))
+        elif ok and metadata is not None and (
+            metadata.st_uid != 0
+            or metadata.st_gid not in (0, config["socket_gid"])
+            or stat.S_IMODE(metadata.st_mode) != 0o660
+        ):
+            _check(checks, "path.socket", "FAIL", "existing IPC socket must be root-owned, socket-group-owned and mode 0660", path=str(socket_path))
+        elif ok:
+            _check(checks, "path.socket", "WARN", "IPC socket already exists; preflight did not connect to or remove it", path=str(socket_path))
+        else:
+            _check(checks, "path.socket", "FAIL", message, path=str(socket_path))
+    except ValueError as exc:
+        _check(checks, "path.socket", "FAIL", str(exc))
+
+    try:
+        separated_paths = {
+            "socket_parent": _host_path(str(Path(config["socket_path"]).parent), root),
+            "journal_parent": _host_path(str(Path(config["journal_path"]).parent), root),
+            "active_root": _host_path(config["active_root"], root),
+            "releases_root": _host_path(config["releases_root"], root),
+            "manifest_store_root": _host_path(config["manifest_store_root"], root),
+            "identity_dir": _host_path(str(Path(config["identity_env_path"]).parent), root),
+        }
+        names = list(separated_paths)
+        overlaps = []
+        for index, left_name in enumerate(names):
+            for right_name in names[index + 1:]:
+                left = separated_paths[left_name]
+                right = separated_paths[right_name]
+                if left == right or left.is_relative_to(right) or right.is_relative_to(left):
+                    overlaps.append(f"{left_name} overlaps {right_name}")
+        _check(checks, "path.separation", "FAIL" if overlaps else "PASS",
+               "; ".join(overlaps) if overlaps else "privilege-boundary paths are distinct and non-overlapping")
+    except ValueError as exc:
+        _check(checks, "path.separation", "FAIL", str(exc))
+
+
         if ok and metadata is not None and expected == "directory":
             mode = stat.S_IMODE(metadata.st_mode)
             expected_gid = config["socket_gid"] if name == "socket_parent" else 0
@@ -279,13 +338,18 @@ def run_preflight(
             raise ValueError("rava-installer group GID must equal socket_gid")
         if installer_user.pw_uid not in config["allowed_installer_uids"]:
             raise ValueError("allowed_installer_uids must include the rava-installer UID")
+        if installer_user.pw_gid != installer_group.gr_gid and installer_user.pw_name not in installer_group.gr_mem:
+            raise ValueError("rava-installer must belong to the configured socket group")
         control_user = resolver("user", "rava-control")
         control_group = resolver("group", "rava-control")
         if control_user is None or control_group is None:
             raise KeyError("rava-control account or group is missing")
         for uid in config["allowed_installer_uids"]:
-            if resolver("user", uid) is None:
+            allowed_user = resolver("user", uid)
+            if allowed_user is None:
                 raise KeyError(f"installer UID {uid} does not exist")
+            if allowed_user.pw_gid != installer_group.gr_gid and allowed_user.pw_name not in installer_group.gr_mem:
+                raise ValueError(f"allowed installer UID {uid} is not a member of the socket group")
         _check(checks, "account.installer", "PASS", "installer/control accounts, groups and configured IDs resolve")
     except (KeyError, LookupError, OSError, AttributeError, ValueError) as exc:
         _check(checks, "account.installer", "FAIL", f"installer identity validation failed: {exc}")
@@ -294,6 +358,45 @@ def run_preflight(
         "backend": _host_path("/etc/systemd/system/rava-backend.service", root),
         "supervisor": _host_path("/etc/systemd/system/rava-supervisor.service", root),
     }
+    dropin_roots = (
+        "/etc/systemd/system",
+        "/run/systemd/system",
+        "/usr/local/lib/systemd/system",
+        "/usr/lib/systemd/system",
+        "/etc/systemd/system.control",
+        "/run/systemd/system.control",
+    )
+    dropin_findings: list[str] = []
+    for base in dropin_roots:
+        try:
+            base_path = _host_path(base, root)
+        except ValueError as exc:
+            dropin_findings.append(str(exc))
+            continue
+        if not base_path.exists():
+            continue
+        base_ok, base_message, _ = _inspect_path(base_path, expect="directory")
+        if not base_ok:
+            dropin_findings.append(f"unsafe systemd unit search path {base}: {base_message}")
+            continue
+        for unit_name in (BACKEND_UNIT, SUPERVISOR_UNIT):
+            dropin_dir = base_path / f"{unit_name}.d"
+            try:
+                dropin_meta = dropin_dir.lstat()
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                dropin_findings.append(f"cannot inspect {dropin_dir}: {exc}")
+                continue
+            if not stat.S_ISDIR(dropin_meta.st_mode):
+                dropin_findings.append(f"systemd drop-in path is not a real directory: {dropin_dir}")
+                continue
+            for entry in dropin_dir.iterdir():
+                if entry.name.endswith(".conf"):
+                    dropin_findings.append(f"unreviewed systemd drop-in exists: {entry}")
+    _check(checks, "unit.dropins", "FAIL" if dropin_findings else "PASS",
+           "; ".join(dropin_findings) if dropin_findings else "no systemd drop-in overrides were found")
+
     units: dict[str, dict[str, dict[str, list[str]]]] = {}
     for key, path in unit_paths.items():
         try:
@@ -401,7 +504,7 @@ def run_preflight(
                 continue
             if state in enabled_states or (not state and returncode == 0):
                 enabled = True
-            elif state in disabled_states or returncode == 1:
+            elif state in disabled_states:
                 enabled = False
             else:
                 _check(checks, f"systemd.{key}_enabled", "WARN",
