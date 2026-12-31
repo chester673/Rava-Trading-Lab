@@ -48,6 +48,7 @@ class VerifiedTransparencyEnvelope:
     checkpoint: VerifiedCheckpoint = field(repr=False)
     tree_head: VerifiedTreeHead = field(repr=False)
     pin: TransparencyPin
+    pin_store: TransparencyPinStore = field(repr=False, compare=False)
     leaf_index: int
     _token: object = field(repr=False, compare=False)
 
@@ -201,9 +202,21 @@ def verify_transparency_envelope(
         checkpoint=verified_checkpoint,
         tree_head=verified_tree_head,
         pin=pin,
+        pin_store=pin_store,
         leaf_index=leaf_index,
         _token=_VERIFIED_ENVELOPE_TOKEN,
     )
+
+
+def _assert_envelope_pin_is_current(verified_envelope: VerifiedTransparencyEnvelope) -> None:
+    try:
+        current_pin = verified_envelope.pin_store.read()
+    except TransparencyPinError as exc:
+        raise TransparencyEnvelopeError("cannot confirm the current transparency pin") from exc
+    if current_pin != verified_envelope.pin:
+        raise TransparencyEnvelopeError(
+            "verified transparency envelope is no longer bound to the current durable pin"
+        )
 
 
 def reconcile_transparency_checkpoint(
@@ -217,6 +230,7 @@ def reconcile_transparency_checkpoint(
     """Apply freshness and Journal reconciliation only to opaque verified evidence."""
     if not isinstance(verified_envelope, VerifiedTransparencyEnvelope):
         raise TransparencyEnvelopeError("a verified transparency envelope is required")
+    _assert_envelope_pin_is_current(verified_envelope)
     validate_checkpoint_freshness(
         verified_envelope.checkpoint,
         now_utc=now_utc,
