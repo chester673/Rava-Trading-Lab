@@ -62,7 +62,8 @@ def prepare_runtime_environment(
         raise ValueError("runtime lock digest does not match approved release")
     _inspect_wheelhouse(wheelhouse)
 
-    runtime_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    runtime_root.mkdir(parents=True, exist_ok=True, mode=0o755)
+    os.chmod(runtime_root, 0o755)
     if runtime_root.is_symlink():
         raise ValueError("runtime root must not be a symlink")
     destination = runtime_root / release_id
@@ -116,7 +117,7 @@ def prepare_runtime_environment(
         run([str(python), "-m", "pip", "check"])
         inventory = run([str(python), "-m", "pip", "list", "--format=json"])
         _verify_installed_versions(runtime_lock_path, inventory.stdout or "")
-        os.chmod(staging, 0o550)
+        os.chmod(staging, 0o555)
         os.replace(staging, destination)
         directory_fd = os.open(runtime_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         try:
