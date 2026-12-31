@@ -155,6 +155,14 @@ A provider implementation is not acceptable until automated tests demonstrate:
 - Treating local SQLite state as an independent anti-rollback authority.
 - Declaring production readiness before real-provider and destination-host tests.
 
+## Current enforcement status — production gate
+
+The current `scripts/release/release_flow.py::promote_and_install()` integration accepts only the checkpoint payload, checkpoint signature, and checkpoint Trust Anchor public key. It invokes `verify_checkpoint()`, `reconcile_checkpoint()`, and `require_checkpoint_allows_promotion()`, but it does not accept or verify a `TransparencyProofEnvelope`, does not verify an inclusion or consistency proof, and does not persist a monotonic log-head pin.
+
+Accordingly, the current runtime path verifies checkpoint authenticity, target, trust epoch, freshness, and local Journal reconciliation, but it does **not** enforce the transparency-based anti-rollback requirement specified below. A valid older signed checkpoint may still be replayed within its freshness window if it satisfies the existing local one-successor recovery rule. This is not a claim that the current runtime is compromised; it is a precise limit on the anti-rollback guarantee.
+
+Until a proof verifier and durable pin store are integrated ahead of Journal reconciliation, the current path MUST NOT be described or approved as providing strong provider-history anti-rollback. Production promotion MUST remain gated on that integration and its acceptance tests. A future integration should pass a typed, proof-verified checkpoint result into the core flow rather than a caller-controlled boolean such as `proof_verified=True`.
+
 ## Transparency proof profile (design requirement)
 
 The monotonicity requirement above is not satisfied by `provider_version`, an object-store generation, a hash chain returned by the same mutable provider, or a signed checkpoint alone. Before a production adapter is accepted, its read response must carry a verifiable transparency proof or a response from a separately trusted monotonic witness.
