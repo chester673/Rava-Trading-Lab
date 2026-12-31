@@ -306,7 +306,7 @@ def test_verified_envelope_is_invalidated_when_durable_pin_advances(tmp_path: Pa
     )
 
     appended_leaf = merkle_leaf_hash(b"later-log-entry")
-    later_document, later_signature, later_head = _tree_head(
+    _later_document, _later_signature, later_head = _tree_head(
         log_private, 2, merkle_node_hash(leaf, appended_leaf)
     )
     store.advance(later_head, (appended_leaf,))
