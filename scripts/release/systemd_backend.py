@@ -213,8 +213,8 @@ class LinuxSystemdBackend:
         else:
             previous = self._load_release_identity(previous_release_id)
             expected_previous_identity = (
-                f'RAVA_RELEASE_ID="{previous["release_id"]}"\\n'
-                f'RAVA_SOURCE_COMMIT="{previous["source_commit"]}"\\n'
+                f'RAVA_RELEASE_ID="{previous["release_id"]}"\n'
+                f'RAVA_SOURCE_COMMIT="{previous["source_commit"]}"\n'
             ).encode("ascii")
             if previous_identity is None:
                 # Recover the EnvironmentFile from the already verified manifest
