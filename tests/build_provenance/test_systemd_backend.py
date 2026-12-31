@@ -52,7 +52,7 @@ def test_systemd_backend_rejects_generic_health_without_release_identity(tmp_pat
     releases = tmp_path / "releases"
     releases.mkdir()
     (releases / "release-a").mkdir()
-    clock_values = iter([0.0, 31.0])
+    clock_values = iter([0.0, 0.0, 31.0])
     backend = LinuxSystemdBackend(
         active_root=active,
         releases_root=releases,
