@@ -151,16 +151,42 @@ def validate_runtime(
             raise ValueError("candidate runtime package inventory failed")
         _verify_installed_versions(runtime_lock_path, installed_packages.stdout or "")
 
-        health_code = (
-            "import sys; "
-            "sys.path.insert(0, sys.argv[1]); "
-            "from fastapi.testclient import TestClient; "
-            "from backend.app.main import app; "
-            "client = TestClient(app); "
-            "response = client.get('/health'); "
-            "assert response.status_code == 200 and response.json() == {'status': 'ok'}; "
-            "print('RAVA_RUNTIME_HEALTH_OK')"
-        )
+        health_code = """
+import asyncio
+import json
+import sys
+sys.path.insert(0, sys.argv[1])
+from backend.app.main import app
+
+async def validate_health():
+    messages = []
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+    async def send(message):
+        messages.append(message)
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/health",
+        "raw_path": b"/health",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"127.0.0.1")],
+        "client": ("127.0.0.1", 12345),
+        "server": ("127.0.0.1", 8000),
+    }
+    await app(scope, receive, send)
+    status = next(item["status"] for item in messages if item["type"] == "http.response.start")
+    body = b"".join(item.get("body", b"") for item in messages if item["type"] == "http.response.body")
+    response = json.loads(body.decode("utf-8"))
+    assert status == 200 and response.get("status") == "ok"
+
+asyncio.run(validate_health())
+print("RAVA_RUNTIME_HEALTH_OK")
+"""
         health = command_runner(
             [str(resolved_python), "-I", "-c", health_code, str(release_root)],
             cwd=release_root,
