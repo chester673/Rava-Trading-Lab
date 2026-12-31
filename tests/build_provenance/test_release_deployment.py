@@ -92,10 +92,22 @@ def _install_result(promotion_id: str):
 
 
 def _preflight_report(*, warn=0, fail=0):
+    checks = [
+        {"id": f"pass-{index}", "status": "PASS", "message": "fixture pass"}
+        for index in range(4)
+    ]
+    checks.extend(
+        {"id": f"warn-{index}", "status": "WARN", "message": "fixture warning"}
+        for index in range(warn)
+    )
+    checks.extend(
+        {"id": f"fail-{index}", "status": "FAIL", "message": "fixture failure"}
+        for index in range(fail)
+    )
     return {
         "schema": "rava.host-preflight/v1",
         "summary": {"pass": 4, "warn": warn, "fail": fail},
-        "checks": [],
+        "checks": checks,
     }
 
 
@@ -196,7 +208,7 @@ def test_host_preflight_failure_blocks_install_before_any_deployment_side_effect
     journal, promotion_id = _journal(tmp_path / "journal.db", "RUNTIME_VALIDATED")
     report = {
         "schema": "rava.host-preflight/v1",
-        "summary": {"pass": 4, "warn": 1, "fail": 1},
+        "summary": {"pass": 0, "warn": 0, "fail": 1},
         "checks": [{"id": "identity.file", "status": "FAIL", "message": "wrong owner"}],
     }
     monkeypatch.setattr(deployment, "run_preflight", lambda path: report, raising=False)
