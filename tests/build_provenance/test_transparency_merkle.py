@@ -649,7 +649,7 @@ def test_pin_lock_serializes_protected_operation_against_separate_process(tmp_pa
         "sth_timestamp_utc": "2026-12-31T00:00:00Z",
     }
     signature = private.sign(
-        b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00" + canonicalize(document)
+        b"RAVA-TRANSPARENCY-TREE-HEAD-V1\x00" + canonicalize(document)
     )
     proof = (second_leaf,)
     child_started = context.Event()
