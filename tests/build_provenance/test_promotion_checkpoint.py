@@ -186,6 +186,7 @@ def test_checkpoint_signer_refuses_corrupt_local_event_chain(tmp_path: Path) -> 
     journal, target_key = _active_journal(tmp_path / "journal.db")
     private_pem, _ = _pem_pair()
     now = datetime.now(timezone.utc).replace(microsecond=0)
+    journal.connection.execute("DROP TRIGGER promotion_events_no_update")
     journal.connection.execute(
         "UPDATE promotion_events SET event_payload=? WHERE event_id=(SELECT MIN(event_id) FROM promotion_events)",
         (b"{}",),
