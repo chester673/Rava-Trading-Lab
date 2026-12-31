@@ -154,3 +154,50 @@ A provider implementation is not acceptable until automated tests demonstrate:
 - Automatically rolling back a healthy active release because an external service is temporarily unavailable.
 - Treating local SQLite state as an independent anti-rollback authority.
 - Declaring production readiness before real-provider and destination-host tests.
+
+## Transparency proof profile (design requirement)
+
+The monotonicity requirement above is not satisfied by `provider_version`, an object-store generation, a hash chain returned by the same mutable provider, or a signed checkpoint alone. Before a production adapter is accepted, its read response must carry a verifiable transparency proof or a response from a separately trusted monotonic witness.
+
+For a transparency-log profile, the minimum response envelope is:
+
+- `log_id`: stable identifier for the independently pinned log.
+- `tree_size`: positive integer identifying the exact log tree.
+- `root_hash`: 32-byte SHA-256 Merkle root, encoded as lowercase hexadecimal.
+- `sth_timestamp_utc`: canonical UTC timestamp covered by the signed tree head.
+- `sth_signature`: Ed25519 signature by the separately provisioned log key over the domain-separated canonical tree-head statement containing exactly `log_id`, `tree_size`, `root_hash` and `sth_timestamp_utc`.
+- `leaf_index` and `inclusion_proof`: the leaf position and Merkle inclusion path for the exact checkpoint record digest.
+- `consistency_proof`: the Merkle consistency path from the client's previously pinned tree head to the returned tree head. It is required whenever the returned `tree_size` is greater than the pinned size.
+
+The log leaf must commit to the complete checkpoint record, including the signed payload, checkpoint signature, target key, and record digest. The leaf encoding and hash construction must be canonical and versioned; use domain-separated leaf and node hashes (for example, RFC 6962-style `SHA256(0x00 || leaf)` and `SHA256(0x01 || left || right)`). A proof for only the payload, without binding the checkpoint signature and target, is insufficient.
+
+### Client verification and pin update
+
+The client MUST perform these steps in order:
+
+1. Validate the response schema, configured `log_id`, target identity, checkpoint signature, and record digest.
+2. Verify the signed tree head using the separately provisioned log public key and the exact domain-separated canonical tree-head statement.
+3. Verify that the checkpoint record leaf is included at `leaf_index` in the stated `tree_size` and `root_hash`.
+4. Compare the returned tree head with the locally persisted pin. Reject a smaller tree size. For an equal tree size, require an identical root hash. For a larger tree size, verify the consistency proof from the pinned head before accepting it.
+5. Persist the new verified pin atomically and durably before treating the returned checkpoint as the current external head. A crash during pin update must leave either the old valid pin or the new fully verified pin, never a partially written state.
+6. Only after these checks, run the existing checkpoint freshness and Promotion Journal reconciliation checks.
+
+The first pin is a trust bootstrap, not an ordinary update. It requires an independently authenticated out-of-band log identity, public key and initial tree head. A provider response must never be allowed to introduce or rotate the log key by itself. Log-key rotation requires an independently authenticated transition that is monotonic and auditable.
+
+### Operational limits
+
+A local pin cannot detect rollback if an attacker can restore both the provider and the client's persisted pin to an earlier snapshot. The deployment must therefore choose one of: (a) a remote witness that remembers the latest accepted tree head independently, (b) hardware-backed monotonic state, or (c) an explicit acceptance that rollback after coordinated snapshot restoration is outside the protection claim. The first implementation must state which option is used; it must not advertise unconditional anti-rollback protection.
+
+A log that signs tree heads but does not provide consistency proofs is not sufficient. A provider-controlled log key and provider-controlled history, without an independent witness or independently pinned checkpoint, do not provide protection against a malicious provider presenting split views.
+
+### Additional acceptance tests
+
+11. Reject a tree head signed by an unpinned or rotated log key.
+12. Reject an invalid inclusion proof or a leaf that binds a different record digest.
+13. Reject a smaller tree size and an equal-size/different-root response.
+14. Reject a larger tree head with an invalid consistency proof.
+15. Accept a larger tree head only after consistency verification and durable pin update.
+16. Recover safely from interruption during pin persistence.
+17. Reject two different signed tree heads for the same log and tree size (equivocation), and surface this as a security event.
+18. Demonstrate the documented behavior when both remote history and local pin are restored from an older snapshot.
+
