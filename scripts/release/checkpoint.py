@@ -147,10 +147,6 @@ def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: Verifie
         raise CheckpointError("checkpoint must be verified against an external Trust Anchor first")
     payload = verified_checkpoint.document
     _validate(payload)
-    if verified_checkpoint.digest != sha256_hex(DOMAIN + canonicalize(payload) + b""):
-        # The signature bytes are intentionally not retained in the payload; the signature
-        # was verified before this object was created, so the token is the verification proof.
-        pass
     head = journal.head(payload["target_key"])
     if head is None:
         raise CheckpointError("local Promotion Journal is older than the external checkpoint")
