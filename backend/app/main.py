@@ -113,7 +113,7 @@ def create_app(
                 timeframe=market["timeframe"],
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise HTTPException(status_code=422, detail="invalid market data") from None
+            raise HTTPException(status_code=422, detail={"message": "invalid market data"}) from None
         try:
             manifest_context = build_manifest_context(strategy["specification"], payload)
             backtest_id = repository.create_backtest_with_snapshots(
@@ -124,7 +124,7 @@ def create_app(
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="strategy not found") from exc
         except (KeyError, TypeError, ValueError) as exc:
-            raise HTTPException(status_code=422, detail="backtest provenance inputs are invalid") from None
+            raise HTTPException(status_code=422, detail={"message": "backtest provenance inputs are invalid"}) from None
         # Re-read the committed snapshot and request. Engine execution must not use
         # the mutable strategy row or the in-memory HTTP request after persistence.
         try:
