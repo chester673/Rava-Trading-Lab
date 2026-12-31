@@ -5,6 +5,7 @@ import hashlib
 import os
 import tempfile
 import shutil
+import stat
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -30,9 +31,23 @@ class ReleaseInstallResult:
 def _store_verified_manifest(releases_root: Path, release_id: str, manifest_bytes: bytes) -> Path:
     manifest_root = releases_root.parent / "manifests"
     manifest_root.mkdir(parents=True, exist_ok=True, mode=0o755)
-    os.chmod(manifest_root, 0o755)
-    if manifest_root.is_symlink():
-        raise ValueError("verified manifest store must not be a symlink")
+    try:
+        metadata = manifest_root.lstat()
+    except OSError as exc:
+        raise ValueError("verified manifest store cannot be inspected safely") from exc
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise ValueError("verified manifest store must be a real directory")
+    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        directory_fd = os.open(manifest_root, directory_flags)
+    except OSError as exc:
+        raise ValueError("verified manifest store cannot be opened without following links") from exc
+    try:
+        if not stat.S_ISDIR(os.fstat(directory_fd).st_mode):
+            raise ValueError("verified manifest store must be a real directory")
+        os.fchmod(directory_fd, 0o755)
+    finally:
+        os.close(directory_fd)
     destination = manifest_root / f"{release_id}.json"
     if destination.is_symlink():
         raise ValueError("verified manifest destination must not be a symlink")
