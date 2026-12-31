@@ -853,3 +853,80 @@ def test_health_reports_runtime_release_identity(monkeypatch, tmp_path):
         "release_id": "release-health-test",
         "source_commit": "0123456789abcdef0123456789abcdef01234567",
     }
+
+
+def test_backtest_rejects_client_supplied_provenance_fields(tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+        "engine_tree_sha256": "a" * 64,
+        "manifest": {"client_claim": True},
+    })
+    assert response.status_code == 422
+
+
+def test_engine_receives_effective_execution_snapshot_from_persisted_manifest(
+    monkeypatch, tmp_path
+):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    observed = {}
+
+    def capture_report(specification, **kwargs):
+        observed.update(kwargs)
+        return {"report_version": "execution-snapshot-test", "result": {"ok": True}}
+
+    monkeypatch.setattr("backend.app.main.run_report", capture_report)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    assert observed["execution_inputs"] == response.json()["manifest"]["execution"]
+
+
+def test_unexpected_engine_exception_is_not_written_to_logs(monkeypatch, tmp_path, caplog):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("password=journal-secret filesystem=/private/rava")
+
+    monkeypatch.setattr("backend.app.main.run_report", explode)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 500
+    assert "journal-secret" not in caplog.text
+    assert "/private/rava" not in caplog.text
+
+
+def test_get_backtest_returns_generic_error_when_manifest_integrity_fails(tmp_path):
+    from fastapi.testclient import TestClient
+
+    api = TestClient(create_app(str(tmp_path / "backend.sqlite3")), raise_server_exceptions=False)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    created = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    }).json()
+    repository = api.app.state.repository
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET manifest_json = ? WHERE id = ?",
+            ("{}", created["id"]),
+        )
+    response = api.get(f"/api/v1/backtests/{created['id']}")
+    assert response.status_code == 500
+    assert response.json()["detail"] == "backtest provenance unavailable"
