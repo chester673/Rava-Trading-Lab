@@ -10,8 +10,8 @@ import os
 import re
 import sqlite3
 import stat
-from datetime import datetime
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Sequence
 
@@ -74,7 +74,7 @@ class TransparencyPinStore:
                     raise TransparencyPinError("transparency pin database must not be group/world writable")
             elif not stat.S_ISDIR(info.st_mode):
                 raise TransparencyPinError("transparency pin parent components must be directories")
-            elif component == self.path.parent and info.st_mode & 0o022:
+            elif component == self.path.parent and info.st_mode & 0o077:
                 raise TransparencyPinError("transparency pin parent directory must not be group/world writable")
 
     def _connect(self) -> sqlite3.Connection:
@@ -147,6 +147,7 @@ class TransparencyPinStore:
                 or not _HEX64.fullmatch(statement_digest)
             ):
                 raise ValueError
+            datetime.fromisoformat(timestamp[:-1] + "+00:00")
             return TransparencyPin(log_id, tree_size, root_hash, timestamp, statement_digest)
         except (TypeError, ValueError) as exc:
             raise TransparencyPinError("stored transparency pin is malformed") from exc
@@ -253,6 +254,10 @@ class TransparencyPinStore:
             r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", tree_head.sth_timestamp_utc
         ):
             raise TransparencyPinError("authenticated tree head has an invalid timestamp")
+        try:
+            datetime.fromisoformat(tree_head.sth_timestamp_utc[:-1] + "+00:00")
+        except ValueError as exc:
+            raise TransparencyPinError("authenticated tree head has an invalid timestamp") from exc
         if not isinstance(tree_head.statement_sha256, str) or not _HEX64.fullmatch(
             tree_head.statement_sha256
         ):
