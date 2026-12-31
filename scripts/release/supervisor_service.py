@@ -5,10 +5,13 @@ import argparse
 import json
 import logging
 import os
+import re
 import signal
+import stat
 from pathlib import Path
 from threading import Event
 from typing import Any
+from urllib.parse import urlsplit
 
 from scripts.release.activation_ipc import UnixActivationServer
 from scripts.release.journal import PromotionJournal
@@ -43,19 +46,59 @@ def validate_config(value: Any) -> dict[str, Any]:
         raise ValueError("identity_gid must be a non-negative integer")
     if type(value["drain_timeout_seconds"]) is not int or not 1 <= value["drain_timeout_seconds"] <= 600:
         raise ValueError("drain_timeout_seconds is outside the allowed range")
-    if not isinstance(value["unit_name"], str) or not value["unit_name"].endswith(".service"):
-        raise ValueError("unit_name must identify a systemd service")
-    if not isinstance(value["health_url"], str) or not value["health_url"].startswith("http://127.0.0.1:"):
+    unit_name = value["unit_name"]
+    if (
+        not isinstance(unit_name, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}\\.service", unit_name)
+    ):
+        raise ValueError("unit_name must be a safe systemd service name")
+    health_url = value["health_url"]
+    try:
+        parsed_health_url = urlsplit(health_url) if isinstance(health_url, str) else None
+        health_port = parsed_health_url.port if parsed_health_url is not None else None
+    except ValueError as exc:
+        raise ValueError("health_url must be loopback HTTP") from exc
+    if (
+        parsed_health_url is None
+        or parsed_health_url.scheme != "http"
+        or parsed_health_url.hostname != "127.0.0.1"
+        or health_port is None
+        or not 1 <= health_port <= 65535
+        or parsed_health_url.username is not None
+        or parsed_health_url.password is not None
+        or not parsed_health_url.path.startswith("/")
+        or parsed_health_url.query
+        or parsed_health_url.fragment
+    ):
         raise ValueError("health_url must be loopback HTTP")
     return value
 
 
 def _strict_json(path: Path) -> dict[str, Any]:
-    if path.is_symlink():
-        raise PermissionError("Supervisor config path must not be a symlink")
-    metadata = path.stat()
-    if metadata.st_uid != 0 or metadata.st_mode & 0o022:
-        raise PermissionError("Supervisor config must be root-owned and not group/world writable")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise PermissionError("Supervisor config must be opened without following symlinks") from exc
+    try:
+        metadata = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_uid != 0
+            or metadata.st_mode & 0o022
+            or metadata.st_size > 65_536
+        ):
+            raise PermissionError(
+                "Supervisor config must be a root-owned regular file, not group/world writable, and at most 64 KiB"
+            )
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            raw = stream.read(65_537)
+        if len(raw) > 65_536:
+            raise ValueError("Supervisor config exceeds the 64 KiB size limit")
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
 
     def unique_pairs(pairs):
         result = {}
@@ -70,7 +113,7 @@ def _strict_json(path: Path) -> dict[str, Any]:
 
     try:
         value = json.loads(
-            path.read_text(encoding="utf-8"),
+            raw.decode("utf-8", errors="strict"),
             object_pairs_hook=unique_pairs,
             parse_constant=reject_constant,
         )
