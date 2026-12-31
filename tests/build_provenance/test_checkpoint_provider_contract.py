@@ -193,3 +193,26 @@ def test_wrong_target_and_wrong_idempotency_key_are_rejected() -> None:
     assert provider.publish_next(**wrong_target).status == "REJECTED"
     assert provider.publish_next(**bad_key).status == "REJECTED"
     assert provider.read_latest("target-a") is None
+
+def test_sequence_gap_is_rejected_without_advancing_head() -> None:
+    provider = InMemoryCASProvider()
+    first = provider.publish_next(**_request("target-a", 1, "release-a", None))
+    assert first.status == "COMMITTED"
+    gap = provider.publish_next(
+        **_request("target-a", 3, "release-c", first.record.record_digest)  # type: ignore[union-attr]
+    )
+
+    assert gap.status == "CONFLICT"
+    assert provider.read_latest("target-a") == first.record
+
+
+def test_targets_advance_independently() -> None:
+    provider = InMemoryCASProvider()
+    first_a = provider.publish_next(**_request("target-a", 1, "release-a", None))
+    first_b = provider.publish_next(**_request("target-b", 1, "release-b", None))
+
+    assert first_a.status == "COMMITTED"
+    assert first_b.status == "COMMITTED"
+    assert first_a.record.target_key == "target-a"  # type: ignore[union-attr]
+    assert first_b.record.target_key == "target-b"  # type: ignore[union-attr]
+
