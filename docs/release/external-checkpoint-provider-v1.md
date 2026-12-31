@@ -201,3 +201,47 @@ A log that signs tree heads but does not provide consistency proofs is not suffi
 17. Reject two different signed tree heads for the same log and tree size (equivocation), and surface this as a security event.
 18. Demonstrate the documented behavior when both remote history and local pin are restored from an older snapshot.
 
+## Vendor-neutral client interface
+
+The core release package should depend on a small synchronous interface (an asynchronous adapter may wrap it at the orchestration boundary). The interface transports untrusted records and proof material; it does not itself confer trust.
+
+Language-neutral shape:
+
+```python
+class CheckpointProvider(Protocol):
+    def read_latest(self, target_key: str) -> CheckpointReadResult:
+        ...
+
+    def publish_next(
+        self,
+        *,
+        target_key: str,
+        expected_previous_record_digest: str | None,
+        payload: Mapping[str, object],
+        idempotency_key: str,
+        operator_approval: OperatorApprovalEvidence,
+    ) -> CheckpointPublishResult:
+        ...
+```
+
+The concrete result types must be closed, versioned data contracts:
+
+- `CheckpointReadResult`: `status` is exactly `FOUND` or `NOT_FOUND`; when `FOUND`, it contains one complete `CheckpointRecord` and one `TransparencyProofEnvelope`. A `NOT_FOUND` response is valid only during explicitly authorized bootstrap.
+- `CheckpointRecord`: canonical payload bytes (or a parsed payload whose canonical re-encoding is byte-identical), 64-byte Ed25519 signature, computed record digest, and target key. Provider revision and timestamps are diagnostic metadata only.
+- `TransparencyProofEnvelope`: the signed tree head, inclusion proof, and (when required) consistency proof described above. Missing proof fields are not equivalent to an empty valid proof.
+- `CheckpointPublishResult`: exactly one of `COMMITTED`, `ALREADY_COMMITTED`, `CONFLICT`, or `REJECTED`. Both success statuses must include the complete committed record and proof envelope. Conflict/rejection responses must not be interpreted as a committed checkpoint.
+- `OperatorApprovalEvidence`: a separately authenticated, one-use approval bound to the target key, exact sequence, payload digest, and transition type. It is not a bearer token accepted for arbitrary payloads, and it must not be generated solely by the VPS process.
+
+The idempotency key is deterministically derived from `target_key || sequence || payload_sha256` using a versioned domain separator. The provider must recompute it; it must not trust a caller-supplied key that does not match the request. The provider must bind approval evidence to the same tuple and reject reuse for another tuple.
+
+The client state machine must distinguish:
+- `NOT_FOUND` during authorized first-time bootstrap;
+- `FOUND` with a fully verified record and transparency proof;
+- `CONFLICT` requiring re-read and reconciliation;
+- `REJECTED` requiring operator/security review;
+- transport timeout or connection loss, which is an ambiguous outcome and requires read-after-write before any retry.
+
+The provider interface must not expose `sign(payload)`, arbitrary key operations, trust-policy mutation, history deletion, or an unconditional `set_latest` method. Those methods would widen the VPS authority beyond one approved next-sequence publication.
+
+This interface is a contract for future adapters, not a production implementation. A deterministic in-memory test double may exercise CAS and idempotency semantics, but it cannot satisfy the transparency, independent-approval, key-custody, or real-provider acceptance gates.
+
