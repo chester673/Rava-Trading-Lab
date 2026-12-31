@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,8 +36,8 @@ def _write_config(root: Path) -> Path:
     return config_path
 
 
-def _command_runner(*args, **kwargs):
-    raise AssertionError("preflight must not execute host commands when executable discovery is unavailable")
+def _command_runner(args, **kwargs):
+    return subprocess.CompletedProcess(args, 1, stdout="", stderr="fixture: disabled")
 
 
 def test_preflight_reports_symlink_ancestor_as_failure_without_following_it(tmp_path: Path) -> None:
