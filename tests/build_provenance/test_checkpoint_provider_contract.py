@@ -1,7 +1,8 @@
 """Reference-model tests for the External Checkpoint Provider CAS contract.
 
-This deliberately test-only model exercises atomic sequencing and idempotency.
-It does not sign checkpoints, verify transparency proofs, or model production
+This deliberately test-only model exercises atomic sequencing, idempotency,
+and read-after-write recovery after ambiguous transport failures. It does not
+sign checkpoints, verify transparency proofs, or model production
 authentication; those remain separate acceptance gates for a real adapter.
 """
 from __future__ import annotations
@@ -332,8 +333,10 @@ def test_conflicting_readback_stops_without_retrying_publication() -> None:
     assert result.status == "CONFLICT"
     assert faulting.publish_calls == 1
     assert faulting.read_calls == 1
-    assert provider.read_latest("target-a").payload_sha256 == (
-        InMemoryCASProvider._payload_digest(competing["payload"])
+    latest = provider.read_latest("target-a")
+    assert latest is not None
+    assert latest.payload_sha256 == InMemoryCASProvider._payload_digest(
+        competing["payload"]
     )
 
 
@@ -351,6 +354,7 @@ def test_unavailable_readback_keeps_outcome_ambiguous_without_retry() -> None:
     assert result.status == "AMBIGUOUS"
     assert faulting.publish_calls == 1
     assert faulting.read_calls == 1
+
 
 def test_timeout_after_retry_commit_is_resolved_without_third_publish() -> None:
     provider = InMemoryCASProvider()
