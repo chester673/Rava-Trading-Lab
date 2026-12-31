@@ -25,6 +25,7 @@ _VERIFIED_CHECKPOINT_TOKEN = object()
 class VerifiedCheckpoint:
     document: dict[str, Any]
     digest: str
+    payload_sha256: str
     _verification_token: object = field(repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -138,7 +139,12 @@ def verify_checkpoint(
     except InvalidSignature as exc:
         raise CheckpointError("checkpoint signature verification failed") from exc
     digest = sha256_hex(DOMAIN + canonicalize(payload) + signature)
-    return VerifiedCheckpoint(document=payload, digest=digest, _verification_token=_VERIFIED_CHECKPOINT_TOKEN)
+    return VerifiedCheckpoint(
+        document=payload,
+        digest=digest,
+        payload_sha256=sha256_hex(canonicalize(payload)),
+        _verification_token=_VERIFIED_CHECKPOINT_TOKEN,
+    )
 
 
 def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: VerifiedCheckpoint) -> None:
@@ -147,6 +153,8 @@ def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: Verifie
         raise CheckpointError("checkpoint must be verified against an external Trust Anchor first")
     payload = verified_checkpoint.document
     _validate(payload)
+    if verified_checkpoint.payload_sha256 != sha256_hex(canonicalize(payload)):
+        raise CheckpointError("verified checkpoint payload was modified after signature verification")
     head = journal.head(payload["target_key"])
     if head is None:
         raise CheckpointError("local Promotion Journal is older than the external checkpoint")
