@@ -116,3 +116,16 @@ def test_manifest_rejects_digest_and_mode_tampering(tmp_path: Path) -> None:
     altered["content"]["files"][0]["mode"] = 0o777
     with pytest.raises(ValueError, match="unsupported file mode"):
         verify_manifest(tmp_path, altered)
+
+
+def test_manifest_rejects_casefold_collisions_and_boolean_counts(tmp_path: Path) -> None:
+    (tmp_path / "A.py").write_text("one", encoding="utf-8")
+    (tmp_path / "a.py").write_text("two", encoding="utf-8")
+    with pytest.raises(ValueError, match="collision"):
+        _build(tmp_path)
+
+    (tmp_path / "a.py").unlink()
+    manifest = _build(tmp_path)
+    manifest["content"]["file_count"] = True
+    with pytest.raises(ValueError, match="file_count"):
+        verify_manifest(tmp_path, manifest)
