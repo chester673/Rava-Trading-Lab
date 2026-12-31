@@ -408,3 +408,12 @@ def test_durable_pin_revalidates_mutated_verified_tree_head(tmp_path: Path):
     with pytest.raises(TransparencyPinError, match="invalid tree size"):
         store.bootstrap(head)
     assert store.read() is None
+
+
+def test_durable_pin_requires_private_parent_directory(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    public_parent = tmp_path / "public-parent"
+    public_parent.mkdir()
+    public_parent.chmod(0o755)
+    with pytest.raises(TransparencyPinError, match="owner-only"):
+        TransparencyPinStore(public_parent / "pin.sqlite3", expected_log_id="rava-test-log")
