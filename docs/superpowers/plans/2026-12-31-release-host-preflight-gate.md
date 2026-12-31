@@ -55,6 +55,8 @@
 - TDD RED: commit `6b8681be` exposed an unhashable malformed status raising raw TypeError instead of the typed fail-closed error (1 failed, 454 passed).
 - TDD GREEN: commit `4175ebe7` validates status types before membership checks; complete suite passed: 455 passed, 1 warning.
 - The gate calls the real `run_preflight(Path("/etc/rava/supervisor.json"))` before installer, journal, or Supervisor work. FAIL/malformed reports raise `HostPreflightFailed`; WARN-only reports are retained in `DeploymentResult.host_preflight_report`.
+- Final exact-HEAD CI at `4f53697a04b810e53c9c3f92ccf677dfdd8876ee`: both workflows succeeded; `455 passed, 1 warning`; Strategy Specification example validated as `1.0.0`.
+- Final review: self-review (no subagent/reviewer tool available); no Critical or Important findings identified. The branch has not been exercised on a real Linux VPS.
 - Runbook documents the mandatory gate and evidence retention.
 - No host VPS was available or authorized for live validation; no real-host run is claimed.
 - PR #42 remains Draft/open and unmerged; `main` remains unchanged.
