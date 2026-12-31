@@ -50,7 +50,7 @@ class LinuxSystemdBackend:
         health_url: str = "http://127.0.0.1:8000/health",
         manifest_store_root: Path | None = None,
         identity_env_path: Path = Path("/etc/rava/runtime.env"),
-        identity_gid: int,
+        identity_gid: int | None = None,
         ownership_setter: Callable[[str | bytes | os.PathLike[str] | os.PathLike[bytes], int, int], None] = os.chown,
         command_runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
         health_probe: Callable[[str, float], dict[str, Any] | None] = _http_health_probe,
