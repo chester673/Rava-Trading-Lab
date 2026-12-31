@@ -6,7 +6,7 @@
   "journal_path": "/var/lib/rava/state/promotion-journal.db",
   "active_root": "/var/lib/rava/active",
   "releases_root": "/var/lib/rava/releases",
-  "manifest_store_root": "/var/lib/rava/state/manifests",
+  "manifest_store_root": "/var/lib/rava/manifests",
   "identity_env_path": "/etc/rava/runtime.env",
   "identity_gid": 1003,
   "unit_name": "rava-backend.service",
