@@ -583,3 +583,27 @@ def test_preflight_rejects_unapproved_service_execution_directives(tmp_path: Pat
     assert backend_hardening["status"] == "FAIL"
     assert supervisor_hardening["status"] == "FAIL"
 
+def test_preflight_requires_supervisor_enabled_only_for_multi_user_target(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    supervisor_unit = root / "etc/systemd/system/rava-supervisor.service"
+    supervisor_unit.write_text(
+        supervisor_unit.read_text(encoding="utf-8").replace(
+            "WantedBy=multi-user.target", "WantedBy=multi-user.target graphical.target"
+        ),
+        encoding="utf-8",
+    )
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    supervisor_hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
+    assert supervisor_hardening["status"] == "FAIL"
+
