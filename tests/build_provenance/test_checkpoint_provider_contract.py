@@ -1,0 +1,197 @@
+"""Reference-model tests for the External Checkpoint Provider CAS contract.
+
+This deliberately test-only model exercises atomic sequencing and idempotency.
+It does not sign checkpoints, verify transparency proofs, or model production
+authentication; those remain separate acceptance gates for a real adapter.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Record:
+    target_key: str
+    sequence: int
+    payload_sha256: str
+    record_digest: str
+
+
+@dataclass(frozen=True)
+class PublishResult:
+    status: str
+    record: Record | None = None
+
+
+class InMemoryCASProvider:
+    """Small deterministic model of one target's atomic append-only head."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._heads: dict[str, Record] = {}
+        self._idempotency: dict[str, Record] = {}
+        self._history: dict[str, list[Record]] = {}
+
+    @staticmethod
+    def _payload_digest(payload: dict[str, Any]) -> str:
+        encoded = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def publish_next(
+        self,
+        *,
+        target_key: str,
+        expected_previous_record_digest: str | None,
+        payload: dict[str, Any],
+        idempotency_key: str,
+    ) -> PublishResult:
+        payload_digest = self._payload_digest(payload)
+        sequence = payload.get("sequence")
+        if type(sequence) is not int or sequence < 1:
+            return PublishResult("REJECTED")
+        if payload.get("target_key") != target_key:
+            return PublishResult("REJECTED")
+        expected_idempotency = hashlib.sha256(
+            b"RAVA-CHECKPOINT-IDEMPOTENCY-V1\\x00"
+            + target_key.encode("utf-8")
+            + b"\\x00"
+            + str(sequence).encode("ascii")
+            + b"\\x00"
+            + payload_digest.encode("ascii")
+        ).hexdigest()
+        if idempotency_key != expected_idempotency:
+            return PublishResult("REJECTED")
+
+        with self._lock:
+            previous_attempt = self._idempotency.get(idempotency_key)
+            if previous_attempt is not None:
+                return PublishResult("ALREADY_COMMITTED", previous_attempt)
+
+            current = self._heads.get(target_key)
+            current_digest = current.record_digest if current else None
+            expected_sequence = current.sequence + 1 if current else 1
+            if current_digest != expected_previous_record_digest:
+                return PublishResult("CONFLICT")
+            if sequence != expected_sequence:
+                return PublishResult("CONFLICT")
+
+            record_digest = hashlib.sha256(
+                (
+                    target_key + ":" + str(sequence) + ":" + payload_digest
+                ).encode("ascii")
+            ).hexdigest()
+            record = Record(target_key, sequence, payload_digest, record_digest)
+            self._heads[target_key] = record
+            self._history.setdefault(target_key, []).append(record)
+            self._idempotency[idempotency_key] = record
+            return PublishResult("COMMITTED", record)
+
+    def read_latest(self, target_key: str) -> Record | None:
+        with self._lock:
+            return self._heads.get(target_key)
+
+
+def _request(target: str, sequence: int, value: str, previous: str | None):
+    payload = {"target_key": target, "sequence": sequence, "value": value}
+    payload_digest = InMemoryCASProvider._payload_digest(payload)
+    key = hashlib.sha256(
+        b"RAVA-CHECKPOINT-IDEMPOTENCY-V1\\x00"
+        + target.encode("utf-8")
+        + b"\\x00"
+        + str(sequence).encode("ascii")
+        + b"\\x00"
+        + payload_digest.encode("ascii")
+    ).hexdigest()
+    return {
+        "target_key": target,
+        "expected_previous_record_digest": previous,
+        "payload": payload,
+        "idempotency_key": key,
+    }
+
+
+def test_identical_retry_returns_original_committed_record() -> None:
+    provider = InMemoryCASProvider()
+    request = _request("target-a", 1, "release-a", None)
+
+    first = provider.publish_next(**request)
+    retry = provider.publish_next(**request)
+
+    assert first.status == "COMMITTED"
+    assert retry.status == "ALREADY_COMMITTED"
+    assert retry.record == first.record
+    assert provider.read_latest("target-a") == first.record
+
+
+def test_same_sequence_with_different_payload_cannot_replace_head() -> None:
+    provider = InMemoryCASProvider()
+    first_request = _request("target-a", 1, "release-a", None)
+    first = provider.publish_next(**first_request)
+    conflicting = provider.publish_next(
+        **_request("target-a", 1, "different-release", None)
+    )
+
+    assert first.status == "COMMITTED"
+    assert conflicting.status == "CONFLICT"
+    assert provider.read_latest("target-a") == first.record
+
+
+def test_stale_compare_and_swap_digest_is_rejected() -> None:
+    provider = InMemoryCASProvider()
+    first = provider.publish_next(**_request("target-a", 1, "release-a", None))
+    stale = provider.publish_next(
+        **_request("target-a", 2, "release-b", "0" * 64)
+    )
+
+    assert first.status == "COMMITTED"
+    assert stale.status == "CONFLICT"
+    assert provider.read_latest("target-a") == first.record
+
+
+def test_two_concurrent_publishers_from_same_head_cannot_both_commit() -> None:
+    provider = InMemoryCASProvider()
+    first = provider.publish_next(**_request("target-a", 1, "release-a", None))
+    assert first.status == "COMMITTED"
+    previous_digest = first.record.record_digest  # type: ignore[union-attr]
+
+    requests = [
+        _request("target-a", 2, "release-b", previous_digest),
+        _request("target-a", 2, "release-c", previous_digest),
+    ]
+    barrier = threading.Barrier(3)
+    results: list[PublishResult] = []
+
+    def publish(request: dict[str, Any]) -> None:
+        barrier.wait()
+        results.append(provider.publish_next(**request))
+
+    threads = [threading.Thread(target=publish, args=(request,)) for request in requests]
+    for thread in threads:
+        thread.start()
+    barrier.wait()
+    for thread in threads:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+    statuses = sorted(result.status for result in results)
+    assert statuses == ["COMMITTED", "CONFLICT"]
+    assert len(provider._history["target-a"]) == 2
+    assert provider.read_latest("target-a") in [result.record for result in results]
+
+
+def test_wrong_target_and_wrong_idempotency_key_are_rejected() -> None:
+    provider = InMemoryCASProvider()
+    wrong_target = _request("target-a", 1, "release-a", None)
+    wrong_target["target_key"] = "target-b"
+    bad_key = _request("target-a", 1, "release-a", None)
+    bad_key["idempotency_key"] = "f" * 64
+
+    assert provider.publish_next(**wrong_target).status == "REJECTED"
+    assert provider.publish_next(**bad_key).status == "REJECTED"
+    assert provider.read_latest("target-a") is None
