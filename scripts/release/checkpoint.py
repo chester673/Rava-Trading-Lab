@@ -80,11 +80,16 @@ def create_checkpoint(
     current_operation = journal.operation_at(target_key, head["last_sequence"])
     if current_operation is None or current_operation["state"] not in {"ACTIVE", "ROLLBACK_COMPLETED"}:
         raise CheckpointError("checkpoint can advance only from a completed activation or rollback")
+    if current_operation["envelope_digest"] != head["last_envelope_digest"]:
+        raise CheckpointError("journal head digest does not match its latest operation")
     if current_operation["state"] == "ACTIVE" and current_operation["release_id"] != head["active_release_id"]:
         raise CheckpointError("active journal head does not match the completed promotion")
+    if not journal.verify_event_chain():
+        raise CheckpointError("cannot checkpoint an invalid Promotion Journal event chain")
     last_event = journal.last_event_digest_for_target(target_key)
-    if last_event is None:
-        raise CheckpointError("target has no journal event evidence")
+    expected_event = journal.event_digest_for(current_operation["promotion_id"], current_operation["state"])
+    if last_event is None or last_event != expected_event:
+        raise CheckpointError("latest target event does not match the completed promotion state")
     payload = {
         "schema": SCHEMA,
         "target_key": target_key,
