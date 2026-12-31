@@ -64,6 +64,8 @@ class UnixActivationServer:
     ):
         if not allowed_uids or any(type(uid) is not int or uid < 0 for uid in allowed_uids):
             raise ValueError("at least one valid Installer UID must be configured")
+        if socket_gid is not None and (type(socket_gid) is not int or socket_gid < 0):
+            raise ValueError("socket group ID must be a non-negative integer or null")
         if type(drain_timeout_seconds) is not int or not 1 <= drain_timeout_seconds <= 600:
             raise ValueError("drain timeout must be between 1 and 600 seconds")
         if not hasattr(socket, "SO_PEERCRED"):
@@ -80,6 +82,8 @@ class UnixActivationServer:
         self.socket_path.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
         if self.socket_path.parent.is_symlink():
             raise ValueError("Supervisor socket directory must not be a symlink")
+        if self.socket_gid is not None:
+            os.chown(self.socket_path.parent, -1, self.socket_gid)
         os.chmod(self.socket_path.parent, 0o750)
         if self.socket_path.is_symlink():
             raise ValueError("Supervisor socket path must not be a symlink")
