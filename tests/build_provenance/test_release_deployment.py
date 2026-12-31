@@ -72,13 +72,15 @@ def _journal(path: Path, state: str):
     journal.accept(payload, "f" * 64)
     for next_state in ("STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED", "RUNTIME_VALIDATED"):
         journal.transition(payload["promotion_id"], next_state)
-    if state in {"ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVE"}:
+    if state in {"ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVATION_FAILED", "ACTIVE"}:
         journal.transition(payload["promotion_id"], "ACTIVATION_REQUESTED", details={
             "expected_previous_release_id": "release-old",
             "candidate_release_id": "release-new",
         })
-    if state in {"ACTIVATING", "ACTIVE"}:
+    if state in {"ACTIVATING", "ACTIVATION_FAILED", "ACTIVE"}:
         journal.transition(payload["promotion_id"], "ACTIVATING")
+    if state == "ACTIVATION_FAILED":
+        journal.transition(payload["promotion_id"], "ACTIVATION_FAILED", failure_code="SIMULATED_CRASH")
     if state == "ACTIVE":
         journal.transition(payload["promotion_id"], "ACTIVE")
     return journal, payload["promotion_id"]
@@ -123,6 +125,21 @@ def test_orchestration_rolls_back_when_recovery_observes_unhealthy_candidate(tmp
         expected_previous_release_id="release-old", install_arguments={},
     )
     assert result.recovery_status == "previous_release_restored"
+    assert backend.current == "release-old"
+    assert journal.operation(promotion_id)["state"] == "ROLLBACK_COMPLETED"
+    journal.close()
+
+
+def test_orchestration_finishes_rollback_interrupted_after_failure_record(tmp_path, monkeypatch):
+    journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVATION_FAILED")
+    monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
+    backend = Backend("release-new", healthy=False)
+    result = deployment.promote_install_and_activate(
+        journal=journal, supervisor=backend,
+        expected_previous_release_id="release-old", install_arguments={},
+    )
+    assert result.recovery_status == "previous_release_restored"
+    assert result.activation is not None and result.activation.rolled_back
     assert backend.current == "release-old"
     assert journal.operation(promotion_id)["state"] == "ROLLBACK_COMPLETED"
     journal.close()
