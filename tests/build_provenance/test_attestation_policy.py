@@ -256,7 +256,7 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
         '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
         '"tlogs":[{"logId":{"keyId":"offline-log-key"},"publicKey":{"validFor":{"start":"2025-01-01T00:00:00Z"}}}],'
         '"certificateAuthorities":[{"uri":"https://fulcio.sigstore.dev"}],'
-        '"ctlogs":[],"timestampAuthorities":[]}\\n',
+        '"ctlogs":[],"timestampAuthorities":[]}\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(policy, "_run_verification", lambda *args: result)
