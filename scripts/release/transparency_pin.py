@@ -112,6 +112,15 @@ class TransparencyPinStore:
         try:
             connection.execute("PRAGMA journal_mode=DELETE")
             connection.execute("BEGIN IMMEDIATE")
+            application_id = connection.execute("PRAGMA application_id").fetchone()[0]
+            if application_id not in (0, _APPLICATION_ID):
+                raise TransparencyPinError("database belongs to another application")
+            if application_id == 0:
+                existing_tables = connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+                if existing_tables:
+                    raise TransparencyPinError("refusing to initialize a non-empty foreign database")
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS transparency_pin_meta "
                 "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), schema_version INTEGER NOT NULL)"
@@ -132,9 +141,6 @@ class TransparencyPinStore:
                 )
             elif meta[0] != _SCHEMA_VERSION:
                 raise TransparencyPinError("unsupported transparency pin database schema")
-            application_id = connection.execute("PRAGMA application_id").fetchone()[0]
-            if application_id not in (0, _APPLICATION_ID):
-                raise TransparencyPinError("database belongs to another application")
             connection.execute(f"PRAGMA application_id={_APPLICATION_ID}")
             connection.commit()
         except (sqlite3.Error, OSError) as exc:
