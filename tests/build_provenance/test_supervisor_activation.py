@@ -91,7 +91,7 @@ def test_supervisor_activates_only_after_successful_health_check(tmp_path: Path)
     assert result.success is True
     assert result.active_release_id == "release-new"
     assert journal.operation(promotion_id)["state"] == "ACTIVE"
-    assert journal.head(journal._target_key({
+    assert journal.head(journal.target_key({
         "repository": {"repository_id": "1514120608"},
         "target": {"environment": "production", "os": "linux", "architecture": "x86_64"},
     }))["active_release_id"] == "release-new"
