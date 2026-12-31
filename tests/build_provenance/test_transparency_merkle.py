@@ -186,3 +186,76 @@ def test_consistency_proof_rejects_mutation_and_invalid_tree_transitions():
         new_root=new_root,
         proof=(),
     )
+
+
+from datetime import datetime, timezone
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from scripts.release.canonical_json import canonicalize, sha256_hex
+from scripts.release.checkpoint import DOMAIN as CHECKPOINT_DOMAIN
+from scripts.release.transparency import (
+    TransparencyError,
+    checkpoint_record_leaf_hash,
+    verify_signed_tree_head,
+)
+
+
+def test_checkpoint_leaf_binds_target_payload_signature_and_record_digest():
+    payload = {"schema": "rava.promotion-checkpoint/v1", "target_key": "a" * 64, "sequence": 7}
+    signature = b"s" * 64
+    digest = sha256_hex(CHECKPOINT_DOMAIN + canonicalize(payload) + signature)
+
+    leaf = checkpoint_record_leaf_hash(
+        payload=payload, signature=signature, target_key="a" * 64, record_digest=digest
+    )
+    changed_signature_leaf = checkpoint_record_leaf_hash(
+        payload=payload, signature=b"t" * 64, target_key="a" * 64,
+        record_digest=sha256_hex(CHECKPOINT_DOMAIN + canonicalize(payload) + b"t" * 64),
+    )
+    assert leaf != changed_signature_leaf
+
+    with pytest.raises(TransparencyError):
+        checkpoint_record_leaf_hash(
+            payload=payload, signature=signature, target_key="b" * 64, record_digest=digest
+        )
+    with pytest.raises(TransparencyError):
+        checkpoint_record_leaf_hash(
+            payload=payload, signature=signature, target_key="a" * 64, record_digest="0" * 64
+        )
+
+
+def test_signed_tree_head_requires_pinned_log_key_and_exact_statement():
+    private_key = Ed25519PrivateKey.generate()
+    public_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+    document = {
+        "schema": "rava.transparency-tree-head/v1",
+        "log_id": "rava-test-log",
+        "tree_size": 9,
+        "root_hash": "ab" * 32,
+        "sth_timestamp_utc": "2026-12-31T00:00:00Z",
+    }
+    domain = b"RAVA-TRANSPARENCY-TREE-HEAD-V1\x00"
+    signature = private_key.sign(domain + canonicalize(document))
+
+    verified = verify_signed_tree_head(
+        document, signature, public_pem, expected_log_id="rava-test-log", now_utc=now
+    )
+    assert verified.log_id == "rava-test-log"
+    assert verified.tree_size == 9
+    assert verified.root_hash == bytes.fromhex("ab" * 32)
+
+    with pytest.raises(TransparencyError):
+        verify_signed_tree_head(
+            document, signature, public_pem, expected_log_id="different-log", now_utc=now
+        )
+    mutated = dict(document, tree_size=10)
+    with pytest.raises(TransparencyError):
+        verify_signed_tree_head(
+            mutated, signature, public_pem, expected_log_id="rava-test-log", now_utc=now
+        )
