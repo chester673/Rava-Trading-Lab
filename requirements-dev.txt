@@ -3,3 +3,5 @@
 
 httpx>=0.27,<1
 pytest>=8,<9
+
+# CI resolves this complete development graph with pip-compile and installs it using SHA-256 hashes.
