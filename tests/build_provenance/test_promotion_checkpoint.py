@@ -87,7 +87,7 @@ def test_signed_checkpoint_verifies_and_matches_local_journal(tmp_path: Path) ->
         issued_at_utc=issued,
         private_key_pem=private_pem,
     )
-    digest = verify_checkpoint(
+    verified = verify_checkpoint(
         payload,
         signature,
         public_pem,
@@ -95,8 +95,8 @@ def test_signed_checkpoint_verifies_and_matches_local_journal(tmp_path: Path) ->
         minimum_trust_epoch=1,
         now_utc=now,
     )
-    assert len(digest) == 64
-    reconcile_checkpoint(journal, payload)
+    assert len(verified.digest) == 64
+    reconcile_checkpoint(journal, verified)
     journal.close()
 
 
@@ -121,14 +121,19 @@ def test_checkpoint_rejects_tampering_wrong_target_and_old_epoch(tmp_path: Path)
 
 def test_checkpoint_detects_local_journal_rollback(tmp_path: Path) -> None:
     journal, target_key = _active_journal(tmp_path / "journal.db")
-    private_pem, _ = _pem_pair()
-    issued = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    payload, _ = create_checkpoint(
+    private_pem, public_pem = _pem_pair()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    issued = now.isoformat().replace("+00:00", "Z")
+    payload, signature = create_checkpoint(
         journal, target_key, trust_epoch=1, issued_at_utc=issued, private_key_pem=private_pem
+    )
+    verified = verify_checkpoint(
+        payload, signature, public_pem, expected_target_key=target_key,
+        minimum_trust_epoch=1, now_utc=now,
     )
     journal.connection.execute("DELETE FROM promotion_heads WHERE target_key=?", (target_key,))
     with pytest.raises(CheckpointError, match="older than the external checkpoint"):
-        reconcile_checkpoint(journal, payload)
+        reconcile_checkpoint(journal, verified)
     journal.close()
 
 
