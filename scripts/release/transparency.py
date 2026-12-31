@@ -97,6 +97,8 @@ def verify_inclusion_proof(
     sn = tree_size - 1
     calculated = leaf_hash
     for sibling in proof:
+        if sn == 0:
+            return False
         if fn & 1 or fn == sn:
             calculated = merkle_node_hash(sibling, calculated)
             while fn != 0 and (fn & 1) == 0:
