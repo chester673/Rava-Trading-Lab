@@ -213,7 +213,34 @@ def run_preflight(
         except ValueError as exc:
             _check(checks, f"path.{name}", "FAIL", str(exc), configured_path=configured_path)
             continue
-        ok, message, metadata = _inspect_path(mapped, expect=expected)    
+        ok, message, metadata = _inspect_path(mapped, expect=expected)
+        if ok and metadata is not None and expected == "directory":
+            mode = stat.S_IMODE(metadata.st_mode)
+            expected_gid = config["socket_gid"] if name == "socket_parent" else 0
+            if mode & 0o022:
+                ok = False
+                message = f"directory must not be group/world writable (found mode {mode:04o})"
+            elif metadata.st_uid != 0:
+                ok = False
+                message = f"directory must be root-owned (found UID {metadata.st_uid})"
+            elif name == "socket_parent" and metadata.st_gid not in (0, expected_gid):
+                ok = False
+                message = f"socket directory must have root or configured socket GID {expected_gid}"
+            elif name == "socket_parent" and mode != 0o750:
+                ok = False
+                message = f"socket directory must have mode 0750 (found {mode:04o})"
+        if not ok and name == "socket_parent" and "does not exist" in message:
+            _check(checks, f"path.{name}", "WARN", "systemd RuntimeDirectory may create this path when Supervisor starts", path=str(mapped))
+            continue
+        _check(
+            checks,
+            f"path.{name}",
+            "PASS" if ok else "FAIL",
+            message,
+            path=str(mapped),
+            mode=oct(stat.S_IMODE(metadata.st_mode)) if metadata else None,
+        )
+
     try:
         journal_path = _host_path(config["journal_path"], root)
         ok, message, metadata = _inspect_path(journal_path, expect="file")
@@ -267,34 +294,6 @@ def run_preflight(
                "; ".join(overlaps) if overlaps else "privilege-boundary paths are distinct and non-overlapping")
     except ValueError as exc:
         _check(checks, "path.separation", "FAIL", str(exc))
-
-
-        if ok and metadata is not None and expected == "directory":
-            mode = stat.S_IMODE(metadata.st_mode)
-            expected_gid = config["socket_gid"] if name == "socket_parent" else 0
-            if mode & 0o022:
-                ok = False
-                message = f"directory must not be group/world writable (found mode {mode:04o})"
-            elif metadata.st_uid != 0:
-                ok = False
-                message = f"directory must be root-owned (found UID {metadata.st_uid})"
-            elif name == "socket_parent" and metadata.st_gid not in (0, expected_gid):
-                ok = False
-                message = f"socket directory must have root or configured socket GID {expected_gid}"
-            elif name == "socket_parent" and mode != 0o750:
-                ok = False
-                message = f"socket directory must have mode 0750 (found {mode:04o})"
-        if not ok and name == "socket_parent" and "does not exist" in message:
-            _check(checks, f"path.{name}", "WARN", "systemd RuntimeDirectory may create this path when Supervisor starts", path=str(mapped))
-            continue
-        _check(
-            checks,
-            f"path.{name}",
-            "PASS" if ok else "FAIL",
-            message,
-            path=str(mapped),
-            mode=oct(stat.S_IMODE(metadata.st_mode)) if metadata else None,
-        )
 
     try:
         identity_path = _host_path(config["identity_env_path"], root)
