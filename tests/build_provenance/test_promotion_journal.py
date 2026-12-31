@@ -132,6 +132,32 @@ def test_journal_events_are_append_only(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("column", "replacement"),
     [
+        ("release_id", "attacker-controlled-release"),
+        ("state", "ACTIVE"),
+        ("sequence", 99),
+        ("target_key", "0" * 64),
+        ("envelope_digest", "f" * 64),
+    ],
+)
+def test_journal_rejects_operation_projection_tampering(
+    tmp_path: Path, column: str, replacement: object
+) -> None:
+    payload = _payload()
+    digest = _signed(payload)
+    with PromotionJournal(tmp_path / "journal.db") as journal:
+        journal.accept(payload, digest)
+        # Promotion rows are mutable SQLite state; their accepted-event projection
+        # must be checked before checkpointing or recovery trusts those columns.
+        journal.connection.execute(
+            f"UPDATE promotion_operations SET {column}=? WHERE promotion_id=?",
+            (replacement, payload["promotion_id"]),
+        )
+        assert journal.verify_event_chain() is False
+
+
+@pytest.mark.parametrize(
+    ("column", "replacement"),
+    [
         ("event_type", "ACTIVE"),
         ("promotion_id", str(uuid.uuid4())),
         ("recorded_at_utc", "2099-01-01T00:00:00Z"),
