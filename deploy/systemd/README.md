@@ -43,3 +43,15 @@ The runtime account must be able to read the active release, its manifest and it
 - The systemd units have not been validated against the exact target distribution, systemd version, filesystem or security profile.
 - The Windows MT5 connector has a separate lifecycle and is not managed by these Linux units.
 - Do not enable these units on a production host until a target-host test and independent security review are complete.
+## Read-only host preflight
+
+Run the preflight after provisioning the filesystem, accounts and unit files, but before enabling or activating the deployment:
+
+```sh
+sudo /usr/bin/python3 -m scripts.release.host_preflight --config /etc/rava/supervisor.json
+sudo /usr/bin/python3 -m scripts.release.host_preflight --config /etc/rava/supervisor.json --json
+```
+
+The command performs read-only checks only. It does not create directories or files, change ownership or permissions, reload systemd, or enable/disable/start/stop a unit. Its only external commands are `systemctl --version`, `systemctl is-enabled`, and `systemd-analyze verify`; all are invoked without a shell and with a timeout. Exit status is non-zero if any check is FAIL. WARN means a condition needs operator attention but is not itself a failed security invariant (for example, the Supervisor is not yet enabled, or the transient `/run/rava` directory will be created by systemd at service start).
+
+The JSON report uses schema `rava.host-preflight/v1` and contains stable check IDs plus PASS/WARN/FAIL counts. A passing report is a prerequisite check, not a production-readiness certification. Re-run it after any host, account, path or unit-file change. Do not use `--root` on a real host; that option exists only for isolated fixture tests and does not emulate host account databases or ownership.
