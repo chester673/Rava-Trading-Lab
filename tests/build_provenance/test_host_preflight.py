@@ -137,5 +137,5 @@ def test_preflight_rejects_backend_writable_paths_outside_persistent_data(tmp_pa
 
     hardening = next(check for check in report["checks"] if check["id"] == "unit.backend_hardening")
     assert hardening["status"] == "FAIL"
-    assert "only" in hardening["message"].lower() or "readwritepaths" in hardening["message"].lower()
+    assert "limited to" in hardening["message"].lower()
 
