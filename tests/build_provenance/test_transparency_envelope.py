@@ -19,6 +19,7 @@ from scripts.release.transparency import (
     checkpoint_record_leaf_hash,
     merkle_leaf_hash,
     merkle_node_hash,
+    transparency_log_key_fingerprint,
     verify_signed_tree_head,
 )
 from scripts.release.transparency_envelope import (
@@ -106,7 +107,11 @@ def test_transparency_envelope_verifies_checkpoint_inclusion_and_pinned_head(tmp
         ),
     )
     tree_document, tree_signature, verified_head = _tree_head(log_private, 1, leaf)
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
     store.bootstrap(verified_head)
 
     result = verify_transparency_envelope(
@@ -135,7 +140,11 @@ def test_invalid_inclusion_proof_does_not_advance_pin(tmp_path: Path):
         ),
     )
     tree_document, tree_signature, verified_head = _tree_head(log_private, 1, leaf)
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
     initial = store.bootstrap(verified_head)
     bad = _envelope(
         payload, checkpoint_signature, tree_document, tree_signature,
@@ -171,7 +180,11 @@ def test_stale_checkpoint_cannot_reconcile_but_valid_head_advances_pin(tmp_path:
     _old_document, _old_signature, old_verified = _tree_head(log_private, 1, old_leaf)
     new_root = merkle_node_hash(old_leaf, stale_leaf)
     new_document, new_signature, _new_verified = _tree_head(log_private, 2, new_root)
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
     store.bootstrap(old_verified)
     data = _envelope(
         payload, checkpoint_signature, new_document, new_signature,
@@ -197,7 +210,11 @@ def test_transparency_envelope_rejects_unknown_fields_and_noncanonical_signature
     payload, checkpoint_signature, checkpoint_public = _checkpoint(_NOW)
     leaf = merkle_leaf_hash(b"placeholder")
     tree_document, tree_signature, verified_head = _tree_head(log_private, 1, leaf)
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
     store.bootstrap(verified_head)
 
     data = json.loads(_envelope(payload, checkpoint_signature, tree_document, tree_signature))
@@ -239,7 +256,11 @@ def test_invalid_checkpoint_freshness_policy_does_not_advance_pin(tmp_path: Path
         record_digest=sha256_hex(CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature),
     )
     tree_document, tree_signature, verified_head = _tree_head(log_private, 1, leaf)
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
     initial = store.bootstrap(verified_head)
     with pytest.raises(TransparencyEnvelopeError, match="freshness policy"):
         verify_transparency_envelope(
