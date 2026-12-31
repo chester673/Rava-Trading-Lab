@@ -106,6 +106,12 @@ def verify_transparency_envelope(
         raise TransparencyEnvelopeError("a configured durable transparency pin store is required")
     if type(maximum_envelope_bytes) is not int or not 1 <= maximum_envelope_bytes <= _MAX_ENVELOPE_BYTES:
         raise TransparencyEnvelopeError("transparency envelope size policy is invalid")
+    if type(checkpoint_maximum_age_seconds) is not int or checkpoint_maximum_age_seconds < 1:
+        raise TransparencyEnvelopeError("checkpoint freshness policy is invalid")
+    if type(allowed_clock_skew_seconds) is not int or allowed_clock_skew_seconds < 0:
+        raise TransparencyEnvelopeError("checkpoint clock-skew policy is invalid")
+    if not isinstance(now_utc, datetime) or now_utc.tzinfo is None or now_utc.utcoffset() is None:
+        raise TransparencyEnvelopeError("transparency verification requires a timezone-aware clock")
     try:
         envelope = parse_json_bytes(envelope_bytes, max_bytes=maximum_envelope_bytes)
     except (TypeError, ValueError) as exc:
