@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -124,6 +125,14 @@ def validate_policy(policy: Any) -> None:
             raise ValueError(f"{name} contains duplicate digests")
 
 
+@dataclass(frozen=True)
+class VerifiedTrustPolicy:
+    """Trust Policy whose canonical bytes passed an external Trust Anchor signature check."""
+
+    document: dict[str, Any]
+    sha256: str
+
+
 def verify_signed_policy(
     policy_bytes: bytes,
     signature: bytes,
@@ -131,7 +140,7 @@ def verify_signed_policy(
     *,
     expected_policy_id: str,
     minimum_trust_epoch: int,
-) -> tuple[dict[str, Any], str]:
+) -> VerifiedTrustPolicy:
     policy = parse_json_bytes(policy_bytes)
     validate_policy(policy)
     canonical = canonicalize(policy)
@@ -150,7 +159,7 @@ def verify_signed_policy(
         anchor.verify(signature, DOMAIN + canonical)
     except InvalidSignature as exc:
         raise ValueError("Trust Policy signature verification failed") from exc
-    return policy, sha256_hex(canonical)
+    return VerifiedTrustPolicy(document=policy, sha256=sha256_hex(canonical))
 
 
 def authorize_operator_key(
@@ -180,17 +189,22 @@ def authorize_operator_key(
 def verify_promotion_with_policy(
     payload: dict[str, Any],
     signature: bytes,
-    policy: dict[str, Any],
+    verified_policy: VerifiedTrustPolicy,
     *,
     now_utc: datetime,
     allowed_clock_skew_seconds: int = 60,
     maximum_validity_seconds: int = 86_400,
 ) -> str:
     validate_payload(payload)
+    if not isinstance(verified_policy, VerifiedTrustPolicy):
+        raise ValueError("a Trust Policy must be verified against an external Trust Anchor first")
+    policy = verified_policy.document
     validate_policy(policy)
+    if verified_policy.sha256 != sha256_hex(canonicalize(policy)):
+        raise ValueError("verified Trust Policy object integrity check failed")
     if payload["trust_epoch"] != policy["trust_epoch"]:
         raise ValueError("promotion Trust Epoch does not match current policy")
-    if payload["digests"]["trust_policy_sha256"] != sha256_hex(canonicalize(policy)):
+    if payload["digests"]["trust_policy_sha256"] != verified_policy.sha256:
         raise ValueError("promotion is bound to a different Trust Policy digest")
     if payload["digests"]["verifier_sha256"] not in policy["verifier"]["allowed_binary_sha256"]:
         raise ValueError("promotion verifier digest is not trusted")
@@ -205,6 +219,13 @@ def verify_promotion_with_policy(
     digest = verify_signature(payload, signature, public_pem)
     issued = _parse_time(payload["issued_at_utc"], "issued_at_utc")
     expires = _parse_time(payload["expires_at_utc"], "expires_at_utc")
+    if (
+        type(allowed_clock_skew_seconds) is not int
+        or allowed_clock_skew_seconds < 0
+        or type(maximum_validity_seconds) is not int
+        or maximum_validity_seconds < 1
+    ):
+        raise ValueError("clock skew and maximum validity settings must be non-negative bounded integers")
     if now_utc.tzinfo is None or now_utc.utcoffset() is None:
         raise ValueError("current time must be timezone-aware")
     now = now_utc.astimezone(timezone.utc)
