@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from scripts.release.canonical_json import canonicalize, parse_json_bytes, sha256_hex
+from scripts.release.checkpoint import reconcile_checkpoint, verify_checkpoint
 from scripts.release.installer import install_release, safe_extract_release
 from scripts.release.journal import PromotionJournal
 from scripts.release.promotion import envelope_digest
@@ -68,6 +69,10 @@ def promote_and_install(
     releases_root: Path,
     runtime_validator: Callable[[Path], dict[str, Any]],
     now_utc: datetime,
+    checkpoint_payload: dict[str, Any] | None = None,
+    checkpoint_signature: bytes | None = None,
+    checkpoint_anchor_public_key_pem: bytes | None = None,
+    checkpoint_minimum_trust_epoch: int = 1,
 ) -> ReleaseInstallResult:
     """Validate every authorization and artifact binding before installing a release."""
     manifest_bytes = manifest_path.read_bytes()
@@ -173,6 +178,30 @@ def promote_and_install(
     # The extracted tree is checked again by safe_extract_release.
     _require(manifest.get("schema") == "rava.release-manifest/v1", "unsupported release manifest schema")
     _require(manifest.get("manifest_version") == 1, "unsupported release manifest version")
+
+    target_key = journal._target_key(payload)
+    local_head = journal.head(target_key)
+    checkpoint_inputs = (
+        checkpoint_payload,
+        checkpoint_signature,
+        checkpoint_anchor_public_key_pem,
+    )
+    if local_head is not None:
+        _require(
+            all(value is not None for value in checkpoint_inputs),
+            "an externally signed anti-rollback checkpoint is required for an existing deployment",
+        )
+        verify_checkpoint(
+            checkpoint_payload,
+            checkpoint_signature,
+            checkpoint_anchor_public_key_pem,
+            expected_target_key=target_key,
+            minimum_trust_epoch=checkpoint_minimum_trust_epoch,
+            now_utc=now_utc,
+        )
+        reconcile_checkpoint(journal, checkpoint_payload)
+    elif any(value is not None for value in checkpoint_inputs):
+        raise ValueError("checkpoint supplied but local journal has no matching deployment head")
 
     acceptance = journal.accept(payload, verified_envelope_digest)
     if acceptance == "idempotent":
