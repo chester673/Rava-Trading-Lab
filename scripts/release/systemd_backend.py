@@ -134,7 +134,11 @@ class LinuxSystemdBackend:
             if self.current_release_id() != release_id:
                 return {"healthy": False, "release_id": self.current_release_id()}
             last_response = self.health_probe(self.health_url, 2.0)
-            if last_response is not None and last_response.get("status") == "ok":
+            if (
+                last_response is not None
+                and last_response.get("status") == "ok"
+                and last_response.get("release_id") == release_id
+            ):
                 return {
                     "healthy": True,
                     "release_id": release_id,
