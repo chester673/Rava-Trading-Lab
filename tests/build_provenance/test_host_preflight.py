@@ -105,29 +105,41 @@ def _write_units(root: Path, config: dict, *, backend_read_write: str = "/var/li
     unit_dir = root / "etc/systemd/system"
     unit_dir.mkdir(parents=True)
     (unit_dir / "rava-backend.service").write_text(
-        "[Unit]\nDescription=Backend\nAfter=network.target\n\n"
-        "[Service]\nUser=rava-runtime\nGroup=rava-runtime\n"
+        "[Unit]\nDescription=Backend\nAfter=network.target\nWants=network.target\n\n"
+        "[Service]\nType=simple\nUser=rava-runtime\nGroup=rava-runtime\n"
+        "WorkingDirectory=/var/lib/rava/active/current\n"
         "EnvironmentFile=-/etc/rava/backend.env\n"
         f"EnvironmentFile={config['identity_env_path']}\n"
-        "WorkingDirectory=/var/lib/rava/active/current\n"
         "Environment=RAVA_DB_PATH=/var/lib/rava/data/rava.sqlite3\n"
         "ExecStart=/usr/local/lib/rava/run_active_backend.py\n"
-        "NoNewPrivileges=true\nProtectSystem=strict\n"
+        "Restart=on-failure\nRestartSec=3\nKillSignal=SIGTERM\nTimeoutStopSec=60\nUMask=0027\n"
+        "NoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\n"
+        "ProtectKernelTunables=true\nProtectKernelModules=true\nProtectControlGroups=true\n"
+        "LockPersonality=true\nProtectClock=true\nProtectHostname=true\nProtectProc=invisible\n"
+        "ProcSubset=pid\nRestrictSUIDSGID=true\nRestrictRealtime=true\n"
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nSystemCallArchitectures=native\n"
+        "SystemCallFilter=@system-service\n"
         "ReadOnlyPaths=/var/lib/rava/releases /var/lib/rava/active /var/lib/rava/manifests /var/lib/rava/runtime\n"
         f"ReadWritePaths={backend_read_write}\n",
         encoding="utf-8",
     )
     (unit_dir / "rava-supervisor.service").write_text(
         "[Unit]\nDescription=Supervisor\nBefore=rava-backend.service\nAfter=local-fs.target\n\n"
-        "[Service]\nUser=root\nGroup=root\nNoNewPrivileges=true\nProtectSystem=strict\n"
+        "[Service]\nType=simple\nUser=root\nGroup=root\n"
         "WorkingDirectory=/usr/local/lib/rava\n"
         "ExecStart=/usr/bin/python3 -m scripts.release.supervisor_service --config /etc/rava/supervisor.json\n"
+        "Restart=on-failure\nRestartSec=2\nKillSignal=SIGTERM\nTimeoutStopSec=20\nUMask=0077\n"
         "RuntimeDirectory=rava\nRuntimeDirectoryMode=0750\n"
+        "NoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\n"
+        "ProtectKernelTunables=true\nProtectKernelModules=true\nProtectControlGroups=true\n"
+        "LockPersonality=true\nProtectClock=true\nProtectHostname=true\nProtectProc=invisible\n"
+        "ProcSubset=pid\nRestrictSUIDSGID=true\nRestrictRealtime=true\n"
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nSystemCallArchitectures=native\n"
+        "SystemCallFilter=@system-service\n"
         "ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /var/lib/rava/runtime-identity /run/rava\n\n"
         "[Install]\nWantedBy=multi-user.target\n",
         encoding="utf-8",
     )
-
 
 def test_preflight_rejects_backend_writable_paths_outside_persistent_data(tmp_path: Path) -> None:
     root = tmp_path / "host"
