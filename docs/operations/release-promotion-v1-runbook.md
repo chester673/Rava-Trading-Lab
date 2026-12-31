@@ -2,7 +2,7 @@
 
 ## Scope and safety boundary
 
-This runbook describes the current reference implementation on the feature branch. It is not an authorization to deploy. The repository does not yet provide a production-ready installer CLI, authenticated Installer-to-Supervisor IPC, a provisioned systemd unit, or a production checkpoint service.
+This runbook describes the current reference implementation on the feature branch. It is not an authorization to deploy. The repository contains reference implementations for authenticated Installer-to-Supervisor IPC and activation recovery. It does not yet provide a production-ready installer CLI, a provisioned systemd unit, or a production checkpoint service.
 
 Never run a promotion against a real trading environment until every production gate in this document is satisfied and independently reviewed. The current branch has not been merged into `main`, and no production release has been created.
 
@@ -26,7 +26,7 @@ The installer must receive only public verification material. Never place privat
 5. Construct and sign the Promotion Envelope offline. Confirm the target, sequence, previous-envelope digest and all artifact/report/verifier/policy digests before signing.
 6. Transfer only the signed envelope, detached signature, manifest, verified evidence, and release archive to the trusted installer boundary.
 7. Before installation, verify all bindings and freshness. Reject offline-historical attestation reports for production promotion.
-8. For an existing deployment, reconcile the local journal with a fresh externally signed checkpoint before accepting the next sequence.
+8. For an existing deployment, reconcile the local journal with a fresh externally signed checkpoint before accepting the next sequence. A checkpoint may cover at most one accepted but unresolved successor; do not accept another promotion until that successor reaches a completed activation or rollback and a new checkpoint is issued.
 9. Install into a new immutable release directory, verify the extracted tree against the manifest, and run runtime validation.
 10. Send a one-time authenticated activation request to the trusted Supervisor. The Supervisor drains the previous service, atomically switches the active pointer, starts the candidate and checks health.
 11. Confirm the journal reaches `ACTIVE`. If activation is interrupted, inspect the Supervisor's actual active pointer and health; use the conservative recovery path. Never blindly repeat a switch.
@@ -45,7 +45,7 @@ The installer must receive only public verification material. Never place privat
 
 - [ ] Trust Anchor and Operator key provisioned and independently backed up under separate custody.
 - [ ] Checkpoint signer and independent durable checkpoint storage provisioned.
-- [ ] Authenticated local IPC implemented, including Linux peer-credential checks and one-time request replay protection.
+- [ ] Implemented Unix-domain IPC provisioned under a root-owned runtime directory, with exact Installer UID allow-list, peer-credential checks, nonce replay tests and restricted socket permissions.
 - [ ] Immutable per-release virtual environment built from a hash-verified offline wheelhouse.
 - [ ] Root-owned systemd unit and bootstrap launcher provisioned and reviewed.
 - [ ] Runtime health endpoint proves the running release identity, not only generic process liveness.
@@ -59,4 +59,4 @@ The installer must receive only public verification material. Never place privat
 
 ## Current implementation limitations
 
-The Python modules are reference contracts and testable building blocks. They do not establish secure key custody, remote checkpoint availability, authenticated IPC, real-host systemd hardening, universal filesystem crash consistency, or a production-ready deployment process. CI passing is necessary but does not close those operational security gates.
+The Python modules are reference contracts and testable building blocks. They do not establish secure key custody, remote checkpoint availability, production provisioning of IPC, real-host systemd hardening, universal filesystem crash consistency, or a production-ready deployment process. CI passing is necessary but does not close those operational security gates.
