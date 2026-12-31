@@ -21,7 +21,7 @@ from scripts.release.transparency import (
     verify_consistency_proof,
 )
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 _APPLICATION_ID = 0x52565031  # "RVP1"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _TREE_HEAD_DOMAIN = b"RAVA-TRANSPARENCY-TREE-HEAD-V1\x00"
@@ -34,6 +34,7 @@ class TransparencyPinError(ValueError):
 @dataclass(frozen=True)
 class TransparencyPin:
     log_id: str
+    log_key_sha256: str
     tree_size: int
     root_hash: str
     sth_timestamp_utc: str
@@ -109,7 +110,7 @@ class TransparencyPinStore:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS transparency_pin "
                 "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), log_id TEXT NOT NULL, "
-                "tree_size INTEGER NOT NULL CHECK(tree_size > 0), root_hash TEXT NOT NULL, "
+                "log_key_sha256 TEXT NOT NULL, tree_size INTEGER NOT NULL CHECK(tree_size > 0), root_hash TEXT NOT NULL, "
                 "sth_timestamp_utc TEXT NOT NULL, statement_sha256 TEXT NOT NULL)"
             )
             meta = connection.execute(
@@ -143,9 +144,11 @@ class TransparencyPinStore:
         if row is None:
             return None
         try:
-            log_id, tree_size, root_hash, timestamp, statement_digest = row
+            log_id, log_key_sha256, tree_size, root_hash, timestamp, statement_digest = row
             if (
                 not isinstance(log_id, str)
+                or not isinstance(log_key_sha256, str)
+                or not _HEX64.fullmatch(log_key_sha256)
                 or type(tree_size) is not int
                 or tree_size < 1
                 or not isinstance(root_hash, str)
@@ -157,7 +160,7 @@ class TransparencyPinStore:
             ):
                 raise ValueError
             datetime.fromisoformat(timestamp[:-1] + "+00:00")
-            return TransparencyPin(log_id, tree_size, root_hash, timestamp, statement_digest)
+            return TransparencyPin(log_id, log_key_sha256, tree_size, root_hash, timestamp, statement_digest)
         except (TypeError, ValueError) as exc:
             raise TransparencyPinError("stored transparency pin is malformed") from exc
 
@@ -165,7 +168,7 @@ class TransparencyPinStore:
         connection = self._connect()
         try:
             row = connection.execute(
-                "SELECT log_id, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
+                "SELECT log_id, log_key_sha256, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
                 "FROM transparency_pin WHERE singleton=1"
             ).fetchone()
             pin = self._to_pin(row)
@@ -190,9 +193,9 @@ class TransparencyPinStore:
             if row is not None:
                 raise TransparencyPinError("transparency pin is already initialized")
             connection.execute(
-                "INSERT INTO transparency_pin VALUES(1, ?, ?, ?, ?, ?)",
-                (tree_head.log_id, tree_head.tree_size, tree_head.root_hash.hex(),
-                 tree_head.sth_timestamp_utc, tree_head.statement_sha256),
+                "INSERT INTO transparency_pin VALUES(1, ?, ?, ?, ?, ?, ?)",
+                (tree_head.log_id, tree_head.log_key_sha256, tree_head.tree_size,
+                 tree_head.root_hash.hex(), tree_head.sth_timestamp_utc, tree_head.statement_sha256),
             )
             connection.commit()
             return self._pin_from_head(tree_head)
@@ -221,6 +224,8 @@ class TransparencyPinStore:
                 raise TransparencyPinError("transparency pin must be bootstrapped out of band first")
             if current.log_id != self.expected_log_id:
                 raise TransparencyPinError("stored transparency pin belongs to a different log")
+            if tree_head.log_key_sha256 != current.log_key_sha256:
+                raise TransparencyPinError("transparency log key changed without an authenticated rotation")
             if tree_head.tree_size < current.tree_size:
                 raise TransparencyPinError("transparency tree size rollback detected")
             if tree_head.tree_size == current.tree_size:
@@ -239,10 +244,10 @@ class TransparencyPinStore:
             ):
                 raise TransparencyPinError("transparency tree-head consistency proof is invalid")
             connection.execute(
-                "UPDATE transparency_pin SET log_id=?, tree_size=?, root_hash=?, "
+                "UPDATE transparency_pin SET log_id=?, log_key_sha256=?, tree_size=?, root_hash=?, "
                 "sth_timestamp_utc=?, statement_sha256=? WHERE singleton=1",
-                (tree_head.log_id, tree_head.tree_size, tree_head.root_hash.hex(),
-                 tree_head.sth_timestamp_utc, tree_head.statement_sha256),
+                (tree_head.log_id, tree_head.log_key_sha256, tree_head.tree_size,
+                 tree_head.root_hash.hex(), tree_head.sth_timestamp_utc, tree_head.statement_sha256),
             )
             connection.commit()
             return self._pin_from_head(tree_head)
@@ -257,6 +262,8 @@ class TransparencyPinStore:
             raise TransparencyPinError("tree head must be authenticated by verify_signed_tree_head")
         if tree_head.log_id != self.expected_log_id:
             raise TransparencyPinError("tree head belongs to a different transparency log")
+        if not isinstance(tree_head.log_key_sha256, str) or not _HEX64.fullmatch(tree_head.log_key_sha256):
+            raise TransparencyPinError("authenticated tree head has an invalid log-key fingerprint")
         if type(tree_head.tree_size) is not int or tree_head.tree_size < 1:
             raise TransparencyPinError("authenticated tree head has an invalid tree size")
         if not isinstance(tree_head.root_hash, bytes) or len(tree_head.root_hash) != 32:
@@ -288,6 +295,7 @@ class TransparencyPinStore:
     def _pin_from_head(tree_head: VerifiedTreeHead) -> TransparencyPin:
         return TransparencyPin(
             tree_head.log_id,
+            tree_head.log_key_sha256,
             tree_head.tree_size,
             tree_head.root_hash.hex(),
             tree_head.sth_timestamp_utc,
