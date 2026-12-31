@@ -66,7 +66,14 @@ def create_app(
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok"}
+        result = {"status": "ok"}
+        release_id = os.environ.get("RAVA_RELEASE_ID")
+        source_commit = os.environ.get("RAVA_SOURCE_COMMIT")
+        if release_id:
+            result["release_id"] = release_id
+        if source_commit:
+            result["source_commit"] = source_commit
+        return result
 
     @app.post("/api/v1/strategies", status_code=status.HTTP_201_CREATED)
     def create_strategy(specification: dict[str, Any]) -> dict[str, Any]:
