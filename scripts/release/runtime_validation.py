@@ -110,6 +110,8 @@ def validate_runtime(
             "PIP_NO_INDEX": "1",
             "PIP_DISABLE_PIP_VERSION_CHECK": "1",
             "RAVA_DB_PATH": str(temp_root / "health-check.sqlite3"),
+            "RAVA_RELEASE_ID": release["release_id"],
+            "RAVA_SOURCE_COMMIT": release["source_commit"],
         }
         version = command_runner(
             [str(resolved_python), "--version"],
@@ -183,6 +185,8 @@ async def validate_health():
     body = b"".join(item.get("body", b"") for item in messages if item["type"] == "http.response.body")
     response = json.loads(body.decode("utf-8"))
     assert status == 200 and response.get("status") == "ok"
+    assert response.get("release_id") == os.environ["RAVA_RELEASE_ID"]
+    assert response.get("source_commit") == os.environ["RAVA_SOURCE_COMMIT"]
 
 asyncio.run(validate_health())
 print("RAVA_RUNTIME_HEALTH_OK")
