@@ -58,11 +58,11 @@ class InMemoryCASProvider:
         if payload.get("target_key") != target_key:
             return PublishResult("REJECTED")
         expected_idempotency = hashlib.sha256(
-            b"RAVA-CHECKPOINT-IDEMPOTENCY-V1\\x00"
+            b"RAVA-CHECKPOINT-IDEMPOTENCY-V1\x00"
             + target_key.encode("utf-8")
-            + b"\\x00"
+            + b"\x00"
             + str(sequence).encode("ascii")
-            + b"\\x00"
+            + b"\x00"
             + payload_digest.encode("ascii")
         ).hexdigest()
         if idempotency_key != expected_idempotency:
@@ -101,11 +101,11 @@ def _request(target: str, sequence: int, value: str, previous: str | None):
     payload = {"target_key": target, "sequence": sequence, "value": value}
     payload_digest = InMemoryCASProvider._payload_digest(payload)
     key = hashlib.sha256(
-        b"RAVA-CHECKPOINT-IDEMPOTENCY-V1\\x00"
+        b"RAVA-CHECKPOINT-IDEMPOTENCY-V1\x00"
         + target.encode("utf-8")
-        + b"\\x00"
+        + b"\x00"
         + str(sequence).encode("ascii")
-        + b"\\x00"
+        + b"\x00"
         + payload_digest.encode("ascii")
     ).hexdigest()
     return {
