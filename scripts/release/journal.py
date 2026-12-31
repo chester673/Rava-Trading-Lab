@@ -36,7 +36,9 @@ class PromotionConflict(ValueError):
 class PromotionJournal:
     def __init__(self, path: Path):
         self.path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if os.name == "posix":
+            os.chmod(path.parent, 0o700)
         self.connection = sqlite3.connect(path, timeout=30, isolation_level=None)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys=ON")
@@ -288,7 +290,11 @@ class PromotionJournal:
                 payload = json.loads(bytes(row["event_payload"]).decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 return False
-            if payload.get("previous_event_digest") != previous:
+            if (
+                payload.get("previous_event_digest") != previous
+                or payload.get("event_type") is None
+                or payload.get("promotion_id") is None
+            ):
                 return False
             if canonical_sha256(payload) != row["event_digest"]:
                 return False
