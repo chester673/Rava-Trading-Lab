@@ -188,3 +188,42 @@ def test_preflight_treats_static_backend_unit_as_not_boot_enabled(tmp_path: Path
     assert backend_enabled["status"] == "PASS"
     assert "not enabled" in backend_enabled["message"].lower()
 
+def test_preflight_executes_only_read_only_systemd_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.release.host_preflight as preflight_module
+
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    monkeypatch.setattr(preflight_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+
+    def runner(args, **kwargs):
+        calls.append((args, kwargs))
+        if args[1:] == ["--version"]:
+            return subprocess.CompletedProcess(args, 0, stdout="systemd 255\n", stderr="")
+        if args[1:] == ["is-enabled", "rava-backend.service"]:
+            return subprocess.CompletedProcess(args, 1, stdout="disabled\n", stderr="")
+        if args[1:] == ["is-enabled", "rava-supervisor.service"]:
+            return subprocess.CompletedProcess(args, 0, stdout="enabled\n", stderr="")
+        if args[1] == "verify":
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        raise AssertionError(f"unexpected command: {args}")
+
+    run_preflight(
+        config_path,
+        root=root,
+        command_runner=runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    assert [call[0][1:] for call in calls] == [
+        ["--version"],
+        ["is-enabled", "rava-backend.service"],
+        ["is-enabled", "rava-supervisor.service"],
+        ["verify", str(root / "etc/systemd/system/rava-supervisor.service"),
+         str(root / "etc/systemd/system/rava-backend.service")],
+    ]
+    assert all(call[1]["shell"] is False and call[1]["timeout"] == 15 for call in calls)
+
