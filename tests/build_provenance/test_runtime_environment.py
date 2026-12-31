@@ -122,3 +122,24 @@ def test_prepare_runtime_environment_cleans_failed_staging(tmp_path: Path) -> No
             command_runner=runner,
         )
     assert list(runtime_root.iterdir()) == []
+
+
+def test_prepare_runtime_environment_rejects_symlinked_runtime_root(tmp_path: Path) -> None:
+    lock, wheelhouse, runtime_root = _fixture(tmp_path)
+    actual = tmp_path / "actual-runtime"
+    actual.mkdir()
+    runtime_root.symlink_to(actual, target_is_directory=True)
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    runner, _ = _runner(version)
+    with pytest.raises(ValueError, match="runtime root must not be a symlink"):
+        prepare_runtime_environment(
+            release_id="release-venv-test",
+            base_python=Path(sys.executable),
+            expected_python_version=version,
+            runtime_lock_path=lock,
+            expected_lock_sha256=sha256_hex(lock.read_bytes()),
+            wheelhouse=wheelhouse,
+            runtime_root=runtime_root,
+            command_runner=runner,
+        )
+    assert list(actual.iterdir()) == []
