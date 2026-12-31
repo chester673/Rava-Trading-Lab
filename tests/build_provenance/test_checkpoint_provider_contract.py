@@ -7,10 +7,11 @@ authentication; those remain separate acceptance gates for a real adapter.
 from __future__ import annotations
 
 import hashlib
-import json
 import threading
 from dataclasses import dataclass
 from typing import Any
+
+from scripts.release.canonical_json import canonicalize
 
 
 @dataclass(frozen=True)
@@ -38,10 +39,7 @@ class InMemoryCASProvider:
 
     @staticmethod
     def _payload_digest(payload: dict[str, Any]) -> str:
-        encoded = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
-        return hashlib.sha256(encoded).hexdigest()
+        return hashlib.sha256(canonicalize(payload)).hexdigest()
 
     def publish_next(
         self,
