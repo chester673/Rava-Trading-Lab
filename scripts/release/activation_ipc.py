@@ -166,6 +166,8 @@ class UnixActivationServer:
             raise ValueError("activation recovery request does not match journaled previous-release expectation")
 
     def _handle(self, request: dict[str, Any]) -> dict[str, Any]:
+        if not self.journal.verify_event_chain():
+            return {"status": "recovery_required", "error_code": "JOURNAL_CHAIN_INVALID"}
         promotion_id = request["promotion_id"]
         operation = self.journal.operation(promotion_id)
         if operation is None:
