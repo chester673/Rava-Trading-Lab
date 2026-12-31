@@ -458,3 +458,19 @@ def test_durable_pin_requires_empty_consistency_proof_for_equal_size_head(tmp_pa
     store.bootstrap(head)
     with pytest.raises(TransparencyPinError, match="equal-size.*empty"):
         store.advance(head, (merkle_leaf_hash(b"extraneous"),))
+
+
+def test_durable_pin_rejects_log_key_change_without_rotation(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    original_key = Ed25519PrivateKey.generate()
+    replacement_key = Ed25519PrivateKey.generate()
+    old_leaf = merkle_leaf_hash(b"old-log-entry")
+    appended_leaf = merkle_leaf_hash(b"appended-entry")
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store.bootstrap(_signed_head(original_key, 1, old_leaf))
+    replacement_head = _signed_head(
+        replacement_key, 2, merkle_node_hash(old_leaf, appended_leaf)
+    )
+    with pytest.raises(TransparencyPinError, match="key changed"):
+        store.advance(replacement_head, (appended_leaf,))
+    assert store.read().tree_size == 1
