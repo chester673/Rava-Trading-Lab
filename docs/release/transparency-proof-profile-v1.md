@@ -32,7 +32,7 @@ The signature input is the exact byte sequence:
 
     UTF8("RAVA-TRANSPARENCY-TREE-HEAD-V1") || 0x00 || RFC8785(tree_head_document)
 
-The log ID and Ed25519 public key must be provisioned independently. A provider response cannot introduce or rotate either value. The verifier also enforces positive tree size, canonical UTC-second timestamp, configured freshness and clock-skew limits, exact schema fields, and a 64-byte Ed25519 signature.
+The log ID and Ed25519 public key must be provisioned independently. The verifier derives the key fingerprint as SHA-256 of the DER SubjectPublicKeyInfo encoding and the durable pin stores that fingerprint. Every later tree head must verify under the same fingerprint. A provider response cannot introduce or rotate either value; authenticated log-key rotation is not implemented in v1 and must use a separately reviewed trust transition. The verifier also enforces positive tree size, canonical UTC-second timestamp, configured freshness and clock-skew limits, exact schema fields, and a 64-byte Ed25519 signature.
 
 ## Checkpoint record leaf
 
@@ -104,8 +104,8 @@ No VerifiedTreeHead object by itself proves inclusion or consistency. The comple
 
 The reference pin store is SQLite-backed and stores one pin per configured log. It persists the log ID, tree size, root hash, signed-head timestamp, and signed-statement digest. Its monotonic update rules are:
 
-- Bootstrap is allowed only when no pin exists. The log public key and expected log ID must already be provisioned out of band; a provider response cannot choose them.
-- A smaller tree size is rejected.
+- Bootstrap is allowed only when no pin exists. The log public key and expected log ID must already be provisioned out of band; its DER-SPKI SHA-256 fingerprint is persisted with the pin. A provider response cannot choose them.
+- A different log-key fingerprint is rejected; key rotation requires a separately authenticated transition, which v1 does not implement.\n- A smaller tree size is rejected.
 - An equal tree size is accepted only when the root hash is identical. A different root at the same size is treated as log equivocation.
 - A larger tree size is accepted only with a valid RFC 6962 consistency proof from the currently pinned root.
 - The compare-and-update occurs under a SQLite write transaction. SQLite's database locking serializes concurrent processes; commits use synchronous FULL and rollback-journal mode.
