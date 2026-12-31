@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
+import tempfile
 import stat
 import sys
 import unicodedata
@@ -31,7 +33,9 @@ def _validate_path(raw: str) -> str:
     if str(path) != raw or unicodedata.normalize("NFC", raw) != raw:
         raise ValueError(f"manifest path is not canonical NFC POSIX: {raw!r}")
     for part in path.parts:
-        if part.endswith((" ", ".")) or ":" in part or any(ord(ch) < 32 or ord(ch) == 127 for ch in part):
+        if part.endswith((" ", ".")) or ":" in part or any(
+            unicodedata.category(ch) in {"Cc", "Cf", "Cs", "Co", "Cn"} for ch in part
+        ):
             raise ValueError(f"manifest path contains a forbidden component: {raw!r}")
         stem = part.split(".", 1)[0].upper()
         if stem in RESERVED_WINDOWS:
@@ -69,12 +73,15 @@ def _inventory(root: Path) -> list[dict[str, Any]]:
             if info.st_nlink != 1:
                 raise ValueError(f"release contains a hard-linked file: {relative}")
             mode = 0o755 if info.st_mode & 0o111 else 0o644
-            digest = sha256_hex(path.read_bytes())
+            digest_state = hashlib.sha256()
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest_state.update(chunk)
             records.append({
                 "path": relative,
                 "type": "regular",
                 "size": info.st_size,
-                "sha256": digest,
+                "sha256": digest_state.hexdigest(),
                 "mode": mode,
                 "role": "runtime",
             })
@@ -180,13 +187,18 @@ def verify_manifest(root: Path, manifest: dict[str, Any]) -> str:
         raise ValueError("manifest file inventory must be an array")
     expected_keys = {"path", "type", "size", "sha256", "mode", "role"}
     seen: set[str] = set()
+    folded: set[str] = set()
     for item in files:
         if not isinstance(item, dict) or set(item) != expected_keys:
             raise ValueError("manifest file record is malformed")
         path = _validate_path(item.get("path"))
         if path in seen:
             raise ValueError(f"duplicate manifest path: {path}")
+        folded_path = unicodedata.normalize("NFC", path).casefold()
+        if folded_path in folded:
+            raise ValueError(f"case-insensitive or Unicode manifest path collision: {path}")
         seen.add(path)
+        folded.add(folded_path)
         if item.get("type") != "regular" or item.get("role") != "runtime":
             raise ValueError(f"unsupported manifest file type or role: {path}")
         if type(item.get("size")) is not int or item["size"] < 0:
@@ -196,7 +208,12 @@ def verify_manifest(root: Path, manifest: dict[str, Any]) -> str:
             raise ValueError(f"unsupported file mode: {path}")
     if files != sorted(files, key=lambda item: item["path"].encode("utf-8")):
         raise ValueError("manifest files are not sorted by UTF-8 path bytes")
-    if content.get("file_count") != len(files) or content.get("total_size") != sum(item["size"] for item in files):
+    if (
+        type(content.get("file_count")) is not int
+        or type(content.get("total_size")) is not int
+        or content["file_count"] != len(files)
+        or content["total_size"] != sum(item["size"] for item in files)
+    ):
         raise ValueError("manifest file_count or total_size mismatch")
     actual = _inventory(root)
     if actual != files:
@@ -207,7 +224,19 @@ def verify_manifest(root: Path, manifest: dict[str, Any]) -> str:
 def write_manifest(path: Path, manifest: dict[str, Any]) -> str:
     encoded = canonicalize(manifest)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(encoded)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
     return sha256_hex(encoded)
 
 
