@@ -35,6 +35,12 @@ def _require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
+def _object(value: Any, description: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{description} must be a JSON object")
+    return value
+
+
 def promote_and_install(
     *,
     payload: dict[str, Any],
@@ -56,11 +62,10 @@ def promote_and_install(
 ) -> ReleaseInstallResult:
     """Validate every authorization and artifact binding before installing a release."""
     manifest_bytes = manifest_path.read_bytes()
-    manifest = parse_json_bytes(manifest_bytes)
+    manifest = _object(parse_json_bytes(manifest_bytes), "release manifest")
     _require(canonicalize(manifest) == manifest_bytes, "release manifest is not canonical RFC 8785 JSON")
     report_bytes = report_path.read_bytes()
-    report = parse_json_bytes(report_bytes)
-    _require(isinstance(report, dict), "verification report must be a JSON object")
+    report = _object(parse_json_bytes(report_bytes), "verification report")
 
     manifest_digest = sha256_hex(manifest_bytes)
     report_digest = sha256_hex(report_bytes)
@@ -77,14 +82,26 @@ def promote_and_install(
     _require(report.get("promotion_authorized") is False, "verification report must not claim Operator authorization")
     evidence = report.get("verification_evidence")
     _require(isinstance(evidence, list) and evidence, "verification report lacks certificate and timestamp evidence")
+    _require(all(isinstance(item, dict) for item in evidence), "verification evidence contains malformed records")
     _require(
-        {item.get("artifact") for item in evidence if isinstance(item, dict)}
+        {item.get("artifact") for item in evidence}
         == {"rava-backend-source.tar.gz", "requirements-py312-runtime.lock"},
         "verification evidence does not cover the exact artifact pair",
     )
+    for item in evidence:
+        certificate_digest = item.get("certificate_identity_sha256")
+        timestamps = item.get("verified_timestamps")
+        identity = item.get("certificate_identity")
+        _require(isinstance(certificate_digest, str) and len(certificate_digest) == 64, "certificate identity digest is missing")
+        _require(isinstance(identity, dict) and identity.get("issuer") == "https://token.actions.githubusercontent.com", "certificate identity evidence is incomplete")
+        _require(isinstance(timestamps, list) and timestamps, "verified timestamp evidence is missing")
+        _require(
+            all(isinstance(ts, dict) and isinstance(ts.get("evidence_id"), str) and len(ts["evidence_id"]) == 64 for ts in timestamps),
+            "verified timestamp evidence identifiers are malformed",
+        )
 
-    repository = manifest.get("release", {})
-    promotion_repository = payload.get("repository", {})
+    repository = _object(manifest.get("release"), "manifest.release")
+    promotion_repository = _object(payload.get("repository"), "promotion.repository")
     _require(repository.get("repository_id") == "1514120608", "manifest repository ID mismatch")
     _require(repository.get("repository") == "chester673/Rava-Trading-Lab", "manifest repository name mismatch")
     _require(report.get("repository_id") == "1514120608", "verification report repository ID mismatch")
@@ -95,30 +112,35 @@ def promote_and_install(
     _require(promotion_repository.get("repository") == "chester673/Rava-Trading-Lab", "promotion repository name mismatch")
     _require(repository.get("release_id") == payload.get("release_id"), "promotion release ID differs from manifest")
 
-    target = payload.get("target", {})
-    manifest_target = repository.get("target", {})
+    target = _object(payload.get("target"), "promotion.target")
+    manifest_target = _object(repository.get("target"), "manifest.release.target")
     _require(manifest_target.get("os") == target.get("os"), "promotion operating system differs from manifest")
     _require(manifest_target.get("architecture") == target.get("architecture"), "promotion architecture differs from manifest")
 
-    provenance = manifest.get("provenance", {})
+    provenance = _object(manifest.get("provenance"), "manifest.provenance")
+    digests = _object(payload.get("digests"), "promotion.digests")
     _require(provenance.get("source_archive_sha256") == source_archive_digest, "source archive digest differs from manifest")
     _require(provenance.get("runtime_lock_sha256") == runtime_lock_digest, "runtime lock digest differs from manifest")
     _require(provenance.get("attestation_bundle_sha256") == bundle_digest, "attestation bundle digest differs from manifest")
-    _require(payload["digests"]["manifest_sha256"] == manifest_digest, "manifest digest differs from promotion")
-    _require(payload["digests"]["bundle_sha256"] == bundle_digest, "bundle digest differs from promotion")
-    _require(payload["digests"]["verification_report_sha256"] == report_digest, "verification report digest differs from promotion")
-    _require(payload["digests"]["verifier_sha256"] == verifier_digest, "verifier binary digest differs from promotion")
-    _require(payload["digests"]["verification_policy_sha256"] == verifier_policy_digest, "verification policy digest differs from promotion")
+    _require(digests["manifest_sha256"] == manifest_digest, "manifest digest differs from promotion")
+    _require(digests["bundle_sha256"] == bundle_digest, "bundle digest differs from promotion")
+    _require(digests["verification_report_sha256"] == report_digest, "verification report digest differs from promotion")
+    _require(digests["verifier_sha256"] == verifier_digest, "verifier binary digest differs from promotion")
+    _require(digests["verification_policy_sha256"] == verifier_policy_digest, "verification policy digest differs from promotion")
 
-    _require(report.get("verifier", {}).get("binary_sha256") == verifier_digest, "verification report verifier digest mismatch")
-    _require(report.get("policy", {}).get("sha256") == verifier_policy_digest, "verification report policy digest mismatch")
-    _require(report.get("verifier", {}).get("version") == report.get("verifier", {}).get("expected_version"), "verification report verifier version is not the approved version")
+    verifier_record = _object(report.get("verifier"), "verification report verifier")
+    policy_record = _object(report.get("policy"), "verification report policy")
+    _require(verifier_record.get("binary_sha256") == verifier_digest, "verification report verifier digest mismatch")
+    _require(policy_record.get("sha256") == verifier_policy_digest, "verification report policy digest mismatch")
+    _require(verifier_record.get("version") == verifier_record.get("expected_version"), "verification report verifier version is not the approved version")
+    _require(policy_record.get("id") == "rava-build-provenance" and policy_record.get("version") == "2.0.0", "verification report policy identity mismatch")
 
-    artifacts = report.get("artifacts")
-    _require(isinstance(artifacts, dict), "verification report artifact evidence is missing")
+    artifacts = _object(report.get("artifacts"), "verification report artifacts")
     _require(set(artifacts) == {"rava-backend-source.tar.gz", "requirements-py312-runtime.lock"}, "verification report artifact set mismatch")
-    _require(artifacts["rava-backend-source.tar.gz"].get("sha256") == provenance.get("source_archive_sha256"), "source archive digest differs between manifest and report")
-    _require(artifacts["requirements-py312-runtime.lock"].get("sha256") == provenance.get("runtime_lock_sha256"), "runtime lock digest differs between manifest and report")
+    source_artifact = _object(artifacts["rava-backend-source.tar.gz"], "source archive evidence")
+    lock_artifact = _object(artifacts["requirements-py312-runtime.lock"], "runtime lock evidence")
+    _require(source_artifact.get("sha256") == provenance.get("source_archive_sha256"), "source archive digest differs between manifest and report")
+    _require(lock_artifact.get("sha256") == provenance.get("runtime_lock_sha256"), "runtime lock digest differs between manifest and report")
 
     verified_envelope_digest = verify_promotion_with_policy(
         payload,
