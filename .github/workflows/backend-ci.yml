@@ -1,0 +1,74 @@
+name: Backend Reproducibility CI
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "strategy-spec/**"
+      - "contracts/**"
+      - "tests/backend/**"
+      - "tests/strategy_spec/**"
+      - "requirements-dev.txt"
+      - "pytest.ini"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "strategy-spec/**"
+      - "contracts/**"
+      - "tests/backend/**"
+      - "tests/strategy_spec/**"
+      - "requirements-dev.txt"
+      - "pytest.ini"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-reproducibility:
+    name: backend-reproducibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.16"
+
+      # This branch currently supplies requirements-dev.txt with version ranges,
+      # not a committed hash-locked requirements file. Keep this limitation visible:
+      # a later dependency-lock integration must replace this install with
+      # --require-hashes rather than claiming this resolution is reproducible.
+      - name: Install project test dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-dev.txt
+
+      - name: Check installed dependency consistency
+        run: python -m pip check
+
+      - name: Run focused backend tests
+        run: python -m pytest -q tests/backend
+
+      - name: Run complete test suite
+        run: python -m pytest -q
+
+      - name: Validate Strategy Specification
+        run: python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
+
+      - name: Compile Python sources
+        run: python -m compileall -q backend strategy-spec
+
+      - name: Check patch whitespace
+        run: git diff --check
