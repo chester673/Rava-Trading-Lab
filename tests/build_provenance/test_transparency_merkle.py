@@ -619,10 +619,9 @@ def _advance_pin_in_separate_process(
 def test_pin_lock_serializes_protected_operation_against_separate_process(tmp_path: Path):
     import multiprocessing
 
-    if "fork" not in multiprocessing.get_all_start_methods():
-        pytest.skip("POSIX fork is required for this cross-process SQLite lock test")
-
-    context = multiprocessing.get_context("fork")
+    # Use spawn so the child starts with an independent interpreter and
+    # cannot inherit the parent's live SQLite connection or thread state.
+    context = multiprocessing.get_context("spawn")
     private = Ed25519PrivateKey.generate()
     public_pem = private.public_key().public_bytes(
         encoding=serialization.Encoding.PEM,
