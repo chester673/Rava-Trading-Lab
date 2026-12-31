@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Sequence
 
 from scripts.release.transparency import (
-    TransparencyError,
     VerifiedTreeHead,
     verify_consistency_proof,
 )
