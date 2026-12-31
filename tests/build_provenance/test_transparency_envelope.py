@@ -227,3 +227,30 @@ def test_transparency_envelope_rejects_unknown_fields_and_noncanonical_signature
             pin_store=store,
             now_utc=_NOW,
         )
+
+
+def test_invalid_checkpoint_freshness_policy_does_not_advance_pin(tmp_path: Path):
+    log_private = Ed25519PrivateKey.generate()
+    payload, checkpoint_signature, checkpoint_public = _checkpoint(_NOW)
+    leaf = checkpoint_record_leaf_hash(
+        payload=payload,
+        signature=checkpoint_signature,
+        target_key=_TARGET,
+        record_digest=sha256_hex(CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature),
+    )
+    tree_document, tree_signature, verified_head = _tree_head(log_private, 1, leaf)
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    initial = store.bootstrap(verified_head)
+    with pytest.raises(TransparencyEnvelopeError, match="freshness policy"):
+        verify_transparency_envelope(
+            _envelope(payload, checkpoint_signature, tree_document, tree_signature),
+            checkpoint_anchor_public_key_pem=checkpoint_public,
+            expected_target_key=_TARGET,
+            minimum_trust_epoch=2,
+            log_public_key_pem=_public_pem(log_private),
+            expected_log_id="rava-test-log",
+            pin_store=store,
+            now_utc=_NOW,
+            checkpoint_maximum_age_seconds=0,
+        )
+    assert store.read() == initial
