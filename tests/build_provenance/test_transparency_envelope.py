@@ -24,6 +24,7 @@ from scripts.release.transparency import (
 )
 from scripts.release.transparency_envelope import (
     TransparencyEnvelopeError,
+    reconcile_transparency_checkpoint,
     verify_transparency_envelope,
 )
 from scripts.release.transparency_pin import TransparencyPinStore
@@ -275,3 +276,39 @@ def test_invalid_checkpoint_freshness_policy_does_not_advance_pin(tmp_path: Path
             checkpoint_maximum_age_seconds=0,
         )
     assert store.read() == initial
+
+
+def test_verified_envelope_is_invalidated_when_durable_pin_advances(tmp_path: Path):
+    log_private = Ed25519PrivateKey.generate()
+    payload, checkpoint_signature, checkpoint_public = _checkpoint(_NOW)
+    leaf = checkpoint_record_leaf_hash(
+        payload=payload,
+        signature=checkpoint_signature,
+        target_key=_TARGET,
+        record_digest=sha256_hex(CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature),
+    )
+    tree_document, tree_signature, initial_head = _tree_head(log_private, 1, leaf)
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
+    store.bootstrap(initial_head)
+    verified = verify_transparency_envelope(
+        _envelope(payload, checkpoint_signature, tree_document, tree_signature),
+        checkpoint_anchor_public_key_pem=checkpoint_public,
+        expected_target_key=_TARGET,
+        minimum_trust_epoch=2,
+        log_public_key_pem=_public_pem(log_private),
+        expected_log_id="rava-test-log",
+        pin_store=store,
+        now_utc=_NOW,
+    )
+
+    appended_leaf = merkle_leaf_hash(b"later-log-entry")
+    later_document, later_signature, later_head = _tree_head(
+        log_private, 2, merkle_node_hash(leaf, appended_leaf)
+    )
+    store.advance(later_head, (appended_leaf,))
+    with pytest.raises(TransparencyEnvelopeError, match="no longer bound"):
+        reconcile_transparency_checkpoint(None, verified, now_utc=_NOW)
