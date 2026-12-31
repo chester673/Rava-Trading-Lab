@@ -327,4 +327,4 @@ def test_existing_deployment_requires_external_anti_rollback_checkpoint(tmp_path
                 releases_root=tmp_path / "releases",
                 runtime_validator=lambda path: {"valid": True, "release_id": path.name},
             )
-        assert journal.operation(data["payload"]["promotion_id"])["state"] == "ACCEPTED"
+        assert journal.operation(data["payload"]["promotion_id"])["state"] == "ACTIVE"
