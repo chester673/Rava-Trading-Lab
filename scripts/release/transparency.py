@@ -209,6 +209,21 @@ def _tree_head_statement(document: dict[str, Any]) -> bytes:
     return _TREE_HEAD_DOMAIN + canonicalize(document)
 
 
+def transparency_log_key_fingerprint(log_public_key_pem: bytes) -> str:
+    """Return the DER-SPKI SHA-256 fingerprint used to pin a log trust anchor."""
+    try:
+        key = serialization.load_pem_public_key(log_public_key_pem)
+    except (TypeError, ValueError, UnsupportedAlgorithm) as exc:
+        raise TransparencyError("transparency log public key is malformed or unsupported") from exc
+    if not isinstance(key, Ed25519PublicKey):
+        raise TransparencyError("transparency log key must be Ed25519")
+    der = key.public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return sha256_hex(der)
+
+
 def verify_signed_tree_head(
     document: dict[str, Any],
     signature: bytes,
