@@ -78,7 +78,8 @@ def _pem_pair():
 def test_signed_checkpoint_verifies_and_matches_local_journal(tmp_path: Path) -> None:
     journal, target_key = _active_journal(tmp_path / "journal.db")
     private_pem, public_pem = _pem_pair()
-    issued = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    issued = now.isoformat().replace("+00:00", "Z")
     payload, signature = create_checkpoint(
         journal,
         target_key,
@@ -92,6 +93,7 @@ def test_signed_checkpoint_verifies_and_matches_local_journal(tmp_path: Path) ->
         public_pem,
         expected_target_key=target_key,
         minimum_trust_epoch=1,
+        now_utc=now,
     )
     assert len(digest) == 64
     reconcile_checkpoint(journal, payload)
@@ -101,18 +103,19 @@ def test_signed_checkpoint_verifies_and_matches_local_journal(tmp_path: Path) ->
 def test_checkpoint_rejects_tampering_wrong_target_and_old_epoch(tmp_path: Path) -> None:
     journal, target_key = _active_journal(tmp_path / "journal.db")
     private_pem, public_pem = _pem_pair()
-    issued = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    issued = now.isoformat().replace("+00:00", "Z")
     payload, signature = create_checkpoint(
         journal, target_key, trust_epoch=2, issued_at_utc=issued, private_key_pem=private_pem
     )
     altered = dict(payload)
     altered["sequence"] = 2
     with pytest.raises(CheckpointError, match="signature verification failed"):
-        verify_checkpoint(altered, signature, public_pem, expected_target_key=target_key, minimum_trust_epoch=1)
+        verify_checkpoint(altered, signature, public_pem, expected_target_key=target_key, minimum_trust_epoch=1, now_utc=now)
     with pytest.raises(CheckpointError, match="target"):
-        verify_checkpoint(payload, signature, public_pem, expected_target_key="0" * 64, minimum_trust_epoch=1)
+        verify_checkpoint(payload, signature, public_pem, expected_target_key="0" * 64, minimum_trust_epoch=1, now_utc=now)
     with pytest.raises(CheckpointError, match="epoch rollback"):
-        verify_checkpoint(payload, signature, public_pem, expected_target_key=target_key, minimum_trust_epoch=3)
+        verify_checkpoint(payload, signature, public_pem, expected_target_key=target_key, minimum_trust_epoch=3, now_utc=now)
     journal.close()
 
 
@@ -126,4 +129,25 @@ def test_checkpoint_detects_local_journal_rollback(tmp_path: Path) -> None:
     journal.connection.execute("DELETE FROM promotion_heads WHERE target_key=?", (target_key,))
     with pytest.raises(CheckpointError, match="older than the external checkpoint"):
         reconcile_checkpoint(journal, payload)
+    journal.close()
+
+
+def test_checkpoint_rejects_stale_external_snapshot(tmp_path: Path) -> None:
+    journal, target_key = _active_journal(tmp_path / "journal.db")
+    private_pem, public_pem = _pem_pair()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    stale_issued = (now - timedelta(days=2)).isoformat().replace("+00:00", "Z")
+    payload, signature = create_checkpoint(
+        journal, target_key, trust_epoch=1, issued_at_utc=stale_issued, private_key_pem=private_pem
+    )
+    with pytest.raises(CheckpointError, match="stale"):
+        verify_checkpoint(
+            payload,
+            signature,
+            public_pem,
+            expected_target_key=target_key,
+            minimum_trust_epoch=1,
+            now_utc=now,
+            maximum_age_seconds=86_400,
+        )
     journal.close()
