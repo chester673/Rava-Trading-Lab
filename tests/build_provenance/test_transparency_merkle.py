@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import Ed25519PrivateKey, rsa
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -14,6 +17,9 @@ from scripts.release.transparency import (
     merkle_node_hash,
     verify_consistency_proof,
     verify_inclusion_proof,
+    TransparencyError,
+    checkpoint_record_leaf_hash,
+    verify_signed_tree_head,
 )
 
 
@@ -188,18 +194,8 @@ def test_consistency_proof_rejects_mutation_and_invalid_tree_transitions():
     )
 
 
-from datetime import datetime, timezone
-
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
 from scripts.release.canonical_json import canonicalize, sha256_hex
 from scripts.release.checkpoint import DOMAIN as CHECKPOINT_DOMAIN
-from scripts.release.transparency import (
-    TransparencyError,
-    checkpoint_record_leaf_hash,
-    verify_signed_tree_head,
-)
 
 
 def test_checkpoint_leaf_binds_target_payload_signature_and_record_digest():
@@ -276,7 +272,7 @@ def test_signed_tree_head_rejects_malformed_and_non_ed25519_public_keys():
             now_utc=datetime(2026, 12, 31, tzinfo=timezone.utc),
         )
 
-    rsa_private = __import__("cryptography.hazmat.primitives.asymmetric.rsa", fromlist=["generate_private_key"]).generate_private_key(
+    rsa_private = rsa.generate_private_key(
         public_exponent=65537, key_size=2048
     )
     rsa_public = rsa_private.public_key().public_bytes(
