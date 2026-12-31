@@ -326,6 +326,6 @@ def test_activation_ipc_fails_closed_on_tampered_journal_chain(tmp_path: Path) -
     response = _send(server, _request(payload, digest))
     assert response == {"status": "recovery_required", "error_code": "JOURNAL_CHAIN_INVALID"}
     assert backend.current == "release-old"
-    assert journal.operation(payload["promotion_id"])["state"] == "ACCEPTED"
+    assert journal.operation(payload["promotion_id"])["state"] == "RUNTIME_VALIDATED"
     server.close()
     journal.close()
