@@ -124,7 +124,8 @@ class PromotionJournal:
         return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     @staticmethod
-    def _target_key(payload: dict[str, Any]) -> str:
+    def target_key(payload: dict[str, Any]) -> str:
+        """Return the stable journal partition key for a promotion target."""
         return canonical_sha256({
             "repository_id": payload["repository"]["repository_id"],
             "target": payload["target"],
@@ -166,7 +167,7 @@ class PromotionJournal:
         promotion_id = payload["promotion_id"]
         sequence = payload["sequence"]
         release_id = payload["release_id"]
-        target_key = self._target_key(payload)
+        target_key = self.target_key(payload)
         now = self._now()
         db = self.connection
         db.execute("BEGIN IMMEDIATE")
@@ -325,6 +326,22 @@ class PromotionJournal:
             "SELECT * FROM promotion_heads WHERE target_key=?", (target_key,)
         ).fetchone()
         return dict(row) if row is not None else None
+
+    def operation_at(self, target_key: str, sequence: int) -> dict[str, Any] | None:
+        """Find the durable operation occupying one target-chain sequence."""
+        row = self.connection.execute(
+            "SELECT * FROM promotion_operations WHERE target_key=? AND sequence=?",
+            (target_key, sequence),
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+    def event_digest_for(self, promotion_id: str, event_type: str) -> str | None:
+        row = self.connection.execute(
+            """SELECT event_digest FROM promotion_events
+               WHERE promotion_id=? AND event_type=? ORDER BY event_id DESC LIMIT 1""",
+            (promotion_id, event_type),
+        ).fetchone()
+        return row["event_digest"] if row is not None else None
 
     def event_history(self, promotion_id: str) -> list[dict[str, Any]]:
         rows = self.connection.execute(
