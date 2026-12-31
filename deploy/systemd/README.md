@@ -33,7 +33,7 @@ The runtime account must be able to read the active release, its manifest and it
 5. Create `/etc/rava/backend.env` as root-owned and readable only by the backend service group. Do not put private signing keys in it.
 6. Provision the initial Trust Anchor, Operator public keys and external Checkpoint source independently. The private keys must remain outside the VPS.
 7. Build a per-release venv from the approved offline wheelhouse with `runtime_environment.py`; do not use an online package index during production installation.
-8. Install the unit files, reload systemd, and enable the Supervisor first. Start the backend only through an accepted Promotion and the Supervisor IPC path.
+8. Install the unit files, reload systemd, and enable only the Supervisor. The backend unit intentionally has no boot-install target; it must be started only by the Supervisor after an accepted Promotion and through the Supervisor IPC path.
 
 ## Important limitations
 
