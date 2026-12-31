@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from scripts.release.canonical_json import canonicalize, parse_json_bytes, sha256_hex
+from scripts.release.canonical_json import DEFAULT_MAX_BYTES, canonicalize, parse_json_bytes, sha256_hex
 from scripts.release.checkpoint import reconcile_checkpoint, verify_checkpoint
 from scripts.release.installer import install_release, safe_extract_release
 from scripts.release.manifest import verify_manifest
@@ -77,6 +77,30 @@ def _store_verified_manifest(releases_root: Path, release_id: str, manifest_byte
     return destination
 
 
+def _read_bounded_regular_file(path: Path, description: str) -> bytes:
+    """Read a bounded regular input without following a final-component symlink."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise ValueError(f"{description} must be opened without following symlinks") from exc
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError(f"{description} must be a regular non-symlink file")
+        if metadata.st_size > DEFAULT_MAX_BYTES:
+            raise ValueError(f"{description} exceeds the 1 MiB size limit")
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            raw = stream.read(DEFAULT_MAX_BYTES + 1)
+        if len(raw) > DEFAULT_MAX_BYTES:
+            raise ValueError(f"{description} exceeds the 1 MiB size limit")
+        return raw
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
 def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -130,10 +154,10 @@ def promote_and_install(
 ) -> ReleaseInstallResult:
     """Validate every authorization and artifact binding before installing a release."""
     _require(journal.verify_event_chain(), "Promotion Journal event chain is invalid")
-    manifest_bytes = manifest_path.read_bytes()
+    manifest_bytes = _read_bounded_regular_file(manifest_path, "release manifest")
     manifest = _object(parse_json_bytes(manifest_bytes), "release manifest")
     _require(canonicalize(manifest) == manifest_bytes, "release manifest is not canonical RFC 8785 JSON")
-    report_bytes = report_path.read_bytes()
+    report_bytes = _read_bounded_regular_file(report_path, "verification report")
     report = _object(parse_json_bytes(report_bytes), "verification report")
 
     manifest_digest = sha256_hex(manifest_bytes)
