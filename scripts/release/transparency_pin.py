@@ -99,6 +99,18 @@ class TransparencyPinStore:
                     raise TransparencyPinError("transparency pin parent directory must be owner-only")
                 if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
                     raise TransparencyPinError("transparency pin parent directory must be owned by the service account")
+            elif info.st_mode & 0o022:
+                # A writable ancestor can let another local user rename the
+                # otherwise-private pin directory and replace it. A root-owned
+                # sticky directory (for example /tmp) prevents that operation.
+                root_owned_sticky = (
+                    bool(info.st_mode & stat.S_ISVTX)
+                    and info.st_uid == 0
+                )
+                if not root_owned_sticky:
+                    raise TransparencyPinError(
+                        "transparency pin ancestor directory must not be group/world writable unless root-owned and sticky"
+                    )
 
     def _connect(self) -> sqlite3.Connection:
         self._validate_path(allow_missing_file=True)
