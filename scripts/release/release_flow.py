@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any, Callable
 from scripts.release.canonical_json import canonicalize, parse_json_bytes, sha256_hex
 from scripts.release.checkpoint import reconcile_checkpoint, verify_checkpoint
 from scripts.release.installer import install_release, safe_extract_release
+from scripts.release.manifest import verify_manifest
 from scripts.release.journal import PromotionJournal
 from scripts.release.promotion import envelope_digest
 from scripts.release.trust_policy import VerifiedTrustPolicy, verify_promotion_with_policy
@@ -179,17 +181,17 @@ def promote_and_install(
     _require(manifest.get("schema") == "rava.release-manifest/v1", "unsupported release manifest schema")
     _require(manifest.get("manifest_version") == 1, "unsupported release manifest version")
 
-    target_key = journal._target_key(payload)
+    target_key = journal.target_key(payload)
     local_head = journal.head(target_key)
     checkpoint_inputs = (
         checkpoint_payload,
         checkpoint_signature,
         checkpoint_anchor_public_key_pem,
     )
-    if local_head is not None:
+    if local_head is not None and local_head["active_release_id"] is not None:
         _require(
             all(value is not None for value in checkpoint_inputs),
-            "an externally signed anti-rollback checkpoint is required for an existing deployment",
+            "an externally signed anti-rollback checkpoint is required for an existing active deployment",
         )
         verified_checkpoint = verify_checkpoint(
             checkpoint_payload,
@@ -200,42 +202,114 @@ def promote_and_install(
             now_utc=now_utc,
         )
         reconcile_checkpoint(journal, verified_checkpoint)
+    elif local_head is not None:
+        _require(
+            local_head["last_sequence"] == 1,
+            "an uncheckpointed journal without an active release cannot accept another promotion",
+        )
+        _require(
+            not any(value is not None for value in checkpoint_inputs),
+            "checkpoint supplied but no active deployment exists to anchor it",
+        )
     elif any(value is not None for value in checkpoint_inputs):
         raise ValueError("checkpoint supplied but local journal has no matching deployment head")
 
-    acceptance = journal.accept(payload, verified_envelope_digest)
-    if acceptance == "idempotent":
-        existing = journal.operation(payload["promotion_id"])
-        installed = releases_root / payload["release_id"]
+    journal.accept(payload, verified_envelope_digest)
+    operation = journal.operation(payload["promotion_id"])
+    if operation is None:
+        raise RuntimeError("accepted promotion is missing from the local journal")
+    installed_path = releases_root / payload["release_id"]
+
+    # Terminal states are never silently replayed. An interrupted non-terminal
+    # install is resumed from its durable state with filesystem evidence checked.
+    if operation["state"] in {"INSTALLATION_FAILED", "ACTIVATION_FAILED", "ROLLBACK_COMPLETED",
+                              "RECOVERY_REQUIRED", "RECOVERY_COMPLETED", "REJECTED"}:
         return ReleaseInstallResult(
-            status=f"already_{existing['state'].lower()}",
+            status=f"terminal_{operation['state'].lower()}",
             promotion_id=payload["promotion_id"],
             envelope_digest=verified_envelope_digest,
-            release_path=installed if installed.is_dir() else None,
+            release_path=installed_path if installed_path.is_dir() else None,
+        )
+    if operation["state"] == "ACTIVE":
+        return ReleaseInstallResult(
+            status="already_active",
+            promotion_id=payload["promotion_id"],
+            envelope_digest=verified_envelope_digest,
+            release_path=installed_path if installed_path.is_dir() else None,
+        )
+    if operation["state"] in {"ACTIVATION_REQUESTED", "ACTIVATING"}:
+        return ReleaseInstallResult(
+            status=f"already_{operation['state'].lower()}",
+            promotion_id=payload["promotion_id"],
+            envelope_digest=verified_envelope_digest,
+            release_path=installed_path if installed_path.is_dir() else None,
         )
 
-    journal.transition(payload["promotion_id"], "STAGING_CREATED")
     try:
-        safe_extract_release(archive_path, staging_path, manifest)
-        journal.transition(payload["promotion_id"], "ARTIFACTS_VERIFIED")
-        installed_path = install_release(staging_path, releases_root, payload["release_id"])
-        journal.transition(payload["promotion_id"], "FILES_INSTALLED")
-        runtime_result = runtime_validator(installed_path)
-        if (
-            not isinstance(runtime_result, dict)
-            or runtime_result.get("valid") is not True
-            or runtime_result.get("release_id") != payload["release_id"]
-        ):
-            raise ValueError("installed runtime validation failed")
-        journal.transition(payload["promotion_id"], "RUNTIME_VALIDATED", details={
-            "runtime_validation_sha256": sha256_hex(canonicalize(runtime_result)),
-        })
-        return ReleaseInstallResult(
-            status="runtime_validated",
-            promotion_id=payload["promotion_id"],
-            envelope_digest=verified_envelope_digest,
-            release_path=installed_path,
-        )
+        if operation["state"] == "ACCEPTED":
+            journal.transition(payload["promotion_id"], "STAGING_CREATED")
+            operation = journal.operation(payload["promotion_id"])
+        if operation["state"] == "STAGING_CREATED":
+            # A crash during extraction may leave a partial tree. It is never
+            # trusted or resumed in place; remove only this configured staging
+            # directory and deterministically extract again.
+            if staging_path.is_symlink():
+                raise ValueError("staging path became a symlink")
+            if staging_path.exists():
+                if not staging_path.is_dir():
+                    raise ValueError("staging path is not a directory")
+                shutil.rmtree(staging_path)
+            safe_extract_release(archive_path, staging_path, manifest)
+            journal.transition(payload["promotion_id"], "ARTIFACTS_VERIFIED")
+            operation = journal.operation(payload["promotion_id"])
+
+        if operation["state"] == "ARTIFACTS_VERIFIED":
+            if installed_path.exists() or installed_path.is_symlink():
+                if installed_path.is_symlink() or not installed_path.is_dir():
+                    raise ValueError("installed release path is not a real directory")
+                verify_manifest(installed_path, manifest)
+                if staging_path.exists():
+                    if staging_path.is_symlink() or not staging_path.is_dir():
+                        raise ValueError("staging path is unsafe during install recovery")
+                    shutil.rmtree(staging_path)
+            else:
+                verify_manifest(staging_path, manifest)
+                install_release(staging_path, releases_root, payload["release_id"])
+            journal.transition(payload["promotion_id"], "FILES_INSTALLED")
+            operation = journal.operation(payload["promotion_id"])
+
+        if operation["state"] == "FILES_INSTALLED":
+            if installed_path.is_symlink() or not installed_path.is_dir():
+                raise ValueError("installed release is missing or unsafe during runtime recovery")
+            verify_manifest(installed_path, manifest)
+            runtime_result = runtime_validator(installed_path)
+            if (
+                not isinstance(runtime_result, dict)
+                or runtime_result.get("valid") is not True
+                or runtime_result.get("release_id") != payload["release_id"]
+            ):
+                raise ValueError("installed runtime validation failed")
+            journal.transition(payload["promotion_id"], "RUNTIME_VALIDATED", details={
+                "runtime_validation_sha256": sha256_hex(canonicalize(runtime_result)),
+            })
+            return ReleaseInstallResult(
+                status="runtime_validated",
+                promotion_id=payload["promotion_id"],
+                envelope_digest=verified_envelope_digest,
+                release_path=installed_path,
+            )
+
+        if operation["state"] == "RUNTIME_VALIDATED":
+            if installed_path.is_symlink() or not installed_path.is_dir():
+                raise ValueError("validated release directory is missing or unsafe")
+            verify_manifest(installed_path, manifest)
+            return ReleaseInstallResult(
+                status="runtime_validated",
+                promotion_id=payload["promotion_id"],
+                envelope_digest=verified_envelope_digest,
+                release_path=installed_path,
+            )
+        raise RuntimeError(f"unsupported recoverable promotion state: {operation['state']}")
     except Exception:
         operation = journal.operation(payload["promotion_id"])
         if operation is not None and operation["state"] in {
