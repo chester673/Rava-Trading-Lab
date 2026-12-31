@@ -118,6 +118,7 @@ def test_activation_ipc_requires_peer_credentials_and_activates_once(tmp_path: P
     assert first["status"] == "active"
     assert backend.current == "release-new"
     assert journal.operation(payload["promotion_id"])["state"] == "ACTIVE"
+    assert journal.verify_event_chain()
     second = _send(server, request)
     assert second["status"] == "already_active"
     server.close()
@@ -166,4 +167,28 @@ def test_activation_request_schema_and_nonce_rebinding_are_rejected(tmp_path: Pa
     assert journal.claim_activation_nonce(request["nonce"], payload["promotion_id"], digest) is False
     with pytest.raises(PromotionConflict, match="nonce"):
         journal.claim_activation_nonce(request["nonce"], payload["promotion_id"], "8" * 64)
+    journal.close()
+
+
+def test_activation_ipc_reconciles_interrupted_activation_after_restart(tmp_path: Path) -> None:
+    journal, payload, digest = _accepted_operation(tmp_path / "journal.db")
+    journal.transition(payload["promotion_id"], "ACTIVATION_REQUESTED", details={
+        "expected_previous_release_id": "release-old",
+        "candidate_release_id": "release-new",
+    })
+    journal.transition(payload["promotion_id"], "ACTIVATING")
+    backend = FakeBackend()
+    backend.current = "release-new"
+    server = UnixActivationServer(
+        socket_path=tmp_path / "run" / "supervisor.sock",
+        allowed_uids={__import__("os").getuid()},
+        journal=journal,
+        backend=backend,
+    )
+    server.bind()
+    response = _send(server, _request(payload, digest))
+    assert response["status"] == "active_confirmed"
+    assert journal.operation(payload["promotion_id"])["state"] == "ACTIVE"
+    assert journal.verify_event_chain()
+    server.close()
     journal.close()
