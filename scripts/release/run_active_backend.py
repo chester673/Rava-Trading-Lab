@@ -1,13 +1,14 @@
+#!/usr/bin/env python3
 """Root-provisioned launcher for the immutable active Rava release."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
-from scripts.release.canonical_json import parse_json_bytes
 
 SAFE_RELEASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 FULL_COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
@@ -21,6 +22,28 @@ class RuntimeExecPlan:
     python_executable: Path
     argv: list[str]
     environment: dict[str, str]
+
+
+def _strict_json(raw: bytes):
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+
+    def reject_constant(value):
+        raise ValueError(f"non-finite JSON number is forbidden: {value}")
+
+    try:
+        return json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=unique_pairs,
+            parse_constant=reject_constant,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("active release manifest is not valid UTF-8 JSON") from exc
 
 
 def build_runtime_exec_plan(
@@ -42,10 +65,12 @@ def build_runtime_exec_plan(
     if not SAFE_RELEASE_ID.fullmatch(release_id):
         raise ValueError("active release ID is unsafe")
 
+    if manifest_root.is_symlink():
+        raise ValueError("manifest root must not be a symlink")
     manifest_path = manifest_root / f"{release_id}.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise ValueError("active release manifest is missing or unsafe")
-    manifest = parse_json_bytes(manifest_path.read_bytes())
+    manifest = _strict_json(manifest_path.read_bytes())
     release = manifest.get("release") if isinstance(manifest, dict) else None
     if not isinstance(release, dict) or release.get("release_id") != release_id:
         raise ValueError("active release manifest identity mismatch")
