@@ -268,3 +268,33 @@ def test_activation_ipc_finishes_rollback_interrupted_after_failure_record(tmp_p
     assert journal.operation(payload["promotion_id"])["state"] == "ROLLBACK_COMPLETED"
     server.close()
     journal.close()
+
+
+def test_activation_socket_directory_is_reowned_by_root_before_permissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scripts.release.activation_ipc as activation_ipc_module
+
+    journal, _, _ = _accepted_operation(tmp_path / "journal.db")
+    calls = []
+    original_chown = activation_ipc_module.os.chown
+
+    def record_chown(path, uid, gid, *args, **kwargs):
+        calls.append((Path(path), uid, gid))
+        return original_chown(path, uid, gid, *args, **kwargs)
+
+    monkeypatch.setattr(activation_ipc_module.os, "chown", record_chown)
+    socket_path = tmp_path / "run" / "supervisor.sock"
+    server = UnixActivationServer(
+        socket_path=socket_path,
+        allowed_uids={__import__("os").getuid()},
+        socket_gid=__import__("os").getgid(),
+        journal=journal,
+        backend=FakeBackend(),
+    )
+    server.bind()
+    try:
+        assert calls[0] == (socket_path.parent, 0, __import__("os").getgid())
+    finally:
+        server.close()
+        journal.close()
