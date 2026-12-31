@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -272,8 +273,16 @@ class PromotionJournal:
 
     def claim_activation_nonce(self, nonce: str, promotion_id: str, envelope_digest: str) -> bool:
         """Return True for a new nonce, False for an exact replay; reject nonce rebinding."""
-        if not isinstance(nonce, str) or len(nonce) != 36:
-            raise ValueError("activation nonce must be a UUIDv4")
+        try:
+            parsed_nonce = uuid.UUID(nonce)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("activation nonce must be a UUIDv4") from exc
+        if parsed_nonce.version != 4 or str(parsed_nonce) != nonce:
+            raise ValueError("activation nonce must be a canonical lowercase UUIDv4")
+        if not isinstance(envelope_digest, str) or len(envelope_digest) != 64 or any(
+            character not in "0123456789abcdef" for character in envelope_digest
+        ):
+            raise ValueError("activation envelope digest must be lowercase SHA-256")
         db = self.connection
         db.execute("BEGIN IMMEDIATE")
         try:
