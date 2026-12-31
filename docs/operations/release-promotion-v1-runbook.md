@@ -32,6 +32,8 @@ The backend unit must load optional `/etc/rava/backend.env` before `/var/lib/rav
 
 The command is observational only: it does not provision or repair anything and does not call systemd mutation operations. It uses only `systemctl --version`, `systemctl is-enabled` and `systemd-analyze verify`. Preserve the JSON report with the deployment evidence. A clean preflight does not replace target-host fault-injection, key-custody, external-checkpoint or independent security-review gates.
 
+The deployment orchestration entrypoint also runs this preflight automatically before installation, journal recovery, or activation using the fixed `/etc/rava/supervisor.json` path. A malformed report or any FAIL raises `HostPreflightFailed` and prevents downstream deployment side effects. WARN-only reports do not block, but the complete report is retained on `DeploymentResult.host_preflight_report`; preserve it with the deployment evidence. The gate has no skip flag, alternate path, caller-supplied report, or systemd mutation behavior.
+
 ## Required trust material
 
 Keep these trust domains separate:
