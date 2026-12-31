@@ -289,3 +289,82 @@ def test_signed_tree_head_rejects_malformed_and_non_ed25519_public_keys():
             expected_log_id="rava-test-log",
             now_utc=datetime(2026, 12, 31, tzinfo=timezone.utc),
         )
+
+
+def _signed_head(private_key, tree_size: int, root: bytes, *, timestamp="2026-12-31T00:00:00Z"):
+    document = {
+        "schema": "rava.transparency-tree-head/v1",
+        "log_id": "rava-test-log",
+        "tree_size": tree_size,
+        "root_hash": root.hex(),
+        "sth_timestamp_utc": timestamp,
+    }
+    signature = private_key.sign(
+        b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00" + canonicalize(document)
+    )
+    return verify_signed_tree_head(
+        document, signature,
+        private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        ),
+        expected_log_id="rava-test-log",
+        now_utc=datetime(2026, 12, 31, tzinfo=timezone.utc),
+    )
+
+
+def test_durable_pin_bootstrap_advance_and_restart(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    private = Ed25519PrivateKey.generate()
+    leaves = [merkle_leaf_hash(f"leaf-{i}".encode()) for i in range(4)]
+    old_head = _signed_head(private, 2, _tree_hash(leaves[:2]))
+    new_head = _signed_head(private, 4, _tree_hash(leaves))
+    database = tmp_path / "pin.sqlite3"
+    store = TransparencyPinStore(database, expected_log_id="rava-test-log")
+
+    first = store.bootstrap(old_head)
+    assert first.tree_size == 2
+    with pytest.raises(TransparencyPinError, match="already initialized"):
+        store.bootstrap(old_head)
+    with pytest.raises(TransparencyPinError, match="consistency proof"):
+        store.advance(new_head, (merkle_leaf_hash(b"wrong"),))
+    assert store.read() == first
+
+    advanced = store.advance(new_head, _consistency_proof(leaves, 2))
+    assert advanced.tree_size == 4
+    reopened = TransparencyPinStore(database, expected_log_id="rava-test-log")
+    assert reopened.read() == advanced
+
+
+def test_durable_pin_rejects_rollback_and_same_size_equivocation(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    private = Ed25519PrivateKey.generate()
+    leaves = [merkle_leaf_hash(f"leaf-{i}".encode()) for i in range(4)]
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    current = _signed_head(private, 3, _tree_hash(leaves[:3]))
+    store.bootstrap(current)
+    older = _signed_head(private, 2, _tree_hash(leaves[:2]))
+    equivocation = _signed_head(private, 3, merkle_leaf_hash(b"different root"))
+
+    with pytest.raises(TransparencyPinError, match="rollback"):
+        store.advance(older, ())
+    with pytest.raises(TransparencyPinError, match="equivocation"):
+        store.advance(equivocation, ())
+    assert store.read() == store._pin_from_head(current)
+
+
+def test_durable_pin_rejects_symlinked_database_and_parent(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    real = tmp_path / "real.sqlite3"
+    real.touch()
+    linked = tmp_path / "linked.sqlite3"
+    linked.symlink_to(real)
+    with pytest.raises(TransparencyPinError, match="symlinks"):
+        TransparencyPinStore(linked, expected_log_id="rava-test-log")
+
+    parent = tmp_path / "real-parent"
+    parent.mkdir()
+    parent_link = tmp_path / "parent-link"
+    parent_link.symlink_to(parent, target_is_directory=True)
+    with pytest.raises(TransparencyPinError, match="symlinks"):
+        TransparencyPinStore(parent_link / "pin.sqlite3", expected_log_id="rava-test-log")
