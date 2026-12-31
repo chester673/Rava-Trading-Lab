@@ -58,3 +58,16 @@ def test_supervisor_config_rejects_unsafe_unit_and_health_targets(
     config[field] = value
     with pytest.raises(ValueError, match=message):
         validate_config(config)
+
+
+def test_systemd_backend_unit_is_not_enabled_for_unconditional_boot() -> None:
+    backend_unit = (ROOT / "deploy/systemd/rava-backend.service").read_text(encoding="utf-8")
+    supervisor_unit = (ROOT / "deploy/systemd/rava-supervisor.service").read_text(encoding="utf-8")
+
+    assert "[Install]" not in backend_unit
+    assert "EnvironmentFile=/etc/rava/runtime.env" in backend_unit
+    assert "User=rava-runtime" in backend_unit
+    assert "NoNewPrivileges=true" in backend_unit
+    assert "[Install]" in supervisor_unit
+    assert "WantedBy=multi-user.target" in supervisor_unit
+    assert "ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /etc/rava/runtime.env /run/rava" in supervisor_unit
