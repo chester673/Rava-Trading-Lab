@@ -16,6 +16,19 @@ The backend systemd unit must load the exact same runtime identity file configur
 
 The Supervisor launcher is intended to run as root; the backend service should run under a dedicated unprivileged account with read-only access to the installed release and the runtime identity file. Actual account names, UID/GID values, unit hardening directives and paths must be derived from the target host and reviewed before deployment. No production unit or host bootstrap is provisioned by this repository change.
 
+## Read-only host preflight
+
+Before any target-host enablement or activation, run the read-only diagnostic from the trusted installation tree:
+
+```sh
+sudo /usr/bin/python3 -m scripts.release.host_preflight --config /etc/rava/supervisor.json
+sudo /usr/bin/python3 -m scripts.release.host_preflight --config /etc/rava/supervisor.json --json
+```
+
+The preflight validates the strict Supervisor configuration, Linux/Python/systemd availability, service accounts and configured IDs, filesystem path types and symlink ancestry, ownership and permissions, runtime identity file, systemd unit hardening, EnvironmentFile binding, boot-enable policy and unit-file verification. It emits a structured `rava.host-preflight/v1` report. Any FAIL produces a non-zero exit code; WARN items require review and are never silently treated as PASS.
+
+The command is observational only: it does not provision or repair anything and does not call systemd mutation operations. It uses only `systemctl --version`, `systemctl is-enabled` and `systemd-analyze verify`. Preserve the JSON report with the deployment evidence. A clean preflight does not replace target-host fault-injection, key-custody, external-checkpoint or independent security-review gates.
+
 ## Required trust material
 
 Keep these trust domains separate:
