@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -422,3 +423,13 @@ def test_durable_pin_rejects_root_mutation_after_tree_head_verification(tmp_path
     with pytest.raises(TransparencyPinError, match="evidence was modified"):
         store.bootstrap(head)
     assert store.read() is None
+
+
+def test_durable_pin_rejects_hard_link_aliases(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    original = tmp_path / "original.db"
+    original.touch()
+    alias = tmp_path / "pin.sqlite3"
+    os.link(original, alias)
+    with pytest.raises(TransparencyPinError, match="hard-link aliases"):
+        TransparencyPinStore(alias, expected_log_id="rava-test-log")
