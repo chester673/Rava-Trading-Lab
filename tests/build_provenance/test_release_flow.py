@@ -362,7 +362,7 @@ def test_promotion_rejects_symlinked_manifest_input_before_journaling(tmp_path: 
     data["manifest_path"] = linked
 
     with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
-        with pytest.raises(ValueError, match="regular non-symlink file"):
+        with pytest.raises(ValueError, match="without following symlinks"):
             promote_and_install(
                 **data,
                 journal=journal,
