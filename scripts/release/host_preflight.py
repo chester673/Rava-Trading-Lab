@@ -655,7 +655,7 @@ def run_preflight(
             "Unit": {"Description", "After", "Before"},
             "Service": {
                 "Type", "User", "Group", "WorkingDirectory", "ExecStart", "Restart", "RestartSec",
-                "KillSignal", "TimeoutStopSec", "UMask", "RuntimeDirectory", "RuntimeDirectoryMode",
+                "KillSignal", "TimeoutStopSec", "UMask", "RuntimeDirectory", "RuntimeDirectoryMode", "RuntimeDirectoryGroup",
                 "NoNewPrivileges", "PrivateTmp", "ProtectSystem", "ProtectHome", "ProtectKernelTunables",
                 "ProtectKernelModules", "ProtectControlGroups", "LockPersonality", "ProtectClock",
                 "ProtectHostname", "ProtectProc", "ProcSubset", "RestrictSUIDSGID", "RestrictRealtime",
@@ -693,6 +693,7 @@ def run_preflight(
             "SystemCallFilter": "@system-service",
             "RuntimeDirectory": "rava",
             "RuntimeDirectoryMode": "0750",
+            "RuntimeDirectoryGroup": "rava-installer",
         }
         supervisor_bad.extend(
             f"{key}={value}" for key, value in supervisor_required.items()
