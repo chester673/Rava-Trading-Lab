@@ -265,6 +265,17 @@ class PromotionJournal:
         ).fetchone()
         return dict(row) if row is not None else None
 
+    def event_history(self, promotion_id: str) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            "SELECT event_type, event_payload, event_digest FROM promotion_events WHERE promotion_id=? ORDER BY event_id",
+            (promotion_id,),
+        ).fetchall()
+        history: list[dict[str, Any]] = []
+        for row in rows:
+            payload = json.loads(bytes(row["event_payload"]).decode("utf-8"))
+            history.append({"event_type": row["event_type"], "payload": payload, "event_digest": row["event_digest"]})
+        return history
+
     def verify_event_chain(self) -> bool:
         previous: str | None = None
         rows = self.connection.execute(
