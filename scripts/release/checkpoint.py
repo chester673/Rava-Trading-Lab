@@ -228,3 +228,27 @@ def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: Verifie
         }
     ):
         raise CheckpointError("local successor is not a single recoverable promotion beyond the checkpoint")
+
+def require_checkpoint_allows_promotion(
+    journal: PromotionJournal,
+    verified_checkpoint: VerifiedCheckpoint,
+    promotion_id: str,
+) -> None:
+    """Do not accept a new promotion while a different successor is uncheckpointed."""
+    if not isinstance(verified_checkpoint, VerifiedCheckpoint):
+        raise CheckpointError("checkpoint must be verified against an external Trust Anchor first")
+    if not isinstance(promotion_id, str) or not promotion_id:
+        raise CheckpointError("promotion ID is invalid")
+    payload = verified_checkpoint.document
+    head = journal.head(payload["target_key"])
+    if head is None:
+        raise CheckpointError("local Promotion Journal is older than the external checkpoint")
+    if head["last_sequence"] == payload["sequence"]:
+        return
+    if head["last_sequence"] != payload["sequence"] + 1:
+        raise CheckpointError("local Promotion Journal is more than one promotion ahead of its checkpoint")
+    successor = journal.operation_at(payload["target_key"], head["last_sequence"])
+    if successor is None or successor["promotion_id"] != promotion_id:
+        raise CheckpointError(
+            "external checkpoint must be refreshed before accepting a different promotion"
+        )
