@@ -592,7 +592,7 @@ def test_preflight_requires_supervisor_enabled_only_for_multi_user_target(tmp_pa
     supervisor_unit = root / "etc/systemd/system/rava-supervisor.service"
     supervisor_unit.write_text(
         supervisor_unit.read_text(encoding="utf-8").replace(
-            "WantedBy=multi-user.target", "WantedBy=multi-user.target graphical.target"
+            "WantedBy=multi-user.target", "WantedBy=multi-user.target\nWantedBy=graphical.target"
         ),
         encoding="utf-8",
     )
