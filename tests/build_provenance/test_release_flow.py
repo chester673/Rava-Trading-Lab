@@ -82,6 +82,7 @@ def _fixture(root: Path, status: str = "verified_online"):
             "require_repository_identity_match": True,
             "require_commit_match": True,
             "require_subject_digest_match": True,
+            "max_age_seconds": 86_400,
         },
         "promotion": {
             "require_monotonic_sequence": True,
