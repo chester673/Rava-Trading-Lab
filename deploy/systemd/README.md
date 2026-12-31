@@ -10,7 +10,6 @@ These files are templates only. They have not been installed or exercised on a r
     supervisor.json             # root:root, 0600
 /var/lib/rava/runtime-identity/
     runtime.env                 # pre-created root:rava-runtime 0640; atomically replaced by Supervisor
-    supervisor.json             # root:root, 0600
 /usr/local/lib/rava/
     run_active_backend.py       # root:root, 0755
     scripts/release/            # trusted Supervisor/bootstrap modules, root-owned
