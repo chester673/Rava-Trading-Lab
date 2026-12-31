@@ -91,7 +91,21 @@ def _install_result(promotion_id: str):
     return ReleaseInstallResult("runtime_validated", promotion_id, "f" * 64, Path("/releases/release-new"))
 
 
+def _preflight_report(*, warn=0, fail=0):
+    return {
+        "schema": "rava.host-preflight/v1",
+        "summary": {"pass": 4, "warn": warn, "fail": fail},
+        "checks": [],
+    }
+
+
+def _allow_host_preflight(monkeypatch, report=None):
+    selected = report if report is not None else _preflight_report()
+    monkeypatch.setattr(deployment, "run_preflight", lambda path: selected, raising=False)
+
+
 def test_orchestration_activates_a_runtime_validated_install(tmp_path, monkeypatch):
+    _allow_host_preflight(monkeypatch)
     journal, promotion_id = _journal(tmp_path / "journal.db", "RUNTIME_VALIDATED")
     monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
     result = deployment.promote_install_and_activate(
@@ -104,6 +118,7 @@ def test_orchestration_activates_a_runtime_validated_install(tmp_path, monkeypat
 
 
 def test_orchestration_recovers_interrupted_activation_without_repeating_switch(tmp_path, monkeypatch):
+    _allow_host_preflight(monkeypatch)
     journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVATING")
     monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
     backend = Backend("release-new")
@@ -118,6 +133,7 @@ def test_orchestration_recovers_interrupted_activation_without_repeating_switch(
 
 
 def test_orchestration_rolls_back_when_recovery_observes_unhealthy_candidate(tmp_path, monkeypatch):
+    _allow_host_preflight(monkeypatch)
     journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVATION_REQUESTED")
     monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
     backend = Backend("release-new", healthy=False)
@@ -132,6 +148,7 @@ def test_orchestration_rolls_back_when_recovery_observes_unhealthy_candidate(tmp
 
 
 def test_active_journal_state_is_not_trusted_when_supervisor_points_elsewhere(tmp_path, monkeypatch):
+    _allow_host_preflight(monkeypatch)
     journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVE")
     monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
     backend = Backend("release-old")
@@ -147,6 +164,7 @@ def test_active_journal_state_is_not_trusted_when_supervisor_points_elsewhere(tm
 
 
 def test_orchestration_finishes_rollback_interrupted_after_failure_record(tmp_path, monkeypatch):
+    _allow_host_preflight(monkeypatch)
     journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVATION_FAILED")
     monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
     backend = Backend("release-new", healthy=False)
@@ -162,6 +180,7 @@ def test_orchestration_finishes_rollback_interrupted_after_failure_record(tmp_pa
 
 
 def test_orchestration_never_reactivates_terminal_active_operation(tmp_path, monkeypatch):
+    _allow_host_preflight(monkeypatch)
     journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVE")
     monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
     backend = Backend("release-new")
@@ -195,5 +214,68 @@ def test_host_preflight_failure_blocks_install_before_any_deployment_side_effect
 
     assert install_calls == []
     assert journal.operation(promotion_id)["state"] == "RUNTIME_VALIDATED"
+    journal.close()
+
+def test_malformed_preflight_summary_fails_closed_before_install(tmp_path, monkeypatch):
+    journal, promotion_id = _journal(tmp_path / "journal.db", "RUNTIME_VALIDATED")
+    _allow_host_preflight(
+        monkeypatch,
+        {
+            "schema": "rava.host-preflight/v1",
+            "summary": {"pass": 4, "warn": False, "fail": 0},
+            "checks": [],
+        },
+    )
+    install_calls = []
+    monkeypatch.setattr(
+        deployment, "promote_and_install",
+        lambda **kwargs: install_calls.append(kwargs) or _install_result(promotion_id),
+    )
+
+    with pytest.raises(RuntimeError, match="preflight"):
+        deployment.promote_install_and_activate(
+            journal=journal, supervisor=Backend("release-old"),
+            expected_previous_release_id="release-old", install_arguments={},
+        )
+
+    assert install_calls == []
+    assert journal.operation(promotion_id)["state"] == "RUNTIME_VALIDATED"
+    journal.close()
+
+
+def test_warn_only_preflight_proceeds_and_report_is_retained(tmp_path, monkeypatch):
+    report = _preflight_report(warn=2)
+    _allow_host_preflight(monkeypatch, report)
+    journal, promotion_id = _journal(tmp_path / "journal.db", "RUNTIME_VALIDATED")
+    monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
+
+    result = deployment.promote_install_and_activate(
+        journal=journal, supervisor=Backend("release-old"),
+        expected_previous_release_id="release-old", install_arguments={},
+    )
+
+    assert result.activation is not None and result.activation.success
+    assert result.host_preflight_report == report
+    journal.close()
+
+
+def test_host_preflight_failure_blocks_interrupted_activation_recovery(tmp_path, monkeypatch):
+    report = _preflight_report(fail=1)
+    _allow_host_preflight(monkeypatch, report)
+    journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVATING")
+    install_calls = []
+    monkeypatch.setattr(
+        deployment, "promote_and_install",
+        lambda **kwargs: install_calls.append(kwargs) or _install_result(promotion_id),
+    )
+
+    with pytest.raises(RuntimeError, match="preflight"):
+        deployment.promote_install_and_activate(
+            journal=journal, supervisor=Backend("release-new"),
+            expected_previous_release_id="release-old", install_arguments={},
+        )
+
+    assert install_calls == []
+    assert journal.operation(promotion_id)["state"] == "ACTIVATING"
     journal.close()
 
