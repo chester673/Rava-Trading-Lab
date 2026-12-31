@@ -9,7 +9,7 @@ on:
       - "tests/backend/**"
       - "tests/strategy_spec/**"
       - "requirements-dev.txt"
-      - "pytest.ini"
+      - ".github/requirements-lock-toolchain-py312.lock"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     paths:
@@ -19,7 +19,7 @@ on:
       - "tests/backend/**"
       - "tests/strategy_spec/**"
       - "requirements-dev.txt"
-      - "pytest.ini"
+      - ".github/requirements-lock-toolchain-py312.lock"
       - ".github/workflows/backend-ci.yml"
   workflow_dispatch:
 
@@ -47,16 +47,37 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12.16"
+          check-latest: false
 
-      # This branch currently supplies requirements-dev.txt with version ranges,
-      # not a committed hash-locked requirements file. Keep this limitation visible:
-      # a later dependency-lock integration must replace this install with
-      # --require-hashes rather than claiming this resolution is reproducible.
-      - name: Install project test dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements-dev.txt
+      - name: Install hash-verified dependency lock toolchain
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: \
+            -r .github/requirements-lock-toolchain-py312.lock
 
-      - name: Check installed dependency consistency
-        run: python -m pip check
+      - name: Verify pinned lock toolchain
+        run: |
+          test "$(python -m pip --version | awk '{print $2}')" = "26.3.1"
+          test "$(pip-compile --version | awk '{print $3}')" = "7.7.0"
+          python -m pip check
+
+      # requirements-dev.txt is a range-based input on this branch, not a
+      # committed lock. Resolve a per-run lock with hashes, then install only
+      # artifacts whose hashes match that generated lock. This is not a
+      # time-independent dependency snapshot; it is hash-verified per run.
+      - name: Resolve hash-verified development dependency lock
+        run: |
+          pip-compile \
+            --resolver=backtracking \
+            --generate-hashes \
+            --output-file="${RUNNER_TEMP}/requirements-py312-dev.lock" \
+            requirements-dev.txt
+
+      - name: Install development dependencies from generated lock
+        run: |
+          python -m pip install \
+            --require-hashes --only-binary=:all: \
+            -r "${RUNNER_TEMP}/requirements-py312-dev.lock"
+          python -m pip check
 
       - name: Run focused backend tests
         run: python -m pytest -q tests/backend
