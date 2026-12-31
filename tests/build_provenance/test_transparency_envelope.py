@@ -95,9 +95,7 @@ def _envelope(payload, checkpoint_signature, tree_document, tree_signature, *,
 
 
 def test_transparency_envelope_verifies_checkpoint_inclusion_and_pinned_head(tmp_path: Path):
-    global store_log_public_key
     log_private = Ed25519PrivateKey.generate()
-    store_log_public_key = _public_pem(log_private)
     payload, checkpoint_signature, checkpoint_public = _checkpoint(_NOW)
     leaf = checkpoint_record_leaf_hash(
         payload=payload,
@@ -116,7 +114,7 @@ def test_transparency_envelope_verifies_checkpoint_inclusion_and_pinned_head(tmp
         checkpoint_anchor_public_key_pem=checkpoint_public,
         expected_target_key=_TARGET,
         minimum_trust_epoch=2,
-        log_public_key_pem=store_log_public_key,
+        log_public_key_pem=_public_pem(log_private),
         expected_log_id="rava-test-log",
         pin_store=store,
         now_utc=_NOW,
@@ -132,7 +130,7 @@ def test_invalid_inclusion_proof_does_not_advance_pin(tmp_path: Path):
         payload=payload,
         signature=checkpoint_signature,
         target_key=_TARGET,
-        record_digest=__import__("scripts.release.canonical_json", fromlist=["sha256_hex"]).sha256_hex(
+        record_digest=sha256_hex(
             CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature
         ),
     )
@@ -166,7 +164,7 @@ def test_stale_checkpoint_cannot_reconcile_but_valid_head_advances_pin(tmp_path:
         payload=payload,
         signature=checkpoint_signature,
         target_key=_TARGET,
-        record_digest=__import__("scripts.release.canonical_json", fromlist=["sha256_hex"]).sha256_hex(
+        record_digest=sha256_hex(
             CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature
         ),
     )
