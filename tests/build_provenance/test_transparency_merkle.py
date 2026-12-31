@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
+import time
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -524,3 +526,58 @@ def test_durable_pin_rejects_tree_head_timestamp_rollback(tmp_path: Path):
     with pytest.raises(TransparencyPinError, match="timestamp rollback"):
         store.advance(new_head, (new_leaf,))
     assert store.read().tree_size == 1
+
+
+def test_pin_lock_serializes_protected_operation_against_advance(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinStore
+
+    private = Ed25519PrivateKey.generate()
+    first_leaf = merkle_leaf_hash(b"locked-first")
+    second_leaf = merkle_leaf_hash(b"locked-second")
+    first_head = _signed_head(private, 1, first_leaf)
+    second_head = _signed_head(private, 2, merkle_node_hash(first_leaf, second_leaf))
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=_log_key_fingerprint(private),
+    )
+    pin = store.bootstrap(first_head)
+    callback_entered = threading.Event()
+    release_callback = threading.Event()
+    advance_finished = threading.Event()
+    errors: list[BaseException] = []
+
+    def protected_operation():
+        callback_entered.set()
+        if not release_callback.wait(timeout=5):
+            raise AssertionError("test did not release protected operation")
+
+    def run_gate():
+        try:
+            store.run_if_current(pin, protected_operation)
+        except BaseException as exc:
+            errors.append(exc)
+
+    def advance_pin():
+        try:
+            store.advance(second_head, (second_leaf,))
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            advance_finished.set()
+
+    gate_thread = threading.Thread(target=run_gate)
+    gate_thread.start()
+    assert callback_entered.wait(timeout=5)
+    advance_thread = threading.Thread(target=advance_pin)
+    advance_thread.start()
+    time.sleep(0.1)
+    assert not advance_finished.is_set()
+    release_callback.set()
+    gate_thread.join(timeout=5)
+    advance_thread.join(timeout=5)
+    assert not gate_thread.is_alive()
+    assert not advance_thread.is_alive()
+    assert errors == []
+    assert advance_finished.is_set()
+    assert store.read().tree_size == 2
