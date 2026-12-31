@@ -227,20 +227,23 @@ def test_attestation_policy_rejects_missing_timestamp_or_untrusted_extra_attesta
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
 
-def test_trusted_root_report_records_version_and_digest(tmp_path: Path) -> None:
+def test_trusted_root_report_records_actual_sigstore_payload_and_snapshot_limit(tmp_path: Path) -> None:
     from scripts.verify_attestation_policy import _trusted_root_metadata
 
     root = tmp_path / "trusted-root.jsonl"
     root.write_text(
         '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
-        '"tufRoot":{"signed":{"version":42,"expires":"2027-01-31T00:00:00Z"}}}\n'
-        '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
-        '"tufRoot":{"signed":{"version":43,"expires":"2027-01-31T00:00:00Z"}}}\n',
+        '"tlogs":[{"logId":{"keyId":"log-key-id"},"publicKey":{"validFor":{"start":"2025-01-01T00:00:00Z"}}}],'
+        '"certificateAuthorities":[{"uri":"https://fulcio.sigstore.dev","validFor":{"start":"2025-01-01T00:00:00Z","end":"2027-01-01T00:00:00Z"}}],'
+        '"ctlogs":[],"timestampAuthorities":[]}\n',
         encoding="utf-8",
     )
     metadata = _trusted_root_metadata(root)
-    assert [item["version"] for item in metadata["versions"]] == [42, 43]
+    assert metadata["records"][0]["media_type"].endswith("version=0.1")
+    assert metadata["records"][0]["component_counts"]["tlogs"] == 1
+    assert metadata["records"][0]["component_key_ids"]["tlogs"] == ["log-key-id"]
     assert metadata["sha256"] == hashlib.sha256(root.read_bytes()).hexdigest()
+    assert metadata["freshness_status"] == "not_verifiable_offline"
 
 
 def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, monkeypatch) -> None:
@@ -251,7 +254,9 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
     trusted_root = tmp_path / "trusted-root.jsonl"
     trusted_root.write_text(
         '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
-        '"tufRoot":{"signed":{"version":7,"expires":"2027-01-31T00:00:00Z"}}}\n',
+        '"tlogs":[{"logId":{"keyId":"offline-log-key"},"publicKey":{"validFor":{"start":"2025-01-01T00:00:00Z"}}}],'
+        '"certificateAuthorities":[{"uri":"https://fulcio.sigstore.dev"}],'
+        '"ctlogs":[],"timestampAuthorities":[]}\\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(policy, "_run_verification", lambda *args: result)
@@ -269,8 +274,8 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
     data = json.loads(report.read_text(encoding="utf-8"))
     assert data["verification_status"] == "verified_offline_snapshot"
     assert data["trusted_root"]["sha256"] == hashlib.sha256(trusted_root.read_bytes()).hexdigest()
-    assert data["trusted_root"]["freshness_status"] == "unexpired_snapshot"
-    assert "cannot detect revocations" in data["offline_trust_limitation"]
+    assert data["trusted_root"]["freshness_status"] == "not_verifiable_offline"
+    assert "cannot prove the snapshot is current" in data["offline_trust_limitation"]
     assert "not an independently attested subject" in data["report_trust"]
 
 
@@ -323,18 +328,19 @@ def test_attestation_policy_rejects_unrecognized_source_dependency_digest_fields
         validate_verification_json(result, artifacts, SOURCE_COMMIT)
 
 
-def test_trusted_root_rejects_expired_tuf_metadata(tmp_path: Path) -> None:
-    from datetime import datetime, timezone
+def test_trusted_root_snapshot_never_claims_freshness_from_key_validity_windows(tmp_path: Path) -> None:
     from scripts.verify_attestation_policy import _trusted_root_metadata
 
-    root = tmp_path / "expired-root.jsonl"
+    root = tmp_path / "historical-root.jsonl"
     root.write_text(
         '{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1",'
-        '"tufRoot":{"signed":{"version":7,"expires":"2026-12-30T00:00:00Z"}}}\n',
+        '"tlogs":[{"logId":{"keyId":"old-log"},"publicKey":{"validFor":{"start":"2021-01-01T00:00:00Z","end":"2022-01-01T00:00:00Z"}}}],'
+        '"certificateAuthorities":[],"ctlogs":[],"timestampAuthorities":[]}\n',
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="expired"):
-        _trusted_root_metadata(root, now=datetime(2026, 12, 31, tzinfo=timezone.utc))
+    metadata = _trusted_root_metadata(root)
+    assert metadata["freshness_status"] == "not_verifiable_offline"
+    assert "cannot prove this snapshot is the latest root" in metadata["freshness_policy"]
 
 
 def test_verification_report_records_verifier_policy_and_evidence(tmp_path: Path, monkeypatch) -> None:
