@@ -671,3 +671,49 @@ def test_preflight_rejects_unknown_runtime_directory_group_directive(tmp_path: P
 
     hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
     assert hardening["status"] == "FAIL"
+
+
+def test_preflight_rejects_drain_timeout_that_exceeds_supervisor_stop_budget(tmp_path: Path) -> None:
+    # drain=600 (schema maximum) has raw subprocess worst case
+    # 605 + 60 + 32.5 + 60 + 32.5 = 790s, far above TimeoutStopSec=300s.
+    # Preflight must FAIL supervisor hardening instead of relying on the
+    # implicit backend stop-job bound (75s) which a unit change could weaken.
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config["drain_timeout_seconds"] = 600
+    config_path = root / "etc/rava/supervisor.json"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    _write_units(root, config)
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
+    assert hardening["status"] == "FAIL"
+    assert "drain_timeout_seconds" in hardening["message"]
+
+
+def test_preflight_accepts_shipped_drain_within_supervisor_stop_budget(tmp_path: Path) -> None:
+    # Shipped drain=60: raw worst case 65+60+32.5+60+32.5=250s < 300s.
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    assert config["drain_timeout_seconds"] == 60
+    config_path = _write_config(root)
+    _write_units(root, config)
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
+    assert hardening["status"] == "PASS", hardening["message"]

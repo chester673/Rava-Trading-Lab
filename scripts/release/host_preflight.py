@@ -732,6 +732,24 @@ def run_preflight(
         supervisor_wanted_by = [item for value in _values(supervisor, "Install", "WantedBy") for item in value.split()]
         if supervisor_wanted_by != ["multi-user.target"]:
             supervisor_bad.append("Supervisor WantedBy must be exactly multi-user.target")
+        # Shutdown-budget consistency: the Supervisor handles activation
+        # synchronously, so SIGTERM cannot interrupt an in-flight request.
+        # Worst case: effective drain + candidate start (60s) + candidate
+        # health (32.5s) + rollback start (60s) + rollback health (32.5s).
+        # The drain subprocess timeout is drain+5, but the backend stop
+        # job is bounded by the backend TimeoutStopSec (75s), so the
+        # effective drain wait is min(drain+5, 75). Reject configs whose
+        # raw subprocess worst case would exceed the 300s Supervisor
+        # budget if that backend bound were ever weakened.
+        drain_seconds = config.get("drain_timeout_seconds")
+        if type(drain_seconds) is int:
+            raw_worst_case = (drain_seconds + 5) + 60 + 32.5 + 60 + 32.5
+            if raw_worst_case > 300:
+                supervisor_bad.append(
+                    f"configured drain_timeout_seconds={drain_seconds} has a raw subprocess "
+                    f"worst case {raw_worst_case:.1f}s above Supervisor TimeoutStopSec=300s; "
+                    "reduce drain_timeout_seconds or raise TimeoutStopSec with a reviewed budget"
+                )
         _check(checks, "unit.supervisor_hardening", "PASS" if not supervisor_bad else "FAIL",
                "Supervisor unit hardening matches policy" if not supervisor_bad else "; ".join(supervisor_bad))
 
