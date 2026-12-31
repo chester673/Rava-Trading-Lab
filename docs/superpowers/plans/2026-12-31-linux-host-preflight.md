@@ -40,11 +40,11 @@
 - Produces: run_preflight(config_path, *, root=Path('/'), command_runner=None, account_resolver=None) -> dict and main(argv=None) -> int.
 - Report schema: {schema:'rava.host-preflight/v1', summary:{pass,warn,fail}, checks:[{id,status,message,evidence?}]}
 
-- [ ] Write tests for a valid fixture report and symlink-ancestor rejection.
-- [ ] Run focused tests and confirm the expected missing-module failure.
-- [ ] Implement path remapping, strict config loading, symlink-safe inspection, and report aggregation.
-- [ ] Run focused tests; add tests for wrong owner/mode and malformed config.
-- [ ] Run the complete pytest suite.
+- [x] Write tests for a valid fixture report and symlink-ancestor rejection.
+- [x] Run focused tests and confirm the expected missing-module failure.
+- [x] Implement path remapping, strict config loading, symlink-safe inspection, and report aggregation.
+- [x] Run focused tests; add tests for wrong owner/mode and malformed config.
+- [x] Run the complete pytest suite.
 
 ### Task 2: Host identity and systemd policy
 
@@ -56,11 +56,11 @@
 - Account resolver returns account/group metadata for named accounts and numeric IDs.
 - Command runner accepts an argv list, timeout and capture flags; no shell invocation.
 
-- [ ] Add failing tests for runtime UID/GID, installer UID existence, identity directory/file permissions, EnvironmentFile binding, backend enabled state, and Supervisor enabled state.
-- [ ] Implement account, runtime identity and unit-policy checks.
-- [ ] Add tests for missing accounts, backend enabled, missing systemd-analyze and invalid unit verification.
-- [ ] Verify no command other than the two read-only allow-listed forms can be emitted.
-- [ ] Run focused and full pytest suites.
+- [x] Add failing tests for runtime UID/GID, installer UID existence, identity directory/file permissions, EnvironmentFile binding, backend enabled state, and Supervisor enabled state.
+- [x] Implement account, runtime identity and unit-policy checks.
+- [x] Add tests for missing accounts, backend enabled, missing systemd-analyze and invalid unit verification.
+- [x] Verify no command other than the two read-only allow-listed forms can be emitted.
+- [x] Run focused and full pytest suites.
 
 ### Task 3: CLI, documentation and final verification
 
@@ -70,7 +70,15 @@
 - Modify: docs/operations/release-promotion-v1-runbook.md
 - Modify: tests/build_provenance/test_host_preflight.py
 
-- [ ] Add --config, --root and --json CLI behavior and exit-code tests.
-- [ ] Document invocation, report semantics and explicit no-mutation guarantee.
-- [ ] Run full pytest suite and both existing CI workflows on the exact final branch HEAD.
-- [ ] Inspect PR #42 state and ensure main remains unchanged; do not merge or deploy.
+- [x] Add --config, --root and --json CLI behavior and exit-code tests.
+- [x] Document invocation, report semantics and explicit no-mutation guarantee.
+- [x] Run full pytest suite and both existing CI workflows on the exact final branch HEAD.
+- [x] Inspect PR #42 state and ensure main remains unchanged; do not merge or deploy.
+
+## Execution record
+
+- TDD RED: initial test collection failed because scripts.release.host_preflight did not exist; expected missing-feature failure observed.
+- TDD GREEN: initial implementation reached 430 passing tests; subsequent security-policy regressions were demonstrated by focused CI failures and corrected.
+- Final CI on the implementation branch: 436 passed, 1 pre-existing Starlette/httpx deprecation warning; Strategy Specification validation passed.
+- No real host commands were run against a target VPS. Unit command behavior was verified with injected read-only command fakes.
+- The branch remains a Draft PR and is not a production deployment authorization.
