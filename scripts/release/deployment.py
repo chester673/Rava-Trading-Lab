@@ -45,9 +45,35 @@ def promote_install_and_activate(
 
     state = operation["state"]
     if state == "ACTIVE":
-        return DeploymentResult(install, ActivationResult(
-            True, install.release_path.name if install.release_path else None, False, False
-        ))
+        active_release = operation["release_id"]
+        observed = supervisor.current_release_id()
+        if observed != active_release:
+            return DeploymentResult(
+                install,
+                ActivationResult(
+                    False, observed, False, True,
+                    "journal says ACTIVE but Supervisor points to a different release",
+                ),
+                "active_state_mismatch",
+            )
+        try:
+            health = supervisor.health_check(active_release)
+        except Exception:
+            health = None
+        if (
+            not isinstance(health, dict)
+            or health.get("healthy") is not True
+            or health.get("release_id") != active_release
+        ):
+            return DeploymentResult(
+                install,
+                ActivationResult(
+                    False, observed, False, True,
+                    "journal says ACTIVE but the active runtime is not healthy",
+                ),
+                "active_health_unconfirmed",
+            )
+        return DeploymentResult(install, ActivationResult(True, active_release, False, False))
     if state == "RUNTIME_VALIDATED":
         activation = activate_runtime(
             journal,
