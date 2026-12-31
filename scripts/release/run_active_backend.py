@@ -54,6 +54,9 @@ def build_runtime_exec_plan(
     runtime_root: Path,
     environment: Mapping[str, str],
 ) -> RuntimeExecPlan:
+    for root in (active_root, releases_root, manifest_root, runtime_root):
+        if root.is_symlink():
+            raise ValueError("runtime launcher roots must not be symlinks")
     pointer = active_root / "current"
     if pointer.is_symlink() is False:
         raise ValueError("active/current must be a symlink")
