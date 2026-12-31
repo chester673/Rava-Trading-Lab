@@ -1,0 +1,377 @@
+"""Read-only Linux host readiness checks for the Rava systemd deployment."""
+from __future__ import annotations
+
+import argparse
+import grp
+import json
+import os
+import platform
+import pwd
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Callable
+
+from scripts.release.supervisor_service import validate_config
+
+REPORT_SCHEMA = "rava.host-preflight/v1"
+BACKEND_UNIT = "rava-backend.service"
+SUPERVISOR_UNIT = "rava-supervisor.service"
+
+
+def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> None:
+    raise ValueError(f"non-finite JSON number is forbidden: {value}")
+
+
+def _load_config(path: Path) -> dict[str, Any]:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 65_536:
+            raise ValueError("configuration must be a regular file no larger than 64 KiB")
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            raw = stream.read(65_537)
+        if len(raw) > 65_536:
+            raise ValueError("configuration exceeds the 64 KiB limit")
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    value = json.loads(
+        raw.decode("utf-8", errors="strict"),
+        object_pairs_hook=_unique_pairs,
+        parse_constant=_reject_constant,
+    )
+    return validate_config(value)
+
+
+def _resolve_account(kind: str, value: str | int):
+    if kind == "user":
+        return pwd.getpwnam(value) if isinstance(value, str) else pwd.getpwuid(value)
+    if kind == "group":
+        return grp.getgrnam(value) if isinstance(value, str) else grp.getgrgid(value)
+    raise ValueError("unsupported account kind")
+
+
+def _host_path(path: str | Path, root: Path) -> Path:
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        raise ValueError("host paths must be absolute")
+    if root == Path("/"):
+        return candidate
+    return root / str(candidate).lstrip("/")
+
+
+def _check(checks: list[dict[str, Any]], check_id: str, status: str, message: str, **evidence: Any) -> None:
+    item: dict[str, Any] = {"id": check_id, "status": status, "message": message}
+    if evidence:
+        item["evidence"] = evidence
+    checks.append(item)
+
+
+def _inspect_path(path: Path, *, expect: str) -> tuple[bool, str, os.stat_result | None]:
+    """Inspect every component with lstat; never follow a symlink."""
+    try:
+        absolute = path.absolute()
+        current = Path(absolute.anchor)
+        for part in absolute.parts[1:]:
+            current = current / part
+            metadata = current.lstat()
+            if stat.S_ISLNK(metadata.st_mode):
+                return False, f"symlink component is forbidden: {current}", None
+        metadata = absolute.lstat()
+    except FileNotFoundError:
+        return False, f"path does not exist: {path}", None
+    except OSError as exc:
+        return False, f"cannot inspect path {path}: {exc}", None
+
+    if expect == "directory" and not stat.S_ISDIR(metadata.st_mode):
+        return False, f"path is not a directory: {path}", metadata
+    if expect == "file" and not stat.S_ISREG(metadata.st_mode):
+        return False, f"path is not a regular file: {path}", metadata
+    return True, "path exists with the expected type and no symlink components", metadata
+
+
+def _parse_unit(path: Path) -> dict[str, dict[str, list[str]]]:
+    sections: dict[str, dict[str, list[str]]] = {}
+    section: str | None = None
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            sections.setdefault(section, {})
+            continue
+        if section is None or "=" not in line:
+            raise ValueError(f"invalid systemd unit syntax in {path}")
+        key, value = line.split("=", 1)
+        sections[section].setdefault(key, []).append(value)
+    return sections
+
+
+def _values(unit: dict[str, dict[str, list[str]]], section: str, key: str) -> list[str]:
+    return unit.get(section, {}).get(key, [])
+
+
+def _run_read_only(
+    runner: Callable[..., Any],
+    args: list[str],
+) -> subprocess.CompletedProcess:
+    allowed = (
+        args[:2] == ["/usr/bin/systemctl", "is-enabled"]
+        and len(args) == 3
+    ) or (
+        args[:2] == ["/usr/bin/systemd-analyze", "verify"]
+        and len(args) >= 3
+    )
+    if not allowed:
+        raise ValueError("preflight attempted a command outside the read-only allow-list")
+    return runner(args, capture_output=True, text=True, timeout=15, check=False, shell=False)
+
+
+def run_preflight(
+    config_path: Path,
+    *,
+    root: Path = Path("/"),
+    command_runner: Callable[..., Any] | None = None,
+    account_resolver: Callable[[str, str | int], Any] | None = None,
+) -> dict[str, Any]:
+    """Return a read-only readiness report. A fixture root remaps absolute host paths."""
+    root = Path(root).absolute()
+    runner = command_runner or subprocess.run
+    resolver = account_resolver or _resolve_account
+    checks: list[dict[str, Any]] = []
+
+    if platform.system() == "Linux":
+        _check(checks, "host.platform", "PASS", "host platform is Linux")
+    else:
+        _check(checks, "host.platform", "FAIL", "Rava systemd deployment requires Linux")
+
+    if sys.version_info >= (3, 12):
+        _check(checks, "host.python", "PASS", "Python version is supported", version=platform.python_version())
+    else:
+        _check(checks, "host.python", "FAIL", "Python 3.12 or newer is required", version=platform.python_version())
+
+    try:
+        config = _load_config(Path(config_path))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        _check(checks, "config.schema", "FAIL", f"Supervisor configuration is invalid: {exc}")
+        return _report(checks)
+    _check(checks, "config.schema", "PASS", "Supervisor configuration passed strict schema validation")
+
+    if root == Path("/"):
+        try:
+            config_meta = Path(config_path).lstat()
+            if stat.S_ISLNK(config_meta.st_mode) or not stat.S_ISREG(config_meta.st_mode):
+                raise ValueError("configuration is not a regular non-symlink file")
+            if config_meta.st_uid != 0 or config_meta.st_mode & 0o022:
+                raise ValueError("configuration must be root-owned and not group/world writable")
+            _check(checks, "config.permissions", "PASS", "configuration ownership and mode are safe")
+        except (OSError, ValueError) as exc:
+            _check(checks, "config.permissions", "FAIL", str(exc))
+    else:
+        _check(checks, "config.permissions", "WARN", "fixture root: host ownership is represented by fixture metadata and is not certified")
+
+    path_specs = (
+        ("socket_parent", str(Path(config["socket_path"]).parent), "directory"),
+        ("journal_parent", str(Path(config["journal_path"]).parent), "directory"),
+        ("active_root", config["active_root"], "directory"),
+        ("releases_root", config["releases_root"], "directory"),
+        ("manifest_store_root", config["manifest_store_root"], "directory"),
+        ("identity_env", config["identity_env_path"], "file"),
+    )
+    for name, configured_path, expected in path_specs:
+        mapped = _host_path(configured_path, root)
+        ok, message, metadata = _inspect_path(mapped, expect=expected)
+        _check(
+            checks,
+            f"path.{name}",
+            "PASS" if ok else "FAIL",
+            message,
+            path=str(mapped),
+            mode=oct(stat.S_IMODE(metadata.st_mode)) if metadata else None,
+        )
+
+    identity_path = _host_path(config["identity_env_path"], root)
+    identity_dir = identity_path.parent
+    for check_id, path, expected_gid, expected_mode, expect in (
+        ("identity.directory", identity_dir, config["identity_gid"], 0o750, "directory"),
+        ("identity.file", identity_path, config["identity_gid"], 0o640, "file"),
+    ):
+        ok, message, metadata = _inspect_path(path, expect=expect)
+        if ok and metadata is not None:
+            mode = stat.S_IMODE(metadata.st_mode)
+            if metadata.st_uid != 0 or metadata.st_gid != expected_gid or mode != expected_mode:
+                ok = False
+                message = (
+                    f"expected root:{expected_gid} mode {expected_mode:04o}; "
+                    f"found {metadata.st_uid}:{metadata.st_gid} mode {mode:04o}"
+                )
+        _check(checks, check_id, "PASS" if ok else "FAIL", message, path=str(path))
+
+    try:
+        runtime_user = resolver("user", "rava-runtime")
+        runtime_group = resolver("group", "rava-runtime")
+        if runtime_user is None or runtime_group is None:
+            raise KeyError("rava-runtime account or group is missing")
+        if runtime_user.pw_gid != runtime_group.gr_gid or runtime_group.gr_gid != config["identity_gid"]:
+            raise ValueError("rava-runtime primary GID must equal identity_gid")
+        _check(checks, "account.runtime", "PASS", "rava-runtime account and group match configured identity GID")
+    except (KeyError, LookupError, OSError, AttributeError, ValueError) as exc:
+        _check(checks, "account.runtime", "FAIL", f"runtime account/group validation failed: {exc}")
+
+    try:
+        installer_group = resolver("group", config["socket_gid"])
+        if installer_group is None:
+            raise KeyError(f"socket group GID {config['socket_gid']} does not exist")
+        for uid in config["allowed_installer_uids"]:
+            if resolver("user", uid) is None:
+                raise KeyError(f"installer UID {uid} does not exist")
+        _check(checks, "account.installer", "PASS", "configured installer UIDs and socket GID resolve")
+    except (KeyError, LookupError, OSError, AttributeError, ValueError) as exc:
+        _check(checks, "account.installer", "FAIL", f"installer identity validation failed: {exc}")
+
+    unit_paths = {
+        "backend": _host_path("/etc/systemd/system/rava-backend.service", root),
+        "supervisor": _host_path("/etc/systemd/system/rava-supervisor.service", root),
+    }
+    units: dict[str, dict[str, dict[str, list[str]]]] = {}
+    for key, path in unit_paths.items():
+        try:
+            ok, message, _ = _inspect_path(path, expect="file")
+            if not ok:
+                raise ValueError(message)
+            units[key] = _parse_unit(path)
+            _check(checks, f"unit.{key}.syntax", "PASS", "unit file is readable and structurally valid")
+        except (OSError, UnicodeError, ValueError) as exc:
+            _check(checks, f"unit.{key}.syntax", "FAIL", f"unit file validation failed: {exc}")
+
+    if "backend" in units and "supervisor" in units:
+        backend = units["backend"]
+        supervisor = units["supervisor"]
+        env_files = _values(backend, "Service", "EnvironmentFile")
+        if config["identity_env_path"] in env_files:
+            _check(checks, "unit.identity_binding", "PASS", "backend EnvironmentFile matches identity_env_path")
+        else:
+            _check(checks, "unit.identity_binding", "FAIL", "backend EnvironmentFile does not match identity_env_path")
+
+        backend_required = {
+            "User": "rava-runtime",
+            "Group": "rava-runtime",
+            "NoNewPrivileges": "true",
+            "ProtectSystem": "strict",
+        }
+        backend_bad = [f"{key}={value}" for key, value in backend_required.items()
+                       if _values(backend, "Service", key) != [value]]
+        if "/var/lib/rava/data" not in _values(backend, "Service", "ReadWritePaths"):
+            backend_bad.append("ReadWritePaths must include /var/lib/rava/data")
+        if "[Install]" in backend:
+            backend_bad.append("backend unit must not define [Install]")
+        _check(checks, "unit.backend_hardening", "PASS" if not backend_bad else "FAIL",
+               "backend unit hardening matches policy" if not backend_bad else "; ".join(backend_bad))
+
+        supervisor_required = {
+            "User": "root",
+            "Group": "root",
+            "NoNewPrivileges": "true",
+            "ProtectSystem": "strict",
+            "RuntimeDirectory": "rava",
+            "RuntimeDirectoryMode": "0750",
+        }
+        supervisor_bad = [f"{key}={value}" for key, value in supervisor_required.items()
+                          if _values(supervisor, "Service", key) != [value]]
+        if not {" /var/lib/rava/active", "/var/lib/rava/state", "/var/lib/rava/runtime-identity", "/run/rava"}.issubset(
+            {" " + item for value in _values(supervisor, "Service", "ReadWritePaths") for item in value.split()}
+        ):
+            supervisor_bad.append("Supervisor ReadWritePaths is missing a required writable path")
+        if "rava-backend.service" not in _values(supervisor, "Unit", "Before"):
+            supervisor_bad.append("Supervisor must start before the backend unit")
+        if "multi-user.target" not in _values(supervisor, "Install", "WantedBy"):
+            supervisor_bad.append("Supervisor must be enabled for multi-user.target")
+        _check(checks, "unit.supervisor_hardening", "PASS" if not supervisor_bad else "FAIL",
+               "Supervisor unit hardening matches policy" if not supervisor_bad else "; ".join(supervisor_bad))
+
+    for key, unit_name in (("backend", BACKEND_UNIT), ("supervisor", SUPERVISOR_UNIT)):
+        executable = shutil.which("systemctl")
+        if executable is None:
+            _check(checks, f"systemd.{key}_enabled", "WARN", "systemctl is unavailable; boot enablement could not be inspected")
+            continue
+        try:
+            result = _run_read_only(runner, ["/usr/bin/systemctl", "is-enabled", unit_name])
+            enabled = getattr(result, "returncode", 1) == 0
+            if key == "backend" and enabled:
+                _check(checks, "systemd.backend_enabled", "FAIL", "backend unit is enabled for boot; only Supervisor may be enabled")
+            elif key == "backend":
+                _check(checks, "systemd.backend_enabled", "PASS", "backend unit is not enabled for unconditional boot")
+            elif enabled:
+                _check(checks, "systemd.supervisor_enabled", "PASS", "Supervisor unit is enabled for boot")
+            else:
+                _check(checks, "systemd.supervisor_enabled", "WARN", "Supervisor is not enabled; preflight will not enable it")
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            _check(checks, f"systemd.{key}_enabled", "WARN", f"could not inspect unit enablement: {exc}")
+
+    analyze = shutil.which("systemd-analyze")
+    if analyze is None:
+        _check(checks, "systemd.unit_verify", "WARN", "systemd-analyze is unavailable; unit verification was skipped")
+    elif all(path.exists() for path in unit_paths.values()):
+        try:
+            result = _run_read_only(
+                runner,
+                ["/usr/bin/systemd-analyze", "verify", str(unit_paths["supervisor"]), str(unit_paths["backend"])],
+            )
+            if getattr(result, "returncode", 1) == 0:
+                _check(checks, "systemd.unit_verify", "PASS", "systemd-analyze verify accepted both unit files")
+            else:
+                _check(checks, "systemd.unit_verify", "FAIL", "systemd-analyze verify reported unit errors",
+                       stderr=getattr(result, "stderr", "")[-2000:])
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            _check(checks, "systemd.unit_verify", "FAIL", f"systemd-analyze verification failed: {exc}")
+    else:
+        _check(checks, "systemd.unit_verify", "WARN", "unit files are missing; systemd-analyze verification was skipped")
+
+    return _report(checks)
+
+
+def _report(checks: list[dict[str, Any]]) -> dict[str, Any]:
+    counts = {status.lower(): sum(1 for item in checks if item["status"] == status)
+              for status in ("PASS", "WARN", "FAIL")}
+    return {"schema": REPORT_SCHEMA, "summary": counts, "checks": checks}
+
+
+def _render_text(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [f"Rava Host Preflight: PASS={summary['pass']} WARN={summary['warn']} FAIL={summary['fail']}"]
+    for item in report["checks"]:
+        lines.append(f"[{item['status']}] {item['id']}: {item['message']}")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Read-only Rava Linux host preflight")
+    parser.add_argument("--config", type=Path, default=Path("/etc/rava/supervisor.json"))
+    parser.add_argument("--root", type=Path, default=Path("/"))
+    parser.add_argument("--json", action="store_true", dest="json_output")
+    args = parser.parse_args(argv)
+    config_path = args.config
+    if args.root != Path("/") and config_path == Path("/etc/rava/supervisor.json"):
+        config_path = _host_path(str(config_path), args.root)
+    report = run_preflight(config_path, root=args.root)
+    print(json.dumps(report, indent=2, sort_keys=True) if args.json_output else _render_text(report))
+    return 1 if report["summary"]["fail"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
