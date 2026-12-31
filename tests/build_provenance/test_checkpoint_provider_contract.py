@@ -216,3 +216,132 @@ def test_targets_advance_independently() -> None:
     assert first_a.record.target_key == "target-a"  # type: ignore[union-attr]
     assert first_b.record.target_key == "target-b"  # type: ignore[union-attr]
 
+
+class TimeoutOnceProvider:
+    """Fault injector for ambiguous publish/read transport outcomes."""
+
+    def __init__(
+        self,
+        provider: InMemoryCASProvider,
+        *,
+        commit_before_timeout: bool,
+        read_unavailable: bool = False,
+        competing_request: dict[str, Any] | None = None,
+    ) -> None:
+        self.provider = provider
+        self.commit_before_timeout = commit_before_timeout
+        self.read_unavailable = read_unavailable
+        self.competing_request = competing_request
+        self.publish_calls = 0
+        self.read_calls = 0
+
+    def publish_next(self, **request: Any) -> PublishResult:
+        self.publish_calls += 1
+        if self.publish_calls == 1:
+            if self.competing_request is not None:
+                self.provider.publish_next(**self.competing_request)
+            elif self.commit_before_timeout:
+                self.provider.publish_next(**request)
+            raise TimeoutError("simulated lost publish response")
+        return self.provider.publish_next(**request)
+
+    def read_latest(self, target_key: str) -> Record | None:
+        self.read_calls += 1
+        if self.read_unavailable:
+            raise ConnectionError("simulated read outage")
+        return self.provider.read_latest(target_key)
+
+
+def publish_with_readback(provider: Any, **request: Any) -> PublishResult:
+    """Resolve one ambiguous timeout; never retry against an unknown head."""
+    try:
+        return provider.publish_next(**request)
+    except (TimeoutError, ConnectionError):
+        try:
+            latest = provider.read_latest(request["target_key"])
+        except Exception:
+            return PublishResult("AMBIGUOUS")
+
+        payload_digest = InMemoryCASProvider._payload_digest(request["payload"])
+        sequence = request["payload"]["sequence"]
+        if (
+            latest is not None
+            and latest.target_key == request["target_key"]
+            and latest.sequence == sequence
+            and latest.payload_sha256 == payload_digest
+        ):
+            return PublishResult("ALREADY_COMMITTED", latest)
+
+        latest_digest = latest.record_digest if latest is not None else None
+        if latest_digest != request["expected_previous_record_digest"]:
+            return PublishResult("CONFLICT")
+
+        # The provider read confirms that this exact request did not advance
+        # the head. Retry once with the unchanged idempotency identity.
+        try:
+            return provider.publish_next(**request)
+        except (TimeoutError, ConnectionError):
+            return PublishResult("AMBIGUOUS")
+
+
+def test_timeout_after_remote_commit_is_resolved_by_exact_readback() -> None:
+    provider = InMemoryCASProvider()
+    request = _request("target-a", 1, "release-a", None)
+    faulting = TimeoutOnceProvider(provider, commit_before_timeout=True)
+
+    result = publish_with_readback(faulting, **request)
+
+    assert result.status == "ALREADY_COMMITTED"
+    assert result.record == provider.read_latest("target-a")
+    assert faulting.publish_calls == 1
+    assert faulting.read_calls == 1
+
+
+def test_timeout_before_commit_retries_only_after_unchanged_head_readback() -> None:
+    provider = InMemoryCASProvider()
+    request = _request("target-a", 1, "release-a", None)
+    faulting = TimeoutOnceProvider(provider, commit_before_timeout=False)
+
+    result = publish_with_readback(faulting, **request)
+
+    assert result.status == "COMMITTED"
+    assert result.record == provider.read_latest("target-a")
+    assert faulting.publish_calls == 2
+    assert faulting.read_calls == 1
+
+
+def test_conflicting_readback_stops_without_retrying_publication() -> None:
+    provider = InMemoryCASProvider()
+    request = _request("target-a", 1, "release-a", None)
+    competing = _request("target-a", 1, "different-release", None)
+    faulting = TimeoutOnceProvider(
+        provider,
+        commit_before_timeout=False,
+        competing_request=competing,
+    )
+
+    result = publish_with_readback(faulting, **request)
+
+    assert result.status == "CONFLICT"
+    assert faulting.publish_calls == 1
+    assert faulting.read_calls == 1
+    assert provider.read_latest("target-a").payload_sha256 == (
+        InMemoryCASProvider._payload_digest(competing["payload"])
+    )
+
+
+def test_unavailable_readback_keeps_outcome_ambiguous_without_retry() -> None:
+    provider = InMemoryCASProvider()
+    request = _request("target-a", 1, "release-a", None)
+    faulting = TimeoutOnceProvider(
+        provider,
+        commit_before_timeout=True,
+        read_unavailable=True,
+    )
+
+    result = publish_with_readback(faulting, **request)
+
+    assert result.status == "AMBIGUOUS"
+    assert faulting.publish_calls == 1
+    assert faulting.read_calls == 1
+
