@@ -368,6 +368,8 @@ def test_verification_report_records_verifier_policy_and_evidence(tmp_path: Path
     for item in evidence:
         assert len(item["certificate_sha256"]) == 64
         assert item["certificate_issuer"] == "https://token.actions.githubusercontent.com"
+        assert item["certificate_identity"]["sourceRepositoryIdentifier"] == "1514120608"
+        assert item["certificate_identity"]["githubWorkflowName"] == "Build Provenance"
         assert item["verified_timestamps"]
         assert all(len(ts["evidence_sha256"]) == 64 for ts in item["verified_timestamps"])
 
