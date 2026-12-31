@@ -504,3 +504,23 @@ def test_durable_pin_refuses_to_claim_nonempty_foreign_sqlite_database(tmp_path:
     tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     connection.close()
     assert tables == {"unrelated_data"}
+
+
+def test_durable_pin_rejects_tree_head_timestamp_rollback(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    private = Ed25519PrivateKey.generate()
+    old_leaf = merkle_leaf_hash(b"timestamp-old-leaf")
+    new_leaf = merkle_leaf_hash(b"timestamp-new-leaf")
+    old_head = _signed_head(private, 1, old_leaf, timestamp="2026-12-31T00:00:10Z")
+    new_head = _signed_head(
+        private, 2, merkle_node_hash(old_leaf, new_leaf), timestamp="2026-12-31T00:00:09Z"
+    )
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=_log_key_fingerprint(private),
+    )
+    store.bootstrap(old_head)
+    with pytest.raises(TransparencyPinError, match="timestamp rollback"):
+        store.advance(new_head, (new_leaf,))
+    assert store.read().tree_size == 1
