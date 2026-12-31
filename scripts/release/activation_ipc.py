@@ -14,7 +14,7 @@ from typing import Any
 
 from scripts.release.canonical_json import canonicalize, parse_json_bytes
 from scripts.release.journal import PromotionConflict, PromotionJournal
-from scripts.release.recovery import RecoveryRequired, reconcile_interrupted_activation
+from scripts.release.recovery import RecoveryRequired, reconcile_failed_activation, reconcile_interrupted_activation
 from scripts.release.supervisor import ActivationBackend, activate_runtime
 
 SCHEMA = "rava.activation-request/v1"
@@ -177,6 +177,12 @@ class UnixActivationServer:
         if state == "ACTIVATING":
             try:
                 outcome = reconcile_interrupted_activation(self.journal, promotion_id, self.backend)
+            except RecoveryRequired:
+                return {"status": "recovery_required", "promotion_id": promotion_id}
+            return {"status": outcome, "promotion_id": promotion_id}
+        if state == "ACTIVATION_FAILED":
+            try:
+                outcome = reconcile_failed_activation(self.journal, promotion_id, self.backend)
             except RecoveryRequired:
                 return {"status": "recovery_required", "promotion_id": promotion_id}
             return {"status": outcome, "promotion_id": promotion_id}
