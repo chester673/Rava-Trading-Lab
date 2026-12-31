@@ -286,54 +286,80 @@ def _run_verification(
     return json.loads(completed.stdout)
 
 
-def _trusted_root_metadata(path: Path, now: datetime | None = None) -> dict[str, Any]:
+def _trusted_root_metadata(path: Path) -> dict[str, Any]:
+    """Describe the actual Sigstore TrustedRoot payload without inventing TUF freshness."""
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not lines:
         raise ValueError("trusted root file is empty")
-    checked_at = now or datetime.now(timezone.utc)
-    if checked_at.tzinfo is None:
-        raise ValueError("trusted root freshness check requires a timezone-aware clock")
-    versions: list[dict[str, Any]] = []
+
+    records: list[dict[str, Any]] = []
     for line in lines:
         document = json.loads(line)
         if not isinstance(document, dict):
             raise ValueError("trusted root record must be a JSON object")
-        tuf_root = document.get("tufRoot", {})
-        signed = tuf_root.get("signed", {}) if isinstance(tuf_root, dict) else {}
         media_type = document.get("mediaType")
-        format_version = (
-            media_type.rsplit("version=", 1)[1]
-            if isinstance(media_type, str) and "version=" in media_type
-            else None
-        )
-        root_version = signed.get("version") if isinstance(signed, dict) else None
-        expires_raw = signed.get("expires") if isinstance(signed, dict) else None
-        if root_version is None and format_version is None:
-            raise ValueError("trusted root version metadata is not present")
-        if not isinstance(expires_raw, str):
-            raise ValueError("trusted root TUF expiry metadata is missing")
-        try:
-            expires = datetime.fromisoformat(expires_raw.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise ValueError("trusted root TUF expiry metadata is malformed") from exc
-        if expires.tzinfo is None:
-            raise ValueError("trusted root TUF expiry must include a timezone")
-        expires = expires.astimezone(timezone.utc)
-        if expires <= checked_at.astimezone(timezone.utc):
-            raise ValueError("trusted root TUF metadata is expired; offline verification is rejected")
-        versions.append({
-            "version": root_version if root_version is not None else f"format:{format_version}",
-            "format_media_type": media_type,
-            "tuf_root_version": root_version,
-            "expires_at_utc": expires.isoformat(),
+        if not isinstance(media_type, str) or not media_type.startswith(
+            "application/vnd.dev.sigstore.trustedroot+json;version="
+        ):
+            raise ValueError("unsupported or missing Sigstore TrustedRoot media type")
+
+        component_counts: dict[str, int] = {}
+        component_ids: dict[str, list[str]] = {}
+        for collection in ("tlogs", "certificateAuthorities", "ctlogs", "timestampAuthorities"):
+            values = document.get(collection, [])
+            if not isinstance(values, list):
+                raise ValueError(f"trusted root {collection} must be an array")
+            component_counts[collection] = len(values)
+            identifiers: list[str] = []
+            for item in values:
+                if not isinstance(item, dict):
+                    raise ValueError(f"trusted root {collection} contains a malformed entry")
+                log_id = item.get("logId")
+                if isinstance(log_id, dict) and isinstance(log_id.get("keyId"), str):
+                    identifiers.append(log_id["keyId"])
+                public_key = item.get("publicKey")
+                if isinstance(public_key, dict):
+                    valid_for = public_key.get("validFor")
+                    if valid_for is not None:
+                        _validate_validity_window(valid_for, f"{collection}.publicKey.validFor")
+                valid_for = item.get("validFor")
+                if valid_for is not None:
+                    _validate_validity_window(valid_for, f"{collection}.validFor")
+            component_ids[collection] = sorted(identifiers)
+
+        records.append({
+            "media_type": media_type,
+            "component_counts": component_counts,
+            "component_key_ids": component_ids,
         })
+
     return {
-        "versions": versions,
+        "records": records,
         "sha256": _sha256(path),
-        "checked_at_utc": checked_at.astimezone(timezone.utc).isoformat(),
-        "freshness_policy": "every included TUF root metadata record must be unexpired at verification time",
-        "freshness_status": "unexpired_snapshot",
+        "freshness_status": "not_verifiable_offline",
+        "freshness_policy": (
+            "gh attestation trusted-root emits the Sigstore TrustedRoot target, not its "
+            "TUF repository metadata or an authenticated fetch timestamp. Offline mode "
+            "cannot prove this snapshot is the latest root; it is historical evidence only."
+        ),
     }
+
+
+def _validate_validity_window(value: Any, description: str) -> None:
+    if not isinstance(value, dict) or not isinstance(value.get("start"), str):
+        raise ValueError(f"trusted root {description} is missing a valid start time")
+    for field in ("start", "end"):
+        raw = value.get(field)
+        if raw is None and field == "end":
+            continue
+        if not isinstance(raw, str):
+            raise ValueError(f"trusted root {description}.{field} is malformed")
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"trusted root {description}.{field} is malformed") from exc
+        if parsed.tzinfo is None:
+            raise ValueError(f"trusted root {description}.{field} must include a timezone")
 
 def verify_artifacts(
     source_archive: Path,
@@ -390,10 +416,12 @@ def verify_artifacts(
     if trusted_root is not None:
         report["trusted_root"] = _trusted_root_metadata(trusted_root)
         report["offline_trust_limitation"] = (
-            "This is cryptographic verification against the recorded, unexpired "
-            "Trusted Root snapshot only. Offline mode cannot detect a newer root, "
-            "post-snapshot revocation, or repository rename/reassignment; this status "
-            "is historical snapshot evidence and is never equivalent to online verified."
+            "This is cryptographic verification against the recorded Trusted Root "
+            "snapshot only. The TrustedRoot payload does not contain authenticated TUF "
+            "repository freshness metadata or a fetch timestamp, so offline mode cannot "
+            "prove the snapshot is current, detect later revocations, or detect repository "
+            "rename/reassignment. This historical snapshot status is never equivalent to "
+            "online verified."
         )
     report["report_trust"] = (
         "This report is a CI verification record, not an independently attested subject "
