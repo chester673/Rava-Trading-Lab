@@ -930,3 +930,29 @@ def test_get_backtest_returns_generic_error_when_manifest_integrity_fails(tmp_pa
     response = api.get(f"/api/v1/backtests/{created['id']}")
     assert response.status_code == 500
     assert response.json()["detail"] == "backtest provenance unavailable"
+
+
+def test_api_manifest_conforms_to_v1_schema(tmp_path):
+    import json
+    from pathlib import Path
+    from jsonschema import Draft202012Validator
+
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    schema_path = (
+        Path(__file__).parents[2]
+        / "strategy-spec"
+        / "schemas"
+        / "backtest-reproducibility-manifest-v1.schema.json"
+    )
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator(
+        schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+    ).validate(response.json()["manifest"])
