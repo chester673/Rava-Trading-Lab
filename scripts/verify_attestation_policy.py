@@ -415,7 +415,7 @@ def verify_artifacts(
 
     verified_at = datetime.now(timezone.utc).isoformat()
     report: dict[str, Any] = {
-        "verification_status": "verified" if mode == "online" else "verified_offline_snapshot",
+        "verification_status": "verified_online" if mode == "online" else "verified_offline_historical",
         "verification_mode": mode,
         "report_schema": "rava.attestation-verification-report/v2",
         "policy": {"id": POLICY_ID, "version": POLICY_VERSION, "sha256": policy_sha256},
