@@ -87,7 +87,7 @@ The systemd adapter is an implementation adapter, not a deployed service. It ass
 The current branch is not a production deployment package. These integration tasks remain:
 1. Provision the Trust Anchor and Operator signing key in independent hardware-backed or OS-protected stores; keep the private keys outside the VPS.
 2. Store signed checkpoints in an independent durable service or operator-controlled medium and require a fresh checkpoint during production startup and after every promotion.
-3. Add authenticated local IPC between Installer and Supervisor, including Linux peer-credential checks and one-time activation request handling.
+3. Provision and harden the implemented authenticated local IPC between Installer and Supervisor, including root-owned socket directory, exact UID allow-list, Linux peer-credential checks and one-time activation request handling.
 4. Provision an immutable per-release Python virtual environment from a hash-verified offline wheelhouse and bind its identity to the release.
 5. Install and harden the actual systemd unit and bootstrap launcher under root ownership.
 6. Add the Windows-side deployment/connector contract separately; Linux systemd behavior must not be assumed to apply to Windows.
