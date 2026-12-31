@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -33,7 +34,7 @@ EXPECTED_ARTIFACTS = {
 }
 
 POLICY_ID = "rava-build-provenance"
-POLICY_VERSION = "1.0.0"
+POLICY_VERSION = "2.0.0"
 EXPECTED_GH_CLI_VERSION = "2.108.0"
 
 
@@ -71,6 +72,7 @@ def _verification_evidence(verification: list[dict[str, Any]], artifact_name: st
                 raise ValueError("verified timestamp evidence record is malformed")
             timestamp_records.append({
                 "evidence_sha256": _canonical_sha256(timestamp),
+                "evidence_id": _canonical_sha256(timestamp),
                 "record": timestamp,
             })
         identity_fields = (
@@ -91,7 +93,7 @@ def _verification_evidence(verification: list[dict[str, Any]], artifact_name: st
             "runnerEnvironment",
         )
         evidence[certificate_digest] = {
-            "certificate_sha256": certificate_digest,
+            "certificate_identity_sha256": certificate_digest,
             "certificate_identity": {field: certificate.get(field) for field in identity_fields},
             "verified_timestamps": sorted(timestamp_records, key=lambda item: item["evidence_sha256"]),
         }
@@ -399,6 +401,12 @@ def verify_artifacts(
         raise ValueError("online verification must obtain attestations and roots from GitHub/Sigstore")
 
     gh_version = _gh_cli_version()
+    gh_path = shutil.which("gh")
+    if gh_path is None:
+        raise ValueError("GitHub CLI executable cannot be resolved for evidence hashing")
+    gh_binary = Path(gh_path).resolve(strict=True)
+    gh_binary_sha256 = _sha256(gh_binary)
+    policy_sha256 = _sha256(Path(__file__).resolve(strict=True))
     verification_outputs: dict[str, list[dict[str, Any]]] = {}
     for name, artifact in artifacts.items():
         verification = _run_verification(artifact, bundle, trusted_root, source_commit)
@@ -409,12 +417,13 @@ def verify_artifacts(
     report: dict[str, Any] = {
         "verification_status": "verified" if mode == "online" else "verified_offline_snapshot",
         "verification_mode": mode,
-        "report_schema": "rava.attestation-verification-report/v1",
-        "policy": {"id": POLICY_ID, "version": POLICY_VERSION},
+        "report_schema": "rava.attestation-verification-report/v2",
+        "policy": {"id": POLICY_ID, "version": POLICY_VERSION, "sha256": policy_sha256},
         "verifier": {
             "name": "GitHub CLI gh attestation verify",
             "version": gh_version,
             "expected_version": EXPECTED_GH_CLI_VERSION,
+            "binary_sha256": gh_binary_sha256,
         },
         "repository": REPOSITORY,
         "repository_id": REPOSITORY_ID,
@@ -428,6 +437,8 @@ def verify_artifacts(
             for name, output in verification_outputs.items()
             for item in _verification_evidence(output, name)
         ],
+        "attestation_eligibility": "online_current" if mode == "online" else "historical_offline_only",
+        "promotion_authorized": False,
         "artifacts": {name: {"sha256": _sha256(path)} for name, path in artifacts.items()},
     }
     if trusted_root is not None:
