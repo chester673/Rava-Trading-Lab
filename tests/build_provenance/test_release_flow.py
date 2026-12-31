@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.release.canonical_json import canonicalize  # noqa: E402
 from scripts.release.journal import PromotionJournal  # noqa: E402
-from scripts.release.promotion import sign_payload  # noqa: E402
+from scripts.release.promotion import envelope_digest, sign_payload  # noqa: E402
 from scripts.release.release_flow import promote_and_install  # noqa: E402
 from scripts.release.trust_policy import verify_signed_policy  # noqa: E402
 
@@ -272,3 +272,20 @@ def test_end_to_end_promotion_rejects_stale_online_report(tmp_path: Path) -> Non
                 runtime_validator=lambda path: {"valid": True, "release_id": path.name},
             )
         assert journal.operation(data["payload"]["promotion_id"]) is None
+
+
+def test_existing_deployment_requires_external_anti_rollback_checkpoint(tmp_path: Path) -> None:
+    data = _fixture(tmp_path / "existing")
+    data.pop("operator_private")
+    digest = envelope_digest(data["payload"], data["signature"])
+    with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
+        journal.accept(data["payload"], digest)
+        with pytest.raises(ValueError, match="externally signed anti-rollback checkpoint"):
+            promote_and_install(
+                **data,
+                journal=journal,
+                staging_path=tmp_path / "staging" / "candidate",
+                releases_root=tmp_path / "releases",
+                runtime_validator=lambda path: {"valid": True, "release_id": path.name},
+            )
+        assert journal.operation(data["payload"]["promotion_id"])["state"] == "ACCEPTED"
