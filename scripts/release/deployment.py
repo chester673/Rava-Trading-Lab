@@ -6,7 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from scripts.release.journal import PromotionJournal
-from scripts.release.recovery import RecoveryRequired, reconcile_interrupted_activation
+from scripts.release.recovery import (
+    RecoveryRequired,
+    reconcile_failed_activation,
+    reconcile_interrupted_activation,
+)
 from scripts.release.release_flow import ReleaseInstallResult, promote_and_install
 from scripts.release.supervisor import ActivationBackend, ActivationResult, activate_runtime
 
@@ -69,6 +73,19 @@ def promote_install_and_activate(
             activation = ActivationResult(False, current, True, False, "interrupted activation was rolled back")
         else:
             activation = ActivationResult(False, current, False, True, "activation recovery requires operator intervention")
+        return DeploymentResult(install, activation, recovery_status)
+
+    if state == "ACTIVATION_FAILED":
+        try:
+            recovery_status = reconcile_failed_activation(
+                journal, install.promotion_id, supervisor
+            )
+            current = supervisor.current_release_id()
+            activation = ActivationResult(False, current, True, False, "interrupted rollback was completed")
+        except RecoveryRequired as exc:
+            recovery_status = "recovery_required"
+            current = supervisor.current_release_id()
+            activation = ActivationResult(False, current, False, True, str(exc))
         return DeploymentResult(install, activation, recovery_status)
 
     # Failed, rejected or terminal rollback states are never reactivated by retry.
