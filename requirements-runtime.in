@@ -1,5 +1,6 @@
 # Production/runtime dependencies only.
 # Keep test tooling and optional server extras out of this input.
+cryptography>=44,<47
 fastapi>=0.110,<1
 uvicorn>=0.29,<1
 jsonschema>=4.21,<5
