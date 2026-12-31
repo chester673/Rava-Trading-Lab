@@ -331,3 +331,36 @@ def test_activation_ipc_fails_closed_on_tampered_journal_chain(tmp_path: Path) -
     assert journal.operation(payload["promotion_id"])["state"] == "RUNTIME_VALIDATED"
     server.close()
     journal.close()
+
+
+def test_activation_ipc_recovers_after_journal_connection_is_closed_and_reopened(tmp_path: Path) -> None:
+    journal_path = tmp_path / "journal.db"
+    journal, payload, digest = _accepted_operation(journal_path)
+    journal.transition(payload["promotion_id"], "ACTIVATION_REQUESTED", details={
+        "expected_previous_release_id": "release-old",
+        "candidate_release_id": "release-new",
+    })
+    journal.transition(payload["promotion_id"], "ACTIVATING")
+    journal.close()
+
+    # A new SQLite connection models a Supervisor process restart, not merely
+    # another request handled by the original in-memory connection.
+    reopened_journal = PromotionJournal(journal_path)
+    backend = FakeBackend()
+    backend.current = "release-new"
+    server = UnixActivationServer(
+        socket_path=tmp_path / "run" / "supervisor.sock",
+        allowed_uids={__import__("os").getuid()},
+        journal=reopened_journal,
+        backend=backend,
+    )
+    server.bind()
+    try:
+        response = _send(server, _request(payload, digest))
+        assert response["status"] == "active_confirmed"
+        assert backend.current == "release-new"
+        assert reopened_journal.operation(payload["promotion_id"])["state"] == "ACTIVE"
+        assert reopened_journal.verify_event_chain()
+    finally:
+        server.close()
+        reopened_journal.close()
