@@ -56,7 +56,9 @@
 - TDD GREEN: commit `4175ebe7` validates status types before membership checks; complete suite passed: 455 passed, 1 warning.
 - The gate calls the real `run_preflight(Path("/etc/rava/supervisor.json"))` before installer, journal, or Supervisor work. FAIL/malformed reports raise `HostPreflightFailed`; WARN-only reports are retained in `DeploymentResult.host_preflight_report`.
 - Final exact-HEAD CI at `4f53697a04b810e53c9c3f92ccf677dfdd8876ee`: both workflows succeeded; `455 passed, 1 warning`; Strategy Specification example validated as `1.0.0`.
-- Final review: self-review (no subagent/reviewer tool available); no Critical or Important findings identified. The branch has not been exercised on a real Linux VPS.
+- Final review at the pre-redirect-fix HEAD was self-review only; no independent reviewer tool was available. A subsequent security pass identified that the loopback health probe followed HTTP redirects; this was reproduced by a regression test and fixed by disabling redirects.
+- TDD RED: commit `179110d6` reproduced the redirect issue (1 failed, 455 passed); TDD GREEN: commit `dfe58406` passed the complete suite (456 passed, 1 warning).
+- Latest exact-HEAD CI at `dfe5840643369a3bc3a0a12f6312f614512af687`: Strategy Specification and Hashed Runtime/Development Dependency Locks workflows succeeded; Strategy Specification example validated as `1.0.0`.
 - Runbook documents the mandatory gate and evidence retention.
 - No host VPS was available or authorized for live validation; no real-host run is claimed.
 - PR #42 remains Draft/open and unmerged; `main` remains unchanged.
