@@ -129,7 +129,7 @@ def main() -> None:
     plan = build_runtime_exec_plan(
         active_root=Path("/var/lib/rava/active"),
         releases_root=Path("/var/lib/rava/releases"),
-        manifest_root=Path("/var/lib/rava/state/manifests"),
+        manifest_root=Path("/var/lib/rava/manifests"),
         runtime_root=Path("/var/lib/rava/runtime"),
         environment=os.environ,
     )
