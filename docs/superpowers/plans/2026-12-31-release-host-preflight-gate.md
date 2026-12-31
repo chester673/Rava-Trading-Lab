@@ -65,3 +65,11 @@
 - Runbook documents the mandatory gate and evidence retention.
 - No host VPS was available or authorized for live validation; no real-host run is claimed.
 - PR #42 remains Draft/open and unmerged; `main` remains unchanged.
+
+
+- Security review finding: `PromotionJournal.verify_event_chain()` previously validated the hash over each JSON payload but did not compare the separately stored SQLite `event_type`, `promotion_id`, or `recorded_at_utc` columns with the hashed payload. This allowed row metadata to diverge while the chain still returned valid.
+- TDD RED: commit `b0ae10c9` reproduced the metadata-integrity gap (3 failed, 457 passed; the promotion-ID mutation case was initially blocked by SQLite foreign-key enforcement, while event-type and timestamp mutations demonstrated the defect).
+- TDD GREEN: commit `8aa3a567` added strict JSON parsing, exact payload-key validation, canonical-byte enforcement, and row-to-payload metadata binding; the complete suite passed: **462 passed, 1 warning**.
+- Defense in depth: `promote_and_install()` now verifies the journal chain before trusting or accepting a promotion, and the Unix Supervisor IPC handler refuses activation when the chain is invalid.
+- TDD RED/GREEN for IPC integration: commit `a810b008` exposed one incorrect test expectation (462 passed, 1 failed); commit `512f35cf` corrected the expected pre-activation state. Final exact code HEAD `512f35cfb9e73e29c4f7cc66bace13a9d8cfca85` passed **463 tests, 1 warning** in Strategy Specification CI and **463 tests, 1 warning** in the Hashed Runtime/Development Dependency Locks push workflow; the Strategy Specification example validated and lock candidates were published.
+- The event-chain check is now applied before both first-time promotion acceptance and Supervisor activation. This closes the initial-deployment gap where no external checkpoint existed yet.
