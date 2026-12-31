@@ -73,9 +73,26 @@ def _verification_evidence(verification: list[dict[str, Any]], artifact_name: st
                 "evidence_sha256": _canonical_sha256(timestamp),
                 "record": timestamp,
             })
+        identity_fields = (
+            "issuer",
+            "sourceRepositoryURI",
+            "sourceRepositoryIdentifier",
+            "sourceRepositoryOwnerIdentifier",
+            "sourceRepositoryOwnerURI",
+            "sourceRepositoryRef",
+            "sourceRepositoryDigest",
+            "githubWorkflowSHA",
+            "githubWorkflowRepository",
+            "githubWorkflowRef",
+            "githubWorkflowName",
+            "buildSignerURI",
+            "buildSignerDigest",
+            "githubWorkflowTrigger",
+            "runnerEnvironment",
+        )
         evidence[certificate_digest] = {
             "certificate_sha256": certificate_digest,
-            "certificate_issuer": certificate.get("issuer"),
+            "certificate_identity": {field: certificate.get(field) for field in identity_fields},
             "verified_timestamps": sorted(timestamp_records, key=lambda item: item["evidence_sha256"]),
         }
     return [{"artifact": artifact_name, **evidence[key]} for key in sorted(evidence)]
