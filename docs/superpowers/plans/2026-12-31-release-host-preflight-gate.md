@@ -93,3 +93,9 @@
 - PR #34 security review follow-up: backported the verifier/report evidence fixes already present in PR #42 to the parent branch. Both previously unresolved review threads are now resolved. Exact PR #34 head `e350af87cba499efcccd02d1267537be363d1bfd` passed both PR workflows; lock workflow reported 305 passed, 1 warning.
 - PR #42 exact head `739c6f0fb2f02fdd7f728acd4dbec81f786afcd3` was rechecked: Strategy Specification and Hashed Runtime/Development Dependency Locks PR workflows both completed successfully.
 - GitHub branch-protection/ruleset details could not be read with the connected integration (403). Do not infer that branch protection is absent; confirm required checks and review policy in repository settings before any merge. PR #42 has no submitted review from an independent reviewer.
+
+
+- Manifest-store symlink side-effect review: `_store_verified_manifest()` previously called `chmod(manifest_root, 0755)` before checking whether the path was a symlink. A symlinked store therefore caused an unintended permission change on its target before rejection.
+- TDD RED: commit `a83defd5` added a regression test using a symlink to a mode-0700 directory. The test reproduced the side effect: **472 passed, 1 failed**; the target permissions were changed to 0755 even though the function rejected the symlink.
+- Fix: commit `1c930ed5` now lstat-checks the store as a real directory, opens it with `O_DIRECTORY | O_NOFOLLOW`, verifies the opened descriptor, and applies permissions with `fchmod` to that descriptor. This prevents following a substituted final-component symlink.
+- Final verification at test HEAD `6306b39a33c0cfdbf6d113d22ef118543e45d69e`: **473 passed, 1 warning**. Both Strategy Specification and Hashed Runtime/Development Dependency Locks passed on push and pull-request workflows; Strategy Specification example validation passed and verified lock candidates were published.
