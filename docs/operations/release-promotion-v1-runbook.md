@@ -6,6 +6,16 @@ This runbook describes the current reference implementation on the feature branc
 
 Never run a promotion against a real trading environment until every production gate in this document is satisfied and independently reviewed. The current branch has not been merged into `main`, and no production release has been created.
 
+## Supervisor bootstrap configuration
+
+The reference configuration is `deploy/systemd/supervisor.example.json`. Its numeric UID/GID values are examples only, not approved host identities. Before provisioning, replace every UID/GID with values resolved on the target host and verify the Installer account, backend runtime group and socket access policy independently. Do not copy the example values into production unchanged.
+
+Install the actual configuration as a root-owned regular file, preferably mode `0600`, at the configured Supervisor config path. The service rejects a non-root-owned config and any group/world-writable config. Every configured filesystem path must be absolute. Provision the socket directory as root-owned with the intended Installer group, and ensure the journal, release tree and verified manifest store have distinct, least-privilege ownership.
+
+The backend systemd unit must load the exact same runtime identity file configured by `identity_env_path` using `EnvironmentFile=`. The Supervisor atomically updates this file with the active Release ID and Source Commit before starting the backend. A unit that loads a different path cannot provide release-bound health verification and must not be enabled.
+
+The Supervisor launcher is intended to run as root; the backend service should run under a dedicated unprivileged account with read-only access to the installed release and the runtime identity file. Actual account names, UID/GID values, unit hardening directives and paths must be derived from the target host and reviewed before deployment. No production unit or host bootstrap is provisioned by this repository change.
+
 ## Required trust material
 
 Keep these trust domains separate:
