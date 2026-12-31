@@ -346,7 +346,7 @@ def test_verified_manifest_store_rejects_symlink_before_changing_target_permissi
     manifest_store = releases_parent / "manifests"
     manifest_store.symlink_to(target, target_is_directory=True)
 
-    with pytest.raises(ValueError, match="must not be a symlink"):
+    with pytest.raises(ValueError, match="must be a real directory"):
         _store_verified_manifest(releases_root, "release-safe-check", b"{}")
 
     assert target.stat().st_mode & 0o777 == 0o700
