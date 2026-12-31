@@ -215,7 +215,7 @@ def _fixture(root: Path, status: str = "verified_online"):
         "archive_path": archive_path,
         "verifier_path": verifier,
         "verification_policy_path": verifier_policy,
-        "now": now,
+        "now_utc": now,
     }
 
 
