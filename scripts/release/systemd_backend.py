@@ -207,10 +207,10 @@ class LinuxSystemdBackend:
         previous_identity = (
             self.identity_env_path.read_bytes() if self.identity_env_path.exists() else None
         )
-        self._write_runtime_identity(release_id)
         temporary = self.active_root / f".current.{uuid.uuid4().hex}.tmp"
         relative_target = os.path.relpath(resolved, self.active_root)
         try:
+            self._write_runtime_identity(release_id)
             os.symlink(relative_target, temporary)
             os.replace(temporary, self.active_root / "current")
             _fsync_directory(self.active_root)
