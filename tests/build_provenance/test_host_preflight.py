@@ -507,3 +507,32 @@ def test_preflight_rejects_database_path_override_in_backend_env(tmp_path: Path)
     assert env_content["status"] == "FAIL"
     assert "RAVA_DB_PATH" in env_content["message"]
 
+def test_preflight_checks_backend_and_supervisor_unit_ordering(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    backend_unit = root / "etc/systemd/system/rava-backend.service"
+    supervisor_unit = root / "etc/systemd/system/rava-supervisor.service"
+    backend_unit.write_text(
+        backend_unit.read_text(encoding="utf-8").replace("After=network.target", "After=local-fs.target"),
+        encoding="utf-8",
+    )
+    supervisor_unit.write_text(
+        supervisor_unit.read_text(encoding="utf-8").replace("After=local-fs.target", "After=network.target"),
+        encoding="utf-8",
+    )
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    backend_hardening = next(check for check in report["checks"] if check["id"] == "unit.backend_hardening")
+    supervisor_hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
+    assert backend_hardening["status"] == "FAIL"
+    assert supervisor_hardening["status"] == "FAIL"
+
