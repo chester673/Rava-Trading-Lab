@@ -398,8 +398,11 @@ def run_preflight(
             "/var/lib/rava/data",
         ):
             parent_paths.add(_host_path(configured_path, root).parent)
+        ancestor_paths = set(parent_paths)
+        for target in tuple(parent_paths):
+            ancestor_paths.update(target.parents)
         parent_failures = []
-        for parent in sorted(parent_paths, key=str):
+        for parent in sorted(ancestor_paths, key=str):
             if parent == Path("/"):
                 continue
             ok, message, metadata = _inspect_path(parent, expect="directory")
