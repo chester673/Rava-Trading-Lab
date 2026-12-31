@@ -150,3 +150,34 @@ def test_journal_rejects_row_metadata_that_disagrees_with_hashed_event(
             (replacement,),
         )
         assert journal.verify_event_chain() is False
+
+
+@pytest.mark.parametrize(
+    "tampered_payload",
+    [
+        lambda raw: raw.replace(
+            b'"event_type":"PROMOTION_ACCEPTED"',
+            b'"event_type":"PROMOTION_ACCEPTED","event_type":"PROMOTION_ACCEPTED"',
+        ),
+        lambda raw: b" " + raw,
+    ],
+    ids=["duplicate-json-key", "noncanonical-json-bytes"],
+)
+def test_journal_rejects_noncanonical_or_ambiguous_event_payload_bytes(
+    tmp_path: Path, tampered_payload
+) -> None:
+    payload = _payload()
+    digest = _signed(payload)
+    with PromotionJournal(tmp_path / "journal.db") as journal:
+        journal.accept(payload, digest)
+        raw = bytes(journal.connection.execute(
+            "SELECT event_payload FROM promotion_events WHERE event_id=1"
+        ).fetchone()[0])
+        altered = tampered_payload(raw)
+        assert altered != raw
+        journal.connection.execute("DROP TRIGGER promotion_events_no_update")
+        journal.connection.execute(
+            "UPDATE promotion_events SET event_payload=? WHERE event_id=1",
+            (altered,),
+        )
+        assert journal.verify_event_chain() is False
