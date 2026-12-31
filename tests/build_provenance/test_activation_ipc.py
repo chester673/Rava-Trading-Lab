@@ -119,8 +119,32 @@ def test_activation_ipc_requires_peer_credentials_and_activates_once(tmp_path: P
     assert backend.current == "release-new"
     assert journal.operation(payload["promotion_id"])["state"] == "ACTIVE"
     assert journal.verify_event_chain()
+    terminal_event = journal.last_event_digest_for_target(journal.target_key(payload))
     second = _send(server, request)
     assert second["status"] == "already_active"
+    assert journal.last_event_digest_for_target(journal.target_key(payload)) == terminal_event
+    server.close()
+    journal.close()
+
+
+def test_activation_ipc_fails_closed_when_active_journal_and_pointer_disagree(tmp_path: Path) -> None:
+    journal, payload, digest = _accepted_operation(tmp_path / "journal.db")
+    backend = FakeBackend()
+    server = UnixActivationServer(
+        socket_path=tmp_path / "run" / "supervisor.sock",
+        allowed_uids={__import__("os").getuid()},
+        journal=journal,
+        backend=backend,
+    )
+    server.bind()
+    request = _request(payload, digest)
+    assert _send(server, request)["status"] == "active"
+    terminal_event = journal.last_event_digest_for_target(journal.target_key(payload))
+    backend.current = "release-old"
+    response = _send(server, _request(payload, digest))
+    assert response["status"] == "recovery_required"
+    assert response["error_code"] == "ACTIVE_POINTER_MISMATCH"
+    assert journal.last_event_digest_for_target(journal.target_key(payload)) == terminal_event
     server.close()
     journal.close()
 
