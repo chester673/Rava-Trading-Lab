@@ -13,14 +13,14 @@ def merkle_leaf_hash(leaf: bytes) -> bytes:
     """Hash a raw, already-canonically-encoded leaf with RFC 6962 domain separation."""
     if not isinstance(leaf, bytes):
         raise TypeError("Merkle leaf must be bytes")
-    return hashlib.sha256(b"\\x00" + leaf).digest()
+    return hashlib.sha256(b"\x00" + leaf).digest()
 
 
 def merkle_node_hash(left: bytes, right: bytes) -> bytes:
     """Hash two 32-byte child hashes with RFC 6962 node domain separation."""
     if not _valid_hash(left) or not _valid_hash(right):
         raise ValueError("Merkle child hashes must each be exactly 32 bytes")
-    return hashlib.sha256(b"\\x01" + left + right).digest()
+    return hashlib.sha256(b"\x01" + left + right).digest()
 
 
 def _valid_hash(value: object) -> bool:
@@ -43,11 +43,7 @@ def verify_inclusion_proof(
     proof: Sequence[bytes],
     expected_root: bytes,
 ) -> bool:
-    """Verify an inclusion path for a leaf in a tree of the stated size.
-
-    The caller supplies the domain-separated leaf hash, not the raw leaf bytes.
-    Invalid or malformed proof material returns False; no provider data is trusted.
-    """
+    """Verify an inclusion path for a leaf in the stated RFC 6962 tree."""
     if (
         not _valid_hash(leaf_hash)
         or not _valid_hash(expected_root)
@@ -87,9 +83,9 @@ def verify_consistency_proof(
 ) -> bool:
     """Verify that the old tree is an unchanged prefix of the new tree.
 
-    A zero-sized bootstrap tree is deliberately not accepted here: bootstrap
-    requires a separately authenticated initial pin. Equal-size heads require
-    identical roots and an empty proof.
+    A zero-sized bootstrap tree is deliberately not accepted: bootstrap requires
+    a separately authenticated initial pin. Equal-size heads require identical
+    roots and an empty proof.
     """
     if (
         type(old_tree_size) is not int
