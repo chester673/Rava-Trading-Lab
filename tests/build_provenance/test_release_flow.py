@@ -371,3 +371,20 @@ def test_promotion_rejects_symlinked_manifest_input_before_journaling(tmp_path: 
                 runtime_validator=lambda path: {"valid": True, "release_id": path.name},
             )
         assert journal.operation(data["payload"]["promotion_id"]) is None
+
+
+def test_promotion_rejects_oversized_verification_report_before_journaling(tmp_path: Path) -> None:
+    data = _fixture(tmp_path / "oversized-report")
+    data.pop("operator_private")
+    data["report_path"].write_bytes(b"x" * (1024 * 1024 + 1))
+
+    with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
+        with pytest.raises(ValueError, match="1 MiB size limit"):
+            promote_and_install(
+                **data,
+                journal=journal,
+                staging_path=tmp_path / "staging" / "candidate",
+                releases_root=tmp_path / "releases",
+                runtime_validator=lambda path: {"valid": True, "release_id": path.name},
+            )
+        assert journal.operation(data["payload"]["promotion_id"]) is None
