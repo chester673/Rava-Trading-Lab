@@ -170,7 +170,7 @@ def test_preflight_treats_static_backend_unit_as_not_boot_enabled(tmp_path: Path
         if args[1:] == ["--version"]:
             return subprocess.CompletedProcess(args, 0, stdout="systemd 255\n", stderr="")
         if args[1:] == ["is-enabled", "rava-backend.service"]:
-            return subprocess.CompletedProcess(args, 1, stdout="static\n", stderr="")
+            return subprocess.CompletedProcess(args, 0, stdout="static\n", stderr="")
         if args[1:] == ["is-enabled", "rava-supervisor.service"]:
             return subprocess.CompletedProcess(args, 1, stdout="disabled\n", stderr="")
         if args[1] == "verify":
