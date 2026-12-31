@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
@@ -89,12 +89,30 @@ def verify_checkpoint(
     *,
     expected_target_key: str,
     minimum_trust_epoch: int,
+    now_utc: datetime,
+    maximum_age_seconds: int = 86_400,
+    allowed_clock_skew_seconds: int = 60,
 ) -> str:
     _validate(payload)
     if payload["target_key"] != expected_target_key:
         raise CheckpointError("checkpoint target does not match the local deployment")
     if payload["trust_epoch"] < minimum_trust_epoch:
         raise CheckpointError("checkpoint trust epoch rollback detected")
+    if (
+        type(maximum_age_seconds) is not int
+        or maximum_age_seconds < 1
+        or type(allowed_clock_skew_seconds) is not int
+        or allowed_clock_skew_seconds < 0
+    ):
+        raise CheckpointError("checkpoint freshness policy is invalid")
+    if now_utc.tzinfo is None or now_utc.utcoffset() is None:
+        raise CheckpointError("checkpoint verification requires a timezone-aware clock")
+    issued = datetime.fromisoformat(payload["issued_at_utc"][:-1] + "+00:00")
+    now = now_utc.astimezone(timezone.utc)
+    if issued > now + timedelta(seconds=allowed_clock_skew_seconds):
+        raise CheckpointError("checkpoint timestamp is too far in the future")
+    if now - issued > timedelta(seconds=maximum_age_seconds):
+        raise CheckpointError("checkpoint is stale")
     if not isinstance(signature, bytes) or len(signature) != 64:
         raise CheckpointError("checkpoint signature must be exactly 64 bytes")
     key = serialization.load_pem_public_key(anchor_public_key_pem)
