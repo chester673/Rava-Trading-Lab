@@ -314,10 +314,10 @@ class Repository:
         return backtest_id
 
     def get_backtest_inputs(self, backtest_id: int) -> dict[str, Any] | None:
-        """Return the exact persisted inputs used as the execution source."""
+        """Return the exact persisted inputs and verify their manifest bindings."""
         with self.connect() as connection:
             row = connection.execute(
-                """SELECT s.strategy_snapshot_json, s.dataset_snapshot_json,
+                """SELECT b.*, s.strategy_snapshot_json, s.dataset_snapshot_json,
                           s.strategy_snapshot_sha256, s.dataset_snapshot_sha256,
                           s.canonicalization_version, s.reproducibility_status
                    FROM backtest_input_snapshots AS s
@@ -327,6 +327,8 @@ class Repository:
             ).fetchone()
         if row is None:
             return None
+
+        backtest = self._backtest(row)
         strategy_json = row["strategy_snapshot_json"]
         dataset_json = row["dataset_snapshot_json"]
         canonicalization_version = row["canonicalization_version"]
@@ -352,9 +354,60 @@ class Repository:
             raise SnapshotIntegrityError("strategy snapshot digest mismatch")
         if not hmac.compare_digest(actual_dataset_digest, row["dataset_snapshot_sha256"]):
             raise SnapshotIntegrityError("dataset snapshot digest mismatch")
+
+        strategy_snapshot = json.loads(strategy_json)
+        dataset_snapshot = json.loads(dataset_json)
+        manifest = backtest["manifest"]
+        if manifest is not None:
+            try:
+                strategy_meta = manifest["strategy"]
+                dataset_meta = manifest["dataset"]
+                execution = manifest["execution"]
+                request = backtest["request"]
+                identity = strategy_snapshot["identity"]
+                market = strategy_snapshot["market"]
+                risk = strategy_snapshot["risk"]
+
+                expected_risk_sizing: dict[str, Any] = {"method": risk["sizing_method"]}
+                if risk["sizing_method"] == "fixed_lot":
+                    expected_risk_sizing["fixed_lot"] = risk["fixed_lot"]
+                else:
+                    expected_risk_sizing["risk_percent"] = risk["risk_percent"]
+                if risk.get("max_lot") is not None:
+                    expected_risk_sizing["max_lot"] = risk["max_lot"]
+
+                bindings_match = (
+                    strategy_meta["strategy_record_id"] == str(row["strategy_record_id"])
+                    and strategy_meta["strategy_id"] == identity["id"]
+                    and strategy_meta["strategy_name"] == identity["name"]
+                    and strategy_meta["strategy_version"] == identity["version"]
+                    and strategy_meta["specification_sha256"] == actual_strategy_digest
+                    and dataset_meta["canonical_bars_sha256"] == actual_dataset_digest
+                    and dataset_meta["symbol"] == market["symbol"]
+                    and dataset_meta["timeframe"] == market["timeframe"]
+                    and dataset_meta["bar_count"] == len(dataset_snapshot)
+                    and dataset_meta["first_timestamp_utc"] == dataset_snapshot[0]["timestamp"]
+                    and dataset_meta["last_timestamp_utc"] == dataset_snapshot[-1]["timestamp"]
+                    and dataset_meta["all_bars_closed"] is True
+                    and request["strategy_id"] == row["strategy_record_id"]
+                    and request["bars"] == dataset_snapshot
+                    and execution["cost_model"] == request["cost_model"]
+                    and execution["initial_balance"] == request["initial_balance"]
+                    and execution["point_size"] == request.get("point_size")
+                    and execution["split_timestamp"] == request.get("split_timestamp")
+                    and execution["risk_sizing"] == expected_risk_sizing
+                    and execution["stop_loss"] == risk["stop_loss"]
+                    and execution["price_basis"] == market.get("price_basis", "broker_default")
+                    and execution["requested_session_filters"] == strategy_snapshot.get("session_filters", [])
+                )
+                if not bindings_match:
+                    raise SnapshotIntegrityError("manifest binding mismatch")
+            except (KeyError, TypeError, ValueError, IndexError) as exc:
+                raise SnapshotIntegrityError("manifest binding mismatch") from exc
+
         return {
-            "strategy": json.loads(strategy_json),
-            "bars": json.loads(dataset_json),
+            "strategy": strategy_snapshot,
+            "bars": dataset_snapshot,
             "strategy_snapshot_sha256": row["strategy_snapshot_sha256"],
             "dataset_snapshot_sha256": row["dataset_snapshot_sha256"],
             "canonicalization_version": row["canonicalization_version"],
@@ -411,4 +464,9 @@ class Repository:
     def get_backtest(self, backtest_id: int) -> dict[str, Any] | None:
         with self.connect() as connection:
             row = connection.execute("SELECT * FROM backtests WHERE id = ?", (backtest_id,)).fetchone()
-        return self._backtest(row) if row else None
+        if row is None:
+            return None
+        result = self._backtest(row)
+        if result["manifest"] is not None and self.get_backtest_inputs(backtest_id) is None:
+            raise SnapshotIntegrityError("manifest binding mismatch")
+        return result
