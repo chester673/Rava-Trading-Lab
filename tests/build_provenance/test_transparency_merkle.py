@@ -368,3 +368,32 @@ def test_durable_pin_rejects_symlinked_database_and_parent(tmp_path: Path):
     parent_link.symlink_to(parent, target_is_directory=True)
     with pytest.raises(TransparencyPinError, match="symlinks"):
         TransparencyPinStore(parent_link / "pin.sqlite3", expected_log_id="rava-test-log")
+
+
+def test_durable_pin_serializes_concurrent_competing_tree_heads(tmp_path: Path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+
+    private = Ed25519PrivateKey.generate()
+    initial_leaf = merkle_leaf_hash(b"initial")
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store.bootstrap(_signed_head(private, 1, initial_leaf))
+    candidates = []
+    for suffix in (b"candidate-a", b"candidate-b"):
+        leaves = [initial_leaf, merkle_leaf_hash(suffix)]
+        candidates.append((_signed_head(private, 2, _tree_hash(leaves)), _consistency_proof(leaves, 1)))
+
+    barrier = Barrier(2)
+    def publish(candidate):
+        barrier.wait()
+        try:
+            return store.advance(candidate[0], candidate[1])
+        except TransparencyPinError as exc:
+            return exc
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(publish, candidates))
+    assert sum(not isinstance(item, Exception) for item in outcomes) == 1
+    assert sum(isinstance(item, TransparencyPinError) for item in outcomes) == 1
+    assert store.read().tree_size == 2
