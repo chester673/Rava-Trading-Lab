@@ -638,3 +638,29 @@ def test_shipped_systemd_units_match_the_preflight_contract(tmp_path: Path) -> N
         check = next(item for item in report["checks"] if item["id"] == check_id)
         assert check["status"] == "PASS", f"{check_id}: {check['message']}"
 
+
+
+def test_preflight_accepts_runtime_directory_group_bound_to_installer_group(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    supervisor_unit = root / "etc/systemd/system/rava-supervisor.service"
+    supervisor_unit.write_text(
+        supervisor_unit.read_text(encoding="utf-8").replace(
+            "RuntimeDirectory=rava\\nRuntimeDirectoryMode=0750\\n",
+            "RuntimeDirectory=rava\\nRuntimeDirectoryMode=0750\\nRuntimeDirectoryGroup=rava-installer\\n",
+        ),
+        encoding="utf-8",
+    )
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
+    assert hardening["status"] == "PASS", hardening["message"]
