@@ -956,3 +956,43 @@ def test_api_manifest_conforms_to_v1_schema(tmp_path):
     Draft202012Validator(
         schema, format_checker=Draft202012Validator.FORMAT_CHECKER
     ).validate(response.json()["manifest"])
+
+
+@pytest.mark.parametrize(
+    "binding",
+    ["strategy_digest", "dataset_digest", "strategy_record_id", "execution_inputs"],
+)
+def test_get_backtest_rejects_rehashed_manifest_with_broken_bindings(
+    tmp_path, binding
+):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    created = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert created.status_code == 201
+    manifest = created.json()["manifest"]
+    if binding == "strategy_digest":
+        manifest["strategy"]["specification_sha256"] = "0" * 64
+    elif binding == "dataset_digest":
+        manifest["dataset"]["canonical_bars_sha256"] = "0" * 64
+    elif binding == "strategy_record_id":
+        manifest["strategy"]["strategy_record_id"] = "999"
+    else:
+        manifest["execution"]["initial_balance"] = 12345
+
+    digest_payload = copy.deepcopy(manifest)
+    digest_payload["artifacts"].pop("manifest_sha256")
+    manifest["artifacts"]["manifest_sha256"] = canonical_sha256(digest_payload)
+    repository = api.app.state.repository
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET manifest_json = ? WHERE id = ?",
+            (rfc8785.dumps(manifest).decode("utf-8"), created.json()["id"]),
+        )
+
+    with pytest.raises(Exception, match=""):
+        repository.get_backtest(created.json()["id"])
