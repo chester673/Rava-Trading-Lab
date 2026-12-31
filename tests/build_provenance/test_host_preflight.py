@@ -242,3 +242,98 @@ def test_preflight_cli_emits_json_and_nonzero_exit_for_failures(tmp_path: Path, 
     assert output["schema"] == "rava.host-preflight/v1"
     assert output["summary"]["fail"] >= 1
 
+def test_preflight_rejects_symlinked_journal_database(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config_path = _write_config(root)
+    journal_parent = root / "var/lib/rava/state"
+    journal_parent.mkdir(parents=True)
+    outside = tmp_path / "outside-journal.db"
+    outside.write_text("not a database", encoding="utf-8")
+    (journal_parent / "promotion-journal.db").symlink_to(outside)
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    journal_check = next(check for check in report["checks"] if check["id"] == "path.journal_file")
+    assert journal_check["status"] == "FAIL"
+
+
+def test_preflight_rejects_overlapping_privilege_boundary_paths(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config["releases_root"] = config["active_root"]
+    config_path = root / "etc/rava/supervisor.json"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    separation = next(check for check in report["checks"] if check["id"] == "path.separation")
+    assert separation["status"] == "FAIL"
+
+
+def test_preflight_rejects_unreviewed_systemd_drop_ins(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    dropin_dir = root / "etc/systemd/system/rava-backend.service.d"
+    dropin_dir.mkdir(parents=True)
+    (dropin_dir / "override.conf").write_text("[Service]\nUser=root\n", encoding="utf-8")
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    dropins = next(check for check in report["checks"] if check["id"] == "unit.dropins")
+    assert dropins["status"] == "FAIL"
+
+
+def test_preflight_does_not_treat_systemctl_errors_as_disabled_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scripts.release.host_preflight as preflight_module
+
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    monkeypatch.setattr(preflight_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def runner(args, **kwargs):
+        if args[1:] == ["--version"]:
+            return subprocess.CompletedProcess(args, 0, stdout="systemd 255\n", stderr="")
+        if args[1:] == ["is-enabled", "rava-backend.service"]:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="Failed to connect to bus")
+        if args[1:] == ["is-enabled", "rava-supervisor.service"]:
+            return subprocess.CompletedProcess(args, 1, stdout="disabled\n", stderr="")
+        if args[1] == "verify":
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        raise AssertionError(f"unexpected command: {args}")
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    backend_enabled = next(check for check in report["checks"] if check["id"] == "systemd.backend_enabled")
+    assert backend_enabled["status"] == "WARN"
+
