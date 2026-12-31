@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -11,7 +10,6 @@ from typing import Any, Callable
 from scripts.release.canonical_json import canonicalize, parse_json_bytes, sha256_hex
 from scripts.release.installer import install_release, safe_extract_release
 from scripts.release.journal import PromotionJournal
-from scripts.release.manifest import verify_manifest
 from scripts.release.promotion import envelope_digest
 from scripts.release.trust_policy import VerifiedTrustPolicy, verify_promotion_with_policy
 
@@ -45,6 +43,8 @@ def promote_and_install(
     manifest_path: Path,
     report_path: Path,
     bundle_path: Path,
+    source_archive_path: Path,
+    runtime_lock_path: Path,
     archive_path: Path,
     verifier_path: Path,
     verification_policy_path: Path,
@@ -65,6 +65,8 @@ def promote_and_install(
     manifest_digest = sha256_hex(manifest_bytes)
     report_digest = sha256_hex(report_bytes)
     bundle_digest = _file_sha256(bundle_path)
+    source_archive_digest = _file_sha256(source_archive_path)
+    runtime_lock_digest = _file_sha256(runtime_lock_path)
     verifier_digest = _file_sha256(verifier_path)
     verifier_policy_digest = _file_sha256(verification_policy_path)
 
@@ -73,6 +75,13 @@ def promote_and_install(
     _require(report.get("verification_mode") == "online", "offline verification cannot authorize production promotion")
     _require(report.get("attestation_eligibility") == "online_current", "verification report is not eligible for promotion")
     _require(report.get("promotion_authorized") is False, "verification report must not claim Operator authorization")
+    evidence = report.get("verification_evidence")
+    _require(isinstance(evidence, list) and evidence, "verification report lacks certificate and timestamp evidence")
+    _require(
+        {item.get("artifact") for item in evidence if isinstance(item, dict)}
+        == {"rava-backend-source.tar.gz", "requirements-py312-runtime.lock"},
+        "verification evidence does not cover the exact artifact pair",
+    )
 
     repository = manifest.get("release", {})
     promotion_repository = payload.get("repository", {})
@@ -92,6 +101,8 @@ def promote_and_install(
     _require(manifest_target.get("architecture") == target.get("architecture"), "promotion architecture differs from manifest")
 
     provenance = manifest.get("provenance", {})
+    _require(provenance.get("source_archive_sha256") == source_archive_digest, "source archive digest differs from manifest")
+    _require(provenance.get("runtime_lock_sha256") == runtime_lock_digest, "runtime lock digest differs from manifest")
     _require(provenance.get("attestation_bundle_sha256") == bundle_digest, "attestation bundle digest differs from manifest")
     _require(payload["digests"]["manifest_sha256"] == manifest_digest, "manifest digest differs from promotion")
     _require(payload["digests"]["bundle_sha256"] == bundle_digest, "bundle digest differs from promotion")
@@ -101,6 +112,7 @@ def promote_and_install(
 
     _require(report.get("verifier", {}).get("binary_sha256") == verifier_digest, "verification report verifier digest mismatch")
     _require(report.get("policy", {}).get("sha256") == verifier_policy_digest, "verification report policy digest mismatch")
+    _require(report.get("verifier", {}).get("version") == report.get("verifier", {}).get("expected_version"), "verification report verifier version is not the approved version")
 
     artifacts = report.get("artifacts")
     _require(isinstance(artifacts, dict), "verification report artifact evidence is missing")
@@ -133,7 +145,6 @@ def promote_and_install(
 
     journal.transition(payload["promotion_id"], "STAGING_CREATED")
     try:
-        verify_manifest(staging_path, manifest) if staging_path.exists() else None
         safe_extract_release(archive_path, staging_path, manifest)
         journal.transition(payload["promotion_id"], "ARTIFACTS_VERIFIED")
         installed_path = install_release(staging_path, releases_root, payload["release_id"])
