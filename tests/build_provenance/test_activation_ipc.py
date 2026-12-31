@@ -307,3 +307,25 @@ def test_activation_socket_directory_is_reowned_by_root_before_permissions(
     finally:
         server.close()
         journal.close()
+
+
+def test_activation_ipc_fails_closed_on_tampered_journal_chain(tmp_path: Path) -> None:
+    journal, payload, digest = _accepted_operation(tmp_path / "journal.db")
+    journal.connection.execute("DROP TRIGGER promotion_events_no_update")
+    journal.connection.execute(
+        "UPDATE promotion_events SET event_type='ACTIVE' WHERE event_id=1"
+    )
+    backend = FakeBackend()
+    server = UnixActivationServer(
+        socket_path=tmp_path / "run" / "supervisor.sock",
+        allowed_uids={__import__("os").getuid()},
+        journal=journal,
+        backend=backend,
+    )
+    server.bind()
+    response = _send(server, _request(payload, digest))
+    assert response == {"status": "recovery_required", "error_code": "JOURNAL_CHAIN_INVALID"}
+    assert backend.current == "release-old"
+    assert journal.operation(payload["promotion_id"])["state"] == "ACCEPTED"
+    server.close()
+    journal.close()
