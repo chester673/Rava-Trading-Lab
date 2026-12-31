@@ -31,7 +31,7 @@ def test_systemd_backend_switches_active_pointer_atomically_and_checks_health(tm
         active_root=active,
         releases_root=releases,
         command_runner=_runner(calls),
-        health_probe=lambda url, timeout: {"status": "ok"},
+        health_probe=lambda url, timeout: {"status": "ok", "release_id": "release-b"},
     )
     assert backend.current_release_id() is None
     backend.switch_active("release-a")
@@ -45,6 +45,26 @@ def test_systemd_backend_switches_active_pointer_atomically_and_checks_health(tm
     assert calls[0][0] == ["/usr/bin/systemctl", "stop", "rava-backend.service"]
     assert calls[1][0] == ["/usr/bin/systemctl", "start", "rava-backend.service"]
     assert not list(active.glob(".current.*.tmp"))
+
+
+def test_systemd_backend_rejects_generic_health_without_release_identity(tmp_path: Path) -> None:
+    active = tmp_path / "active"
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    (releases / "release-a").mkdir()
+    clock_values = iter([0.0, 31.0])
+    backend = LinuxSystemdBackend(
+        active_root=active,
+        releases_root=releases,
+        command_runner=_runner([]),
+        health_probe=lambda url, timeout: {"status": "ok"},
+        monotonic=lambda: next(clock_values),
+        sleep=lambda delay: None,
+    )
+    backend.switch_active("release-a")
+    result = backend.health_check("release-a")
+    assert result["healthy"] is False
+    assert result["release_id"] == "release-a"
 
 
 def test_systemd_backend_rejects_release_symlink_escape_and_invalid_pointer(tmp_path: Path) -> None:
