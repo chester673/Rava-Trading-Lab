@@ -185,6 +185,10 @@ def run_preflight(
         _check(checks, "config.schema", "FAIL", f"Supervisor configuration is invalid: {exc}")
         return _report(checks)
     _check(checks, "config.schema", "PASS", "Supervisor configuration passed strict schema validation")
+    if config["unit_name"] == BACKEND_UNIT:
+        _check(checks, "config.unit_name", "PASS", "configured backend unit matches the protected backend service")
+    else:
+        _check(checks, "config.unit_name", "FAIL", f"configured unit_name must be {BACKEND_UNIT}")
 
     if root == Path("/"):
         try:
@@ -330,6 +334,22 @@ def run_preflight(
         _check(checks, "account.runtime", "PASS", "rava-runtime account and group match configured identity GID")
     except (KeyError, LookupError, OSError, AttributeError, ValueError) as exc:
         _check(checks, "account.runtime", "FAIL", f"runtime account/group validation failed: {exc}")
+
+    try:
+        backend_env = _host_path("/etc/rava/backend.env", root)
+        env_ok, env_message, env_meta = _inspect_path(backend_env, expect="file")
+        if not env_ok and "does not exist" in env_message:
+            _check(checks, "path.backend_env", "WARN", "optional backend environment file is absent", path=str(backend_env))
+        elif not env_ok:
+            _check(checks, "path.backend_env", "FAIL", env_message, path=str(backend_env))
+        elif runtime_group is None or env_meta is None:
+            _check(checks, "path.backend_env", "FAIL", "runtime group must resolve before validating backend environment file", path=str(backend_env))
+        elif env_meta.st_uid != 0 or env_meta.st_gid != runtime_group.gr_gid or stat.S_IMODE(env_meta.st_mode) != 0o640:
+            _check(checks, "path.backend_env", "FAIL", f"backend environment file must be root:{runtime_group.gr_gid} mode 0640; found {env_meta.st_uid}:{env_meta.st_gid} mode {stat.S_IMODE(env_meta.st_mode):04o}", path=str(backend_env))
+        else:
+            _check(checks, "path.backend_env", "PASS", "backend environment file ownership and mode are safe", path=str(backend_env))
+    except ValueError as exc:
+        _check(checks, "path.backend_env", "FAIL", str(exc))
 
     try:
         backend_data = _host_path("/var/lib/rava/data", root)
@@ -485,10 +505,43 @@ def run_preflight(
         backend = units["backend"]
         supervisor = units["supervisor"]
         env_files = _values(backend, "Service", "EnvironmentFile")
-        if config["identity_env_path"] in env_files:
-            _check(checks, "unit.identity_binding", "PASS", "backend EnvironmentFile matches identity_env_path")
+        allowed_env_files = {"-/etc/rava/backend.env", config["identity_env_path"]}
+        if (
+            env_files
+            and env_files[-1] == config["identity_env_path"]
+            and env_files.count(config["identity_env_path"]) == 1
+            and all(item in allowed_env_files for item in env_files)
+        ):
+            _check(checks, "unit.identity_binding", "PASS", "trusted runtime identity EnvironmentFile is loaded last")
         else:
-            _check(checks, "unit.identity_binding", "FAIL", "backend EnvironmentFile does not match identity_env_path")
+            _check(checks, "unit.identity_binding", "FAIL", "trusted identity_env_path must be the final and only required backend EnvironmentFile")
+        
+        backend_binding_bad = []
+        if _values(backend, "Service", "WorkingDirectory") != ["/var/lib/rava/active/current"]:
+            backend_binding_bad.append("backend WorkingDirectory must be /var/lib/rava/active/current")
+        if _values(backend, "Service", "ExecStart") != ["/usr/local/lib/rava/run_active_backend.py"]:
+            backend_binding_bad.append("backend ExecStart must use the trusted active-release launcher")
+        if _values(backend, "Service", "Environment") != ["RAVA_DB_PATH=/var/lib/rava/data/rava.sqlite3"]:
+            backend_binding_bad.append("backend RAVA_DB_PATH must remain under the private data directory")
+        _check(checks, "unit.backend_binding", "FAIL" if backend_binding_bad else "PASS",
+               "; ".join(backend_binding_bad) if backend_binding_bad else "backend launcher, working directory and database path are bound to the approved layout")
+
+        expected_config_path = Path(config_path).absolute()
+        if root != Path("/"):
+            try:
+                expected_config_path = Path("/") / expected_config_path.relative_to(root).as_posix()
+            except ValueError:
+                expected_config_path = Path("/__invalid_config_path__")
+        expected_supervisor_exec = (
+            f"/usr/bin/python3 -m scripts.release.supervisor_service --config {expected_config_path}"
+        )
+        supervisor_binding_bad = []
+        if _values(supervisor, "Service", "WorkingDirectory") != ["/usr/local/lib/rava"]:
+            supervisor_binding_bad.append("Supervisor WorkingDirectory must be /usr/local/lib/rava")
+        if _values(supervisor, "Service", "ExecStart") != [expected_supervisor_exec]:
+            supervisor_binding_bad.append("Supervisor ExecStart must load the exact preflighted config path")
+        _check(checks, "unit.supervisor_binding", "FAIL" if supervisor_binding_bad else "PASS",
+               "; ".join(supervisor_binding_bad) if supervisor_binding_bad else "Supervisor launcher is bound to the preflighted configuration path")
 
         backend_required = {
             "User": "rava-runtime",
