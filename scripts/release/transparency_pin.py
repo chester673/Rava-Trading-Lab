@@ -114,6 +114,15 @@ class TransparencyPinStore:
     def _initialize(self) -> None:
         connection = self._connect()
         try:
+            application_id = connection.execute("PRAGMA application_id").fetchone()[0]
+            if application_id not in (0, _APPLICATION_ID):
+                raise TransparencyPinError("database belongs to another application")
+            if application_id == 0:
+                existing_tables = connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+                if existing_tables:
+                    raise TransparencyPinError("refusing to initialize a non-empty foreign database")
             connection.execute("PRAGMA journal_mode=DELETE")
             connection.execute("BEGIN IMMEDIATE")
             application_id = connection.execute("PRAGMA application_id").fetchone()[0]
