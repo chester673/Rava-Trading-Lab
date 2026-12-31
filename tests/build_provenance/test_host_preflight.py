@@ -337,3 +337,53 @@ def test_preflight_does_not_treat_systemctl_errors_as_disabled_units(
     backend_enabled = next(check for check in report["checks"] if check["id"] == "systemd.backend_enabled")
     assert backend_enabled["status"] == "WARN"
 
+def test_preflight_rejects_unsafe_backend_data_directory(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config_path = _write_config(root)
+    data_dir = root / "var/lib/rava/data"
+    data_dir.mkdir(parents=True)
+    data_dir.chmod(0o777)
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    data_check = next(check for check in report["checks"] if check["id"] == "path.backend_data")
+    assert data_check["status"] == "FAIL"
+
+
+def test_preflight_rejects_indirect_backend_enablement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.release.host_preflight as preflight_module
+
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    monkeypatch.setattr(preflight_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def runner(args, **kwargs):
+        if args[1:] == ["--version"]:
+            return subprocess.CompletedProcess(args, 0, stdout="systemd 255\n", stderr="")
+        if args[1:] == ["is-enabled", "rava-backend.service"]:
+            return subprocess.CompletedProcess(args, 0, stdout="indirect\n", stderr="")
+        if args[1:] == ["is-enabled", "rava-supervisor.service"]:
+            return subprocess.CompletedProcess(args, 1, stdout="disabled\n", stderr="")
+        if args[1] == "verify":
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        raise AssertionError(f"unexpected command: {args}")
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    backend_enabled = next(check for check in report["checks"] if check["id"] == "systemd.backend_enabled")
+    assert backend_enabled["status"] == "FAIL"
+
