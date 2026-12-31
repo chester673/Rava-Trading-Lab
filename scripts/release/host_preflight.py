@@ -340,10 +340,15 @@ def run_preflight(
         }
         supervisor_bad = [f"{key}={value}" for key, value in supervisor_required.items()
                           if _values(supervisor, "Service", key) != [value]]
-        if not {" /var/lib/rava/active", "/var/lib/rava/state", "/var/lib/rava/runtime-identity", "/run/rava"}.issubset(
-            {" " + item for value in _values(supervisor, "Service", "ReadWritePaths") for item in value.split()}
-        ):
-            supervisor_bad.append("Supervisor ReadWritePaths is missing a required writable path")
+        supervisor_writable = {item for value in _values(supervisor, "Service", "ReadWritePaths") for item in value.split()}
+        required_supervisor_writable = {
+            config["active_root"],
+            str(Path(config["journal_path"]).parent),
+            str(Path(config["identity_env_path"]).parent),
+            str(Path(config["socket_path"]).parent),
+        }
+        if supervisor_writable != required_supervisor_writable:
+            supervisor_bad.append("Supervisor ReadWritePaths must exactly match the configured activation/state directories")
         if "rava-backend.service" not in _values(supervisor, "Unit", "Before"):
             supervisor_bad.append("Supervisor must start before the backend unit")
         if "multi-user.target" not in _values(supervisor, "Install", "WantedBy"):
