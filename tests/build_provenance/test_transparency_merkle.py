@@ -693,7 +693,9 @@ def test_pin_lock_serializes_protected_operation_against_separate_process(tmp_pa
 
     release_callback.set()
     gate.join(timeout=5)
-    child.join(timeout=5)
+    # SQLite's configured busy_timeout is 10 seconds; allow the blocked
+    # writer to resume after the protected transaction releases its lock.
+    child.join(timeout=15)
     assert not gate.is_alive()
     assert not child.is_alive()
     assert gate_errors == []
