@@ -375,7 +375,11 @@ class PromotionJournal:
         return row["event_digest"] if row is not None else None
 
     def verify_event_chain(self) -> bool:
+        """Verify the hash chain and every mutable SQLite projection it authenticates."""
         previous: str | None = None
+        accepted: dict[str, dict[str, Any]] = {}
+        projected_states: dict[str, str] = {}
+        activation_requests: dict[str, list[dict[str, Any]]] = {}
         rows = self.connection.execute(
             """SELECT promotion_id, event_type, recorded_at_utc, event_payload,
                       previous_event_digest, event_digest
@@ -410,5 +414,87 @@ class PromotionJournal:
             digest = row["event_digest"]
             if not isinstance(digest, str) or canonical_sha256(payload) != digest:
                 return False
+
+            promotion_id = payload["promotion_id"]
+            event_type = payload["event_type"]
+            details = payload["details"]
+            if event_type == "PROMOTION_ACCEPTED":
+                if promotion_id in accepted or set(details) != {
+                    "envelope_digest", "sequence", "release_id", "target_key",
+                }:
+                    return False
+                accepted[promotion_id] = details
+                projected_states[promotion_id] = "ACCEPTED"
+            elif event_type in TRANSITIONS:
+                current_state = projected_states.get(promotion_id)
+                if current_state is None or event_type not in TRANSITIONS[current_state]:
+                    return False
+                projected_states[promotion_id] = event_type
+                if event_type == "ACTIVATION_REQUESTED":
+                    activation_requests.setdefault(promotion_id, []).append(details)
+            elif event_type == "ACTIVATION_NONCE_CLAIMED":
+                if promotion_id not in projected_states:
+                    return False
+            else:
+                return False
             previous = digest
+
+        operations = self.connection.execute(
+            """SELECT promotion_id, envelope_digest, sequence, target_key,
+                      release_id, state
+               FROM promotion_operations ORDER BY target_key, sequence"""
+        ).fetchall()
+        if len(operations) != len(accepted) or set(projected_states) != set(accepted):
+            return False
+
+        operations_by_target: dict[str, list[sqlite3.Row]] = {}
+        for operation in operations:
+            promotion_id = operation["promotion_id"]
+            event_details = accepted.get(promotion_id)
+            if event_details is None:
+                return False
+            if (
+                event_details["envelope_digest"] != operation["envelope_digest"]
+                or event_details["sequence"] != operation["sequence"]
+                or event_details["release_id"] != operation["release_id"]
+                or event_details["target_key"] != operation["target_key"]
+                or projected_states.get(promotion_id) != operation["state"]
+            ):
+                return False
+            operations_by_target.setdefault(operation["target_key"], []).append(operation)
+
+        heads = self.connection.execute(
+            """SELECT target_key, last_sequence, last_envelope_digest, active_release_id
+               FROM promotion_heads"""
+        ).fetchall()
+        if len(heads) != len(operations_by_target):
+            return False
+        heads_by_target = {head["target_key"]: head for head in heads}
+        if len(heads_by_target) != len(heads):
+            return False
+        for target_key, target_operations in operations_by_target.items():
+            head = heads_by_target.get(target_key)
+            if head is None:
+                return False
+            latest = max(target_operations, key=lambda item: item["sequence"])
+            if (
+                head["last_sequence"] != latest["sequence"]
+                or head["last_envelope_digest"] != latest["envelope_digest"]
+            ):
+                return False
+            expected_active_release: str | None = None
+            for operation in sorted(target_operations, key=lambda item: item["sequence"]):
+                state = projected_states[operation["promotion_id"]]
+                if state == "ACTIVE":
+                    expected_active_release = operation["release_id"]
+                elif state == "ROLLBACK_COMPLETED":
+                    requests = activation_requests.get(operation["promotion_id"], [])
+                    if len(requests) != 1:
+                        return False
+                    previous_release = requests[0].get("expected_previous_release_id")
+                    if not isinstance(previous_release, str) or not previous_release:
+                        return False
+                    expected_active_release = previous_release
+            if head["active_release_id"] != expected_active_release:
+                return False
         return True
