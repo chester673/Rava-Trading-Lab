@@ -682,7 +682,7 @@ def run_preflight(
             "Restart": "on-failure",
             "RestartSec": "2",
             "KillSignal": "SIGTERM",
-            "TimeoutStopSec": "90s",
+            "TimeoutStopSec": "300s",
             "UMask": "0077",
             "NoNewPrivileges": "true",
             "PrivateTmp": "true",
