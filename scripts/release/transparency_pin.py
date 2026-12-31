@@ -43,6 +43,8 @@ class TransparencyPinStore:
         path = Path(database_path)
         if not path.is_absolute():
             raise TransparencyPinError("transparency pin database path must be absolute")
+        if ".." in path.parts:
+            raise TransparencyPinError("parent traversal is forbidden in the transparency pin path")
         if not isinstance(expected_log_id, str) or not expected_log_id or len(expected_log_id) > 128:
             raise TransparencyPinError("expected transparency log ID is invalid")
         self.path = path
@@ -70,6 +72,8 @@ class TransparencyPinStore:
                     raise TransparencyPinError("transparency pin database must not be group/world writable")
             elif not stat.S_ISDIR(info.st_mode):
                 raise TransparencyPinError("transparency pin parent components must be directories")
+            elif component == self.path.parent and info.st_mode & 0o022:
+                raise TransparencyPinError("transparency pin parent directory must not be group/world writable")
 
     def _connect(self) -> sqlite3.Connection:
         self._validate_path(allow_missing_file=True)
