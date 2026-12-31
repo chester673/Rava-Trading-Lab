@@ -196,11 +196,20 @@ class UnixActivationServer:
         if state == "RECOVERY_REQUIRED":
             return {"status": "recovery_required", "promotion_id": promotion_id}
 
+        # Validate all state-specific request bindings before mutating the
+        # append-only nonce journal. A rejected request must have no side effects.
+        if state in {"ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVATION_FAILED"}:
+            self._check_recovery_expectation(promotion_id, request["expected_previous_release_id"])
+        elif state == "RUNTIME_VALIDATED":
+            if self.backend.current_release_id() != request["expected_previous_release_id"]:
+                raise ValueError("active release changed since the activation request was prepared")
+        else:
+            raise ValueError(f"promotion is not ready for activation: {state}")
+
         self.journal.claim_activation_nonce(
             request["nonce"], promotion_id, request["envelope_digest"]
         )
         if state == "ACTIVATION_REQUESTED":
-            self._check_recovery_expectation(promotion_id, request["expected_previous_release_id"])
             self.journal.transition(promotion_id, "ACTIVATING", details={"recovered_request": True})
             try:
                 outcome = reconcile_interrupted_activation(self.journal, promotion_id, self.backend)
@@ -208,21 +217,17 @@ class UnixActivationServer:
                 return {"status": "recovery_required", "promotion_id": promotion_id}
             return {"status": outcome, "promotion_id": promotion_id}
         if state == "ACTIVATING":
-            self._check_recovery_expectation(promotion_id, request["expected_previous_release_id"])
             try:
                 outcome = reconcile_interrupted_activation(self.journal, promotion_id, self.backend)
             except RecoveryRequired:
                 return {"status": "recovery_required", "promotion_id": promotion_id}
             return {"status": outcome, "promotion_id": promotion_id}
         if state == "ACTIVATION_FAILED":
-            self._check_recovery_expectation(promotion_id, request["expected_previous_release_id"])
             try:
                 outcome = reconcile_failed_activation(self.journal, promotion_id, self.backend)
             except RecoveryRequired:
                 return {"status": "recovery_required", "promotion_id": promotion_id}
             return {"status": outcome, "promotion_id": promotion_id}
-        if state != "RUNTIME_VALIDATED":
-            raise ValueError(f"promotion is not ready for activation: {state}")
         result = activate_runtime(
             self.journal,
             promotion_id,
