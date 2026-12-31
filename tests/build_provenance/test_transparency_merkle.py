@@ -300,7 +300,7 @@ def _signed_head(private_key, tree_size: int, root: bytes, *, timestamp="2026-12
         "sth_timestamp_utc": timestamp,
     }
     signature = private_key.sign(
-        b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00" + canonicalize(document)
+        b"RAVA-TRANSPARENCY-TREE-HEAD-V1\x00" + canonicalize(document)
     )
     return verify_signed_tree_head(
         document, signature,
