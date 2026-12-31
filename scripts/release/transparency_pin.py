@@ -114,6 +114,11 @@ class TransparencyPinStore:
     def _initialize(self) -> None:
         connection = self._connect()
         try:
+            # Acquire the writer reservation before inspecting or initializing
+            # schema state. Reissuing journal_mode=DELETE on every open attempts
+            # a journal-mode write and can fail with SQLITE_BUSY while another
+            # process holds run_if_current's transaction, despite busy_timeout.
+            connection.execute("BEGIN IMMEDIATE")
             application_id = connection.execute("PRAGMA application_id").fetchone()[0]
             if application_id not in (0, _APPLICATION_ID):
                 raise TransparencyPinError("database belongs to another application")
@@ -123,10 +128,9 @@ class TransparencyPinStore:
                 ).fetchall()
                 if existing_tables:
                     raise TransparencyPinError("refusing to initialize a non-empty foreign database")
-            journal_mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+            journal_mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
             if journal_mode.lower() != "delete":
                 raise TransparencyPinError("transparency pin database requires SQLite DELETE journal mode")
-            connection.execute("BEGIN IMMEDIATE")
             application_id = connection.execute("PRAGMA application_id").fetchone()[0]
             if application_id not in (0, _APPLICATION_ID):
                 raise TransparencyPinError("database belongs to another application")
