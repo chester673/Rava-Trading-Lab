@@ -274,12 +274,51 @@ def test_end_to_end_promotion_rejects_stale_online_report(tmp_path: Path) -> Non
         assert journal.operation(data["payload"]["promotion_id"]) is None
 
 
+@pytest.mark.parametrize("crash_state", ["STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED"])
+def test_interrupted_install_resumes_from_verified_filesystem_state(tmp_path: Path, crash_state: str) -> None:
+    data = _fixture(tmp_path / crash_state.lower())
+    data.pop("operator_private")
+    staging = tmp_path / "staging" / "candidate"
+    releases = tmp_path / "releases"
+    with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
+        digest = envelope_digest(data["payload"], data["signature"])
+        journal.accept(data["payload"], digest)
+        journal.transition(data["payload"]["promotion_id"], "STAGING_CREATED")
+        if crash_state in {"ARTIFACTS_VERIFIED", "FILES_INSTALLED"}:
+            from scripts.release.installer import safe_extract_release
+            manifest = json.loads(data["manifest_path"].read_text(encoding="utf-8"))
+            safe_extract_release(data["archive_path"], staging, manifest)
+            journal.transition(data["payload"]["promotion_id"], "ARTIFACTS_VERIFIED")
+        if crash_state == "FILES_INSTALLED":
+            from scripts.release.installer import install_release
+            install_release(staging, releases, data["payload"]["release_id"])
+            journal.transition(data["payload"]["promotion_id"], "FILES_INSTALLED")
+        elif crash_state == "STAGING_CREATED":
+            staging.mkdir(parents=True)
+            (staging / "partial").write_text("untrusted partial extraction", encoding="utf-8")
+
+        result = promote_and_install(
+            **data,
+            journal=journal,
+            staging_path=staging,
+            releases_root=releases,
+            runtime_validator=lambda path: {"valid": True, "release_id": path.name},
+        )
+        assert result.status == "runtime_validated"
+        assert journal.operation(data["payload"]["promotion_id"])["state"] == "RUNTIME_VALIDATED"
+        assert (releases / data["payload"]["release_id"] / "app.py").is_file()
+
+
 def test_existing_deployment_requires_external_anti_rollback_checkpoint(tmp_path: Path) -> None:
     data = _fixture(tmp_path / "existing")
     data.pop("operator_private")
     digest = envelope_digest(data["payload"], data["signature"])
     with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
         journal.accept(data["payload"], digest)
+        promotion_id = data["payload"]["promotion_id"]
+        for state in ("STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED",
+                      "RUNTIME_VALIDATED", "ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVE"):
+            journal.transition(promotion_id, state)
         with pytest.raises(ValueError, match="externally signed anti-rollback checkpoint"):
             promote_and_install(
                 **data,
