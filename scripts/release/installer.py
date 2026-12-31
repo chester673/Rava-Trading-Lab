@@ -137,6 +137,7 @@ def safe_extract_release(
         actual_digest = verify_manifest(staging_path, manifest)
         directories = [staging_path, *(path for path in staging_path.rglob("*") if path.is_dir())]
         for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+            os.chmod(directory, 0o555, follow_symlinks=False)
             _fsync_directory(directory)
         return actual_digest
     except BaseException:
