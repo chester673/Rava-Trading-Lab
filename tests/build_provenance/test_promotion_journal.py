@@ -78,7 +78,7 @@ def test_journal_rejects_promotion_id_conflict_and_sequence_replay(tmp_path: Pat
         with pytest.raises(PromotionConflict, match="promotion_id"):
             journal.accept(altered, "f" * 64)
         replay = _payload(sequence=1)
-        with pytest.raises(PromotionConflict, match="first promotion"):
+        with pytest.raises(PromotionConflict, match="replay or rollback"):
             journal.accept(replay, _signed(replay))
 
 
