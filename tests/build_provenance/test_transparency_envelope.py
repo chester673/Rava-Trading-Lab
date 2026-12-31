@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts.release.canonical_json import canonicalize
+from scripts.release.canonical_json import canonicalize, sha256_hex
 from scripts.release.checkpoint import DOMAIN as CHECKPOINT_DOMAIN
 from scripts.release.transparency import (
     checkpoint_record_leaf_hash,
@@ -94,19 +94,6 @@ def _envelope(payload, checkpoint_signature, tree_document, tree_signature, *,
     }).encode("utf-8")
 
 
-def _verify(data: bytes, store: TransparencyPinStore, checkpoint_public: bytes):
-    return verify_transparency_envelope(
-        data,
-        checkpoint_anchor_public_key_pem=checkpoint_public,
-        expected_target_key=_TARGET,
-        minimum_trust_epoch=2,
-        log_public_key_pem=store_log_public_key,
-        expected_log_id="rava-test-log",
-        pin_store=store,
-        now_utc=_NOW,
-    )
-
-
 def test_transparency_envelope_verifies_checkpoint_inclusion_and_pinned_head(tmp_path: Path):
     global store_log_public_key
     log_private = Ed25519PrivateKey.generate()
@@ -116,7 +103,7 @@ def test_transparency_envelope_verifies_checkpoint_inclusion_and_pinned_head(tmp
         payload=payload,
         signature=checkpoint_signature,
         target_key=_TARGET,
-        record_digest=__import__("scripts.release.canonical_json", fromlist=["sha256_hex"]).sha256_hex(
+        record_digest=sha256_hex(
             CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature
         ),
     )
@@ -183,7 +170,7 @@ def test_stale_checkpoint_cannot_reconcile_but_valid_head_advances_pin(tmp_path:
             CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature
         ),
     )
-    old_document, _old_signature, old_verified = _tree_head(log_private, 1, old_leaf)
+    _old_document, _old_signature, old_verified = _tree_head(log_private, 1, old_leaf)
     new_root = merkle_node_hash(old_leaf, stale_leaf)
     new_document, new_signature, _new_verified = _tree_head(log_private, 2, new_root)
     store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
