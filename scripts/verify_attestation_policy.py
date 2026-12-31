@@ -32,6 +32,54 @@ EXPECTED_ARTIFACTS = {
     "requirements-py312-runtime.lock",
 }
 
+POLICY_ID = "rava-build-provenance"
+POLICY_VERSION = "1.0.0"
+EXPECTED_GH_CLI_VERSION = "2.108.0"
+
+
+def _canonical_sha256(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _gh_cli_version() -> str:
+    completed = subprocess.run(["gh", "version"], check=True, capture_output=True, text=True)
+    match = re.match(r"^gh version ([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)", completed.stdout)
+    if match is None:
+        raise ValueError("could not determine the GitHub CLI version")
+    version = match.group(1)
+    if version != EXPECTED_GH_CLI_VERSION:
+        raise ValueError(f"GitHub CLI version mismatch: expected {EXPECTED_GH_CLI_VERSION}, got {version}")
+    return version
+
+
+def _verification_evidence(verification: list[dict[str, Any]], artifact_name: str) -> list[dict[str, Any]]:
+    evidence: dict[str, dict[str, Any]] = {}
+    for entry in verification:
+        result = entry.get("verificationResult") if isinstance(entry, dict) else None
+        if not isinstance(result, dict):
+            raise ValueError("verification evidence result is missing")
+        signature = result.get("signature")
+        certificate = signature.get("certificate") if isinstance(signature, dict) else None
+        timestamps = result.get("verifiedTimestamps")
+        if not isinstance(certificate, dict) or not isinstance(timestamps, list) or not timestamps:
+            raise ValueError("certificate or transparency timestamp evidence is missing")
+        certificate_digest = _canonical_sha256(certificate)
+        timestamp_records = []
+        for timestamp in timestamps:
+            if not isinstance(timestamp, dict):
+                raise ValueError("verified timestamp evidence record is malformed")
+            timestamp_records.append({
+                "evidence_sha256": _canonical_sha256(timestamp),
+                "record": timestamp,
+            })
+        evidence[certificate_digest] = {
+            "certificate_sha256": certificate_digest,
+            "certificate_issuer": certificate.get("issuer"),
+            "verified_timestamps": sorted(timestamp_records, key=lambda item: item["evidence_sha256"]),
+        }
+    return [{"artifact": artifact_name, **evidence[key]} for key in sorted(evidence)]
+
 
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -238,10 +286,13 @@ def _run_verification(
     return json.loads(completed.stdout)
 
 
-def _trusted_root_metadata(path: Path) -> dict[str, Any]:
+def _trusted_root_metadata(path: Path, now: datetime | None = None) -> dict[str, Any]:
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not lines:
         raise ValueError("trusted root file is empty")
+    checked_at = now or datetime.now(timezone.utc)
+    if checked_at.tzinfo is None:
+        raise ValueError("trusted root freshness check requires a timezone-aware clock")
     versions: list[dict[str, Any]] = []
     for line in lines:
         document = json.loads(line)
@@ -256,15 +307,33 @@ def _trusted_root_metadata(path: Path) -> dict[str, Any]:
             else None
         )
         root_version = signed.get("version") if isinstance(signed, dict) else None
+        expires_raw = signed.get("expires") if isinstance(signed, dict) else None
         if root_version is None and format_version is None:
             raise ValueError("trusted root version metadata is not present")
+        if not isinstance(expires_raw, str):
+            raise ValueError("trusted root TUF expiry metadata is missing")
+        try:
+            expires = datetime.fromisoformat(expires_raw.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("trusted root TUF expiry metadata is malformed") from exc
+        if expires.tzinfo is None:
+            raise ValueError("trusted root TUF expiry must include a timezone")
+        expires = expires.astimezone(timezone.utc)
+        if expires <= checked_at.astimezone(timezone.utc):
+            raise ValueError("trusted root TUF metadata is expired; offline verification is rejected")
         versions.append({
             "version": root_version if root_version is not None else f"format:{format_version}",
             "format_media_type": media_type,
             "tuf_root_version": root_version,
+            "expires_at_utc": expires.isoformat(),
         })
-    return {"versions": versions, "sha256": _sha256(path)}
-
+    return {
+        "versions": versions,
+        "sha256": _sha256(path),
+        "checked_at_utc": checked_at.astimezone(timezone.utc).isoformat(),
+        "freshness_policy": "every included TUF root metadata record must be unexpired at verification time",
+        "freshness_status": "unexpired_snapshot",
+    }
 
 def verify_artifacts(
     source_archive: Path,
@@ -286,28 +355,45 @@ def verify_artifacts(
     if mode == "online" and (bundle is not None or trusted_root is not None):
         raise ValueError("online verification must obtain attestations and roots from GitHub/Sigstore")
 
-    for artifact in artifacts.values():
+    gh_version = _gh_cli_version()
+    verification_outputs: dict[str, list[dict[str, Any]]] = {}
+    for name, artifact in artifacts.items():
         verification = _run_verification(artifact, bundle, trusted_root, source_commit)
         validate_verification_json(verification, artifacts, source_commit)
+        verification_outputs[name] = verification
 
+    verified_at = datetime.now(timezone.utc).isoformat()
     report: dict[str, Any] = {
-        "verification_status": "verified",
+        "verification_status": "verified" if mode == "online" else "verified_offline_snapshot",
         "verification_mode": mode,
+        "report_schema": "rava.attestation-verification-report/v1",
+        "policy": {"id": POLICY_ID, "version": POLICY_VERSION},
+        "verifier": {
+            "name": "GitHub CLI gh attestation verify",
+            "version": gh_version,
+            "expected_version": EXPECTED_GH_CLI_VERSION,
+        },
         "repository": REPOSITORY,
         "repository_id": REPOSITORY_ID,
         "source_commit": source_commit,
         "source_ref": SOURCE_REF,
         "workflow": WORKFLOW_PATH,
         "workflow_trigger": TRIGGER,
-        "verified_at_utc": datetime.now(timezone.utc).isoformat(),
+        "verified_at_utc": verified_at,
+        "verification_evidence": [
+            item
+            for name, output in verification_outputs.items()
+            for item in _verification_evidence(output, name)
+        ],
         "artifacts": {name: {"sha256": _sha256(path)} for name, path in artifacts.items()},
     }
     if trusted_root is not None:
         report["trusted_root"] = _trusted_root_metadata(trusted_root)
         report["offline_trust_limitation"] = (
-            "This verification uses the recorded Trusted Root snapshot. It cannot "
-            "detect revocations or trust-root updates published after this snapshot; "
-            "refresh the root and repeat online verification for current status."
+            "This is cryptographic verification against the recorded, unexpired "
+            "Trusted Root snapshot only. Offline mode cannot detect a newer root, "
+            "post-snapshot revocation, or repository rename/reassignment; this status "
+            "is historical snapshot evidence and is never equivalent to online verified."
         )
     report["report_trust"] = (
         "This report is a CI verification record, not an independently attested subject "
