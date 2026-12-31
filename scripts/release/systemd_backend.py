@@ -50,7 +50,8 @@ class LinuxSystemdBackend:
         health_url: str = "http://127.0.0.1:8000/health",
         manifest_store_root: Path | None = None,
         identity_env_path: Path = Path("/etc/rava/runtime.env"),
-        identity_gid: int | None = None,
+        identity_gid: int,
+        ownership_setter: Callable[[str | bytes | os.PathLike[str] | os.PathLike[bytes], int, int], None] = os.chown,
         command_runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
         health_probe: Callable[[str, float], dict[str, Any] | None] = _http_health_probe,
         monotonic: Callable[[], float] = time.monotonic,
@@ -66,7 +67,10 @@ class LinuxSystemdBackend:
         self.health_url = health_url
         self.manifest_store_root = manifest_store_root or (active_root.parent / "manifests")
         self.identity_env_path = identity_env_path
+        if type(identity_gid) is not int or identity_gid < 0:
+            raise ValueError("runtime identity group ID is required")
         self.identity_gid = identity_gid
+        self.ownership_setter = ownership_setter
         self.command_runner = command_runner
         self.health_probe = health_probe
         self.monotonic = monotonic
@@ -100,6 +104,8 @@ class LinuxSystemdBackend:
         parent.mkdir(parents=True, exist_ok=True, mode=0o750)
         if parent.is_symlink() or self.identity_env_path.is_symlink():
             raise ValueError("runtime identity environment path must not be a symlink")
+        self.ownership_setter(parent, 0, self.identity_gid)
+        os.chmod(parent, 0o750)
         content = (
             f'RAVA_RELEASE_ID="{identity["release_id"]}"\n'
             f'RAVA_SOURCE_COMMIT="{identity["source_commit"]}"\n'
@@ -111,8 +117,7 @@ class LinuxSystemdBackend:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.chmod(temporary, 0o640)
-            if self.identity_gid is not None:
-                os.chown(temporary, -1, self.identity_gid)
+            self.ownership_setter(temporary, 0, self.identity_gid)
             os.replace(temporary, self.identity_env_path)
             _fsync_directory(parent)
         except BaseException:
