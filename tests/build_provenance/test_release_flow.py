@@ -161,8 +161,8 @@ def _fixture(root: Path, status: str = "verified_online"):
             "requirements-py312-runtime.lock": {"sha256": _sha(runtime_lock)},
         },
         "verification_evidence": [
-            {"artifact": "rava-backend-source.tar.gz", "certificate_identity_sha256": "a" * 64, "verified_timestamps": [{"evidence_id": "b" * 64}]},
-            {"artifact": "requirements-py312-runtime.lock", "certificate_identity_sha256": "c" * 64, "verified_timestamps": [{"evidence_id": "d" * 64}]},
+            {"artifact": "rava-backend-source.tar.gz", "certificate_identity_sha256": "a" * 64, "certificate_identity": {"issuer": "https://token.actions.githubusercontent.com"}, "verified_timestamps": [{"evidence_id": "b" * 64}]},
+            {"artifact": "requirements-py312-runtime.lock", "certificate_identity_sha256": "c" * 64, "certificate_identity": {"issuer": "https://token.actions.githubusercontent.com"}, "verified_timestamps": [{"evidence_id": "d" * 64}]},
         ],
     }
     report_path = root / "verification-report.json"
