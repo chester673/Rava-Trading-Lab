@@ -61,7 +61,7 @@ def test_journal_acceptance_is_idempotent_and_advances_head(tmp_path: Path) -> N
     with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
         assert journal.accept(payload, digest) == "accepted"
         assert journal.accept(payload, digest) == "idempotent"
-        target_key = journal._target_key(payload)
+        target_key = journal.target_key(payload)
         head = journal.head(target_key)
         assert head["last_sequence"] == 1
         assert head["last_envelope_digest"] == digest
@@ -111,7 +111,7 @@ def test_journal_enforces_state_transitions_and_active_release(tmp_path: Path) -
             journal.transition(payload["promotion_id"], state)
         operation = journal.operation(payload["promotion_id"])
         assert operation["state"] == "ACTIVE"
-        assert journal.head(journal._target_key(payload))["active_release_id"] == payload["release_id"]
+        assert journal.head(journal.target_key(payload))["active_release_id"] == payload["release_id"]
         assert journal.verify_event_chain()
 
 
