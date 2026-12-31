@@ -33,7 +33,7 @@ RestrictRealtime=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-ReadWritePaths=/var/lib/rava /etc/rava /run/rava
+ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /etc/rava/runtime.env /run/rava
 
 [Install]
 WantedBy=multi-user.target
