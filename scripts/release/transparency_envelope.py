@@ -252,6 +252,7 @@ def require_transparency_checkpoint_allows_promotion(
     """Gate promotion using the same verified, fresh transparency checkpoint."""
     if not isinstance(verified_envelope, VerifiedTransparencyEnvelope):
         raise TransparencyEnvelopeError("a verified transparency envelope is required")
+    _assert_envelope_pin_is_current(verified_envelope)
     validate_checkpoint_freshness(
         verified_envelope.checkpoint,
         now_utc=now_utc,
