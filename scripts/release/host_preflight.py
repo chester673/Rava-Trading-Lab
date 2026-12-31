@@ -135,6 +135,21 @@ def _values(unit: dict[str, dict[str, list[str]]], section: str, key: str) -> li
     return unit.get(section, {}).get(key, [])
 
 
+def _unapproved_directives(
+    unit: dict[str, dict[str, list[str]]],
+    allowed: dict[str, set[str]],
+) -> list[str]:
+    findings = []
+    for section, directives in unit.items():
+        if section not in allowed:
+            findings.append(f"unapproved systemd section [{section}]")
+            continue
+        for key in directives:
+            if key not in allowed[section]:
+                findings.append(f"unapproved systemd directive [{section}] {key}")
+    return findings
+
+
 def _run_read_only(
     runner: Callable[..., Any],
     args: list[str],
@@ -571,14 +586,51 @@ def run_preflight(
         _check(checks, "unit.supervisor_binding", "FAIL" if supervisor_binding_bad else "PASS",
                "; ".join(supervisor_binding_bad) if supervisor_binding_bad else "Supervisor launcher is bound to the preflighted configuration path")
 
+        backend_allowed = {
+            "Unit": {"Description", "After", "Wants"},
+            "Service": {
+                "Type", "User", "Group", "WorkingDirectory", "EnvironmentFile", "Environment", "ExecStart",
+                "Restart", "RestartSec", "KillSignal", "TimeoutStopSec", "UMask", "NoNewPrivileges",
+                "PrivateTmp", "ProtectSystem", "ProtectHome", "ProtectKernelTunables", "ProtectKernelModules",
+                "ProtectControlGroups", "LockPersonality", "ProtectClock", "ProtectHostname", "ProtectProc",
+                "ProcSubset", "RestrictSUIDSGID", "RestrictRealtime", "RestrictAddressFamilies",
+                "SystemCallArchitectures", "SystemCallFilter", "ReadOnlyPaths", "ReadWritePaths",
+            },
+        }
+        backend_bad = _unapproved_directives(backend, backend_allowed)
         backend_required = {
+            "Type": "simple",
             "User": "rava-runtime",
             "Group": "rava-runtime",
+            "WorkingDirectory": "/var/lib/rava/active/current",
+            "ExecStart": "/usr/local/lib/rava/run_active_backend.py",
+            "Restart": "on-failure",
+            "RestartSec": "3",
+            "KillSignal": "SIGTERM",
+            "TimeoutStopSec": "60",
+            "UMask": "0027",
             "NoNewPrivileges": "true",
+            "PrivateTmp": "true",
             "ProtectSystem": "strict",
+            "ProtectHome": "true",
+            "ProtectKernelTunables": "true",
+            "ProtectKernelModules": "true",
+            "ProtectControlGroups": "true",
+            "LockPersonality": "true",
+            "ProtectClock": "true",
+            "ProtectHostname": "true",
+            "ProtectProc": "invisible",
+            "ProcSubset": "pid",
+            "RestrictSUIDSGID": "true",
+            "RestrictRealtime": "true",
+            "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
+            "SystemCallArchitectures": "native",
+            "SystemCallFilter": "@system-service",
         }
-        backend_bad = [f"{key}={value}" for key, value in backend_required.items()
-                       if _values(backend, "Service", key) != [value]]
+        backend_bad.extend(
+            f"{key}={value}" for key, value in backend_required.items()
+            if _values(backend, "Service", key) != [value]
+        )
         backend_writable = [item for value in _values(backend, "Service", "ReadWritePaths") for item in value.split()]
         if backend_writable != ["/var/lib/rava/data"]:
             backend_bad.append("backend ReadWritePaths must be limited to /var/lib/rava/data")
@@ -599,16 +651,53 @@ def run_preflight(
         _check(checks, "unit.backend_hardening", "PASS" if not backend_bad else "FAIL",
                "backend unit hardening matches policy" if not backend_bad else "; ".join(backend_bad))
 
+        supervisor_allowed = {
+            "Unit": {"Description", "After", "Before"},
+            "Service": {
+                "Type", "User", "Group", "WorkingDirectory", "ExecStart", "Restart", "RestartSec",
+                "KillSignal", "TimeoutStopSec", "UMask", "RuntimeDirectory", "RuntimeDirectoryMode",
+                "NoNewPrivileges", "PrivateTmp", "ProtectSystem", "ProtectHome", "ProtectKernelTunables",
+                "ProtectKernelModules", "ProtectControlGroups", "LockPersonality", "ProtectClock",
+                "ProtectHostname", "ProtectProc", "ProcSubset", "RestrictSUIDSGID", "RestrictRealtime",
+                "RestrictAddressFamilies", "SystemCallArchitectures", "SystemCallFilter", "ReadWritePaths",
+            },
+            "Install": {"WantedBy"},
+        }
+        supervisor_bad = _unapproved_directives(supervisor, supervisor_allowed)
         supervisor_required = {
+            "Type": "simple",
             "User": "root",
             "Group": "root",
+            "WorkingDirectory": "/usr/local/lib/rava",
+            "Restart": "on-failure",
+            "RestartSec": "2",
+            "KillSignal": "SIGTERM",
+            "TimeoutStopSec": "20",
+            "UMask": "0077",
             "NoNewPrivileges": "true",
+            "PrivateTmp": "true",
             "ProtectSystem": "strict",
+            "ProtectHome": "true",
+            "ProtectKernelTunables": "true",
+            "ProtectKernelModules": "true",
+            "ProtectControlGroups": "true",
+            "LockPersonality": "true",
+            "ProtectClock": "true",
+            "ProtectHostname": "true",
+            "ProtectProc": "invisible",
+            "ProcSubset": "pid",
+            "RestrictSUIDSGID": "true",
+            "RestrictRealtime": "true",
+            "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
+            "SystemCallArchitectures": "native",
+            "SystemCallFilter": "@system-service",
             "RuntimeDirectory": "rava",
             "RuntimeDirectoryMode": "0750",
         }
-        supervisor_bad = [f"{key}={value}" for key, value in supervisor_required.items()
-                          if _values(supervisor, "Service", key) != [value]]
+        supervisor_bad.extend(
+            f"{key}={value}" for key, value in supervisor_required.items()
+            if _values(supervisor, "Service", key) != [value]
+        )
         supervisor_writable = {item for value in _values(supervisor, "Service", "ReadWritePaths") for item in value.split()}
         required_supervisor_writable = {
             config["active_root"],
