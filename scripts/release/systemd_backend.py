@@ -101,8 +101,8 @@ class LinuxSystemdBackend:
         if parent.is_symlink() or self.identity_env_path.is_symlink():
             raise ValueError("runtime identity environment path must not be a symlink")
         content = (
-            f'RAVA_RELEASE_ID="{identity["release_id"]}"\\n'
-            f'RAVA_SOURCE_COMMIT="{identity["source_commit"]}"\\n'
+            f'RAVA_RELEASE_ID="{identity["release_id"]}"\n'
+            f'RAVA_SOURCE_COMMIT="{identity["source_commit"]}"\n'
         ).encode("ascii")
         descriptor, temporary = tempfile.mkstemp(prefix=".runtime-env.", suffix=".tmp", dir=parent)
         try:
@@ -182,8 +182,8 @@ class LinuxSystemdBackend:
             raise ValueError("active pointer does not identify the requested release")
         identity = self._load_release_identity(release_id)
         expected_env = (
-            f'RAVA_RELEASE_ID="{identity["release_id"]}"\\n'
-            f'RAVA_SOURCE_COMMIT="{identity["source_commit"]}"\\n'
+            f'RAVA_RELEASE_ID="{identity["release_id"]}"\n'
+            f'RAVA_SOURCE_COMMIT="{identity["source_commit"]}"\n'
         )
         if not self.identity_env_path.is_file() or self.identity_env_path.read_text(encoding="ascii") != expected_env:
             raise ValueError("systemd runtime identity environment does not match the active release")
