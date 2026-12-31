@@ -581,3 +581,122 @@ def test_pin_lock_serializes_protected_operation_against_advance(tmp_path: Path)
     assert errors == []
     assert advance_finished.is_set()
     assert store.read().tree_size == 2
+
+
+def _advance_pin_in_separate_process(
+    database_path,
+    log_public_key_pem,
+    document,
+    signature,
+    expected_log_key_sha256,
+    proof,
+    started,
+    results,
+):
+    """Child-process entry point: independently verify and attempt a pin advance."""
+    from scripts.release.transparency_pin import TransparencyPinStore
+
+    started.set()
+    try:
+        head = verify_signed_tree_head(
+            document,
+            signature,
+            log_public_key_pem,
+            expected_log_id="rava-test-log",
+            now_utc=datetime(2026, 12, 31, tzinfo=timezone.utc),
+        )
+        store = TransparencyPinStore(
+            database_path,
+            expected_log_id="rava-test-log",
+            expected_log_key_sha256=expected_log_key_sha256,
+        )
+        advanced = store.advance(head, proof)
+        results.put(("ok", advanced.tree_size))
+    except BaseException as exc:
+        results.put(("error", repr(exc)))
+
+
+def test_pin_lock_serializes_protected_operation_against_separate_process(tmp_path: Path):
+    import multiprocessing
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("POSIX fork is required for this cross-process SQLite lock test")
+
+    context = multiprocessing.get_context("fork")
+    private = Ed25519PrivateKey.generate()
+    public_pem = private.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    first_leaf = merkle_leaf_hash(b"process-locked-first")
+    second_leaf = merkle_leaf_hash(b"process-locked-second")
+    database = tmp_path / "pin-process.sqlite3"
+    fingerprint = _log_key_fingerprint(private)
+    store = __import__(
+        "scripts.release.transparency_pin", fromlist=["TransparencyPinStore"]
+    ).TransparencyPinStore(
+        database,
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=fingerprint,
+    )
+    pin = store.bootstrap(_signed_head(private, 1, first_leaf))
+
+    document = {
+        "schema": "rava.transparency-tree-head/v1",
+        "log_id": "rava-test-log",
+        "tree_size": 2,
+        "root_hash": merkle_node_hash(first_leaf, second_leaf).hex(),
+        "sth_timestamp_utc": "2026-12-31T00:00:00Z",
+    }
+    signature = private.sign(
+        b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00" + canonicalize(document)
+    )
+    proof = (second_leaf,)
+    child_started = context.Event()
+    child_results = context.Queue()
+    child = context.Process(
+        target=_advance_pin_in_separate_process,
+        args=(
+            str(database),
+            public_pem,
+            document,
+            signature,
+            fingerprint,
+            proof,
+            child_started,
+            child_results,
+        ),
+    )
+
+    callback_entered = threading.Event()
+    release_callback = threading.Event()
+    gate_errors = []
+
+    def protected_operation():
+        callback_entered.set()
+        if not release_callback.wait(timeout=5):
+            raise AssertionError("test did not release protected operation")
+
+    def run_gate():
+        try:
+            store.run_if_current(pin, protected_operation)
+        except BaseException as exc:
+            gate_errors.append(exc)
+
+    gate = threading.Thread(target=run_gate)
+    gate.start()
+    assert callback_entered.wait(timeout=5)
+    child.start()
+    assert child_started.wait(timeout=5)
+    child.join(timeout=0.25)
+    assert child.is_alive(), "separate process advanced the pin while the gate lock was held"
+
+    release_callback.set()
+    gate.join(timeout=5)
+    child.join(timeout=5)
+    assert not gate.is_alive()
+    assert not child.is_alive()
+    assert gate_errors == []
+    assert child.exitcode == 0
+    assert child_results.get(timeout=1) == ("ok", 2)
+    assert store.read().tree_size == 2
