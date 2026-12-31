@@ -434,3 +434,16 @@ def test_durable_pin_rejects_hard_link_aliases(tmp_path: Path):
     os.link(original, alias)
     with pytest.raises(TransparencyPinError, match="hard-link aliases"):
         TransparencyPinStore(alias, expected_log_id="rava-test-log")
+
+
+def test_inclusion_proof_rejects_trailing_nodes_after_tree_path_is_exhausted():
+    leaf = merkle_leaf_hash(b"single-leaf-tree")
+    extra = merkle_leaf_hash(b"attacker-controlled-extra-node")
+    forged_root = merkle_node_hash(extra, leaf)
+    assert not verify_inclusion_proof(
+        leaf_hash=leaf,
+        leaf_index=0,
+        tree_size=1,
+        proof=(extra,),
+        expected_root=forged_root,
+    )
