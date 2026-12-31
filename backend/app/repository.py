@@ -305,7 +305,7 @@ class Repository:
                     execution=context["execution"],
                     validation=context["validation"],
                 )
-                manifest["strategy"]["strategy_record_id"] = strategy_record_id
+                manifest["strategy"]["strategy_record_id"] = str(strategy_record_id)
                 connection.execute(
                     "UPDATE backtests SET manifest_json = ? WHERE id = ?",
                     (_canonical_snapshot_json(manifest), backtest_id),
