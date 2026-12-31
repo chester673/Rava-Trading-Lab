@@ -281,6 +281,7 @@ def run_preflight(
             "releases_root": _host_path(config["releases_root"], root),
             "manifest_store_root": _host_path(config["manifest_store_root"], root),
             "identity_dir": _host_path(str(Path(config["identity_env_path"]).parent), root),
+            "backend_data": _host_path("/var/lib/rava/data", root),
         }
         names = list(separated_paths)
         overlaps = []
@@ -317,6 +318,8 @@ def run_preflight(
                 )
         _check(checks, check_id, "PASS" if ok else "FAIL", message, path=str(path))
 
+    runtime_user = None
+    runtime_group = None
     try:
         runtime_user = resolver("user", "rava-runtime")
         runtime_group = resolver("group", "rava-runtime")
@@ -327,6 +330,32 @@ def run_preflight(
         _check(checks, "account.runtime", "PASS", "rava-runtime account and group match configured identity GID")
     except (KeyError, LookupError, OSError, AttributeError, ValueError) as exc:
         _check(checks, "account.runtime", "FAIL", f"runtime account/group validation failed: {exc}")
+
+    try:
+        backend_data = _host_path("/var/lib/rava/data", root)
+        data_ok, data_message, data_meta = _inspect_path(backend_data, expect="directory")
+        if not data_ok:
+            _check(checks, "path.backend_data", "FAIL", data_message, path=str(backend_data))
+        elif runtime_user is None or runtime_group is None or data_meta is None:
+            _check(checks, "path.backend_data", "FAIL", "runtime account/group must resolve before validating backend data ownership", path=str(backend_data))
+        else:
+            data_mode = stat.S_IMODE(data_meta.st_mode)
+            if (
+                data_meta.st_uid != runtime_user.pw_uid
+                or data_meta.st_gid != runtime_group.gr_gid
+                or data_mode not in (0o700, 0o750)
+            ):
+                _check(
+                    checks,
+                    "path.backend_data",
+                    "FAIL",
+                    f"backend data directory must be owned by rava-runtime:{runtime_group.gr_gid} with mode 0700 or 0750; found {data_meta.st_uid}:{data_meta.st_gid} mode {data_mode:04o}",
+                    path=str(backend_data),
+                )
+            else:
+                _check(checks, "path.backend_data", "PASS", "backend data directory is private to rava-runtime", path=str(backend_data))
+    except ValueError as exc:
+        _check(checks, "path.backend_data", "FAIL", str(exc))
 
     try:
         installer_group = resolver("group", "rava-installer")
@@ -500,8 +529,8 @@ def run_preflight(
             state = state_lines[0].strip() if state_lines else ""
             returncode = getattr(result, "returncode", 1)
             enabled_states = {"enabled", "enabled-runtime", "linked", "linked-runtime", "alias"}
-            disabled_states = {"disabled", "static", "indirect", "generated", "transient"}
-            blocked_states = {"masked", "masked-runtime", "not-found", "bad"}
+            disabled_states = {"disabled", "static"}
+            blocked_states = {"masked", "masked-runtime", "not-found", "bad", "indirect", "generated", "transient"}
             if state in blocked_states:
                 _check(checks, f"systemd.{key}_enabled", "FAIL",
                        f"systemd unit is not activatable: {state}", state=state)
