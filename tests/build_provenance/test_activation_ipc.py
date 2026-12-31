@@ -226,6 +226,8 @@ def test_activation_ipc_binds_recovery_to_journaled_previous_release(tmp_path: P
     tampered["expected_previous_release_id"] = "release-attacker"
     rejected = _send(server, tampered)
     assert rejected["status"] == "rejected"
+    # A rejected recovery expectation must not consume the one-time activation nonce.
+    assert journal.connection.execute("SELECT COUNT(*) FROM activation_nonces").fetchone()[0] == 0
     assert journal.operation(payload["promotion_id"])["state"] == "ACTIVATING"
     recovered = _send(server, _request(payload, digest))
     assert recovered["status"] == "active_confirmed"
