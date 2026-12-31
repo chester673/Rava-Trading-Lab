@@ -195,6 +195,12 @@ class PromotionJournal:
                 if sequence != 1 or payload["previous_envelope_sha256"] is not None:
                     raise PromotionConflict("first promotion must use sequence 1 and a null previous digest")
             else:
+                previous_operation = db.execute(
+                    "SELECT state FROM promotion_operations WHERE target_key=? AND sequence=?",
+                    (target_key, head["last_sequence"]),
+                ).fetchone()
+                if previous_operation is None or previous_operation["state"] not in {"ACTIVE", "ROLLBACK_COMPLETED"}:
+                    raise PromotionConflict("previous promotion must be completed before accepting its successor")
                 if sequence <= head["last_sequence"]:
                     raise PromotionConflict("promotion sequence is a replay or rollback")
                 if sequence != head["last_sequence"] + 1:
