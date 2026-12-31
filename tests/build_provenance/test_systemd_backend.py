@@ -194,6 +194,8 @@ def test_systemd_backend_restores_previous_runtime_identity_when_pointer_switch_
         command_runner=_runner([]),
     )
     backend.switch_active("release-a")
+    # Simulate a host where the active pointer survived but its EnvironmentFile did not.
+    identity_env.unlink()
     original_replace = systemd_backend_module.os.replace
 
     def fail_active_pointer_replace(source, destination):
@@ -210,3 +212,36 @@ def test_systemd_backend_restores_previous_runtime_identity_when_pointer_switch_
         'RAVA_RELEASE_ID="release-a"\n'
         f'RAVA_SOURCE_COMMIT="{manifests["release-a"]}"\n'
     )
+
+
+def test_systemd_backend_rejects_runtime_identity_mismatched_with_previous_pointer(
+    tmp_path: Path,
+) -> None:
+    active = tmp_path / "active"
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    (releases / "release-a").mkdir()
+    (releases / "release-b").mkdir()
+    manifests = _write_manifests(tmp_path / "state" / "manifests", ["release-a", "release-b"])
+    identity_env = tmp_path / "runtime.env"
+    backend = LinuxSystemdBackend(
+        active_root=active,
+        releases_root=releases,
+        manifest_store_root=tmp_path / "state" / "manifests",
+        identity_env_path=identity_env,
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
+        command_runner=_runner([]),
+    )
+    backend.switch_active("release-a")
+    mismatched = (
+        'RAVA_RELEASE_ID="release-b"\\n'
+        f'RAVA_SOURCE_COMMIT="{manifests["release-b"]}"\\n'
+    )
+    identity_env.write_text(mismatched, encoding="ascii")
+
+    with pytest.raises(ValueError, match="does not match the previous active release"):
+        backend.switch_active("release-b")
+
+    assert backend.current_release_id() == "release-a"
+    assert identity_env.read_text(encoding="ascii") == mismatched
