@@ -207,6 +207,7 @@ def _fixture(root: Path, status: str = "verified_online"):
     return {
         "payload": payload,
         "signature": signature,
+        "operator_private": operator_private,
         "verified_policy": verified_policy,
         "manifest_path": manifest_path,
         "report_path": report_path,
@@ -222,6 +223,7 @@ def _fixture(root: Path, status: str = "verified_online"):
 
 def test_end_to_end_promotion_verifies_and_installs_before_runtime_validation(tmp_path: Path) -> None:
     data = _fixture(tmp_path / "release")
+    data.pop("operator_private")
     with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
         result = promote_and_install(
             **data,
@@ -238,8 +240,30 @@ def test_end_to_end_promotion_verifies_and_installs_before_runtime_validation(tm
 
 def test_end_to_end_promotion_rejects_historical_offline_report_before_journaling(tmp_path: Path) -> None:
     data = _fixture(tmp_path / "offline", status="verified_offline_historical")
+    data.pop("operator_private")
     with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
         with pytest.raises(ValueError, match="online attestation verification"):
+            promote_and_install(
+                **data,
+                journal=journal,
+                staging_path=tmp_path / "staging" / "candidate",
+                releases_root=tmp_path / "releases",
+                runtime_validator=lambda path: {"valid": True, "release_id": path.name},
+            )
+        assert journal.operation(data["payload"]["promotion_id"]) is None
+
+
+def test_end_to_end_promotion_rejects_stale_online_report(tmp_path: Path) -> None:
+    data = _fixture(tmp_path / "stale")
+    operator_private = data.pop("operator_private")
+    report = json.loads(data["report_path"].read_text(encoding="utf-8"))
+    report["verified_at_utc"] = (data["now_utc"] - timedelta(days=2)).isoformat().replace("+00:00", "Z")
+    data["report_path"].write_text(json.dumps(report, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    data["payload"]["digests"]["verification_report_sha256"] = _sha(data["report_path"])
+    data["signature"] = sign_payload(data["payload"], operator_private)
+
+    with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
+        with pytest.raises(ValueError, match="freshness limit"):
             promote_and_install(
                 **data,
                 journal=journal,
