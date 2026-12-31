@@ -292,6 +292,42 @@ class TransparencyPinStore:
         finally:
             connection.close()
 
+    def run_if_current(self, expected_pin: TransparencyPin, operation):
+        """Run a short local gate while holding the cross-process pin write lock.
+
+        The callback must not call back into this store. This prevents another
+        process from advancing the pin between the current-pin check and the
+        associated Journal operation. It is not a distributed transaction with
+        the Journal; callers must keep the callback short and idempotent.
+        """
+        if not isinstance(expected_pin, TransparencyPin) or not callable(operation):
+            raise TransparencyPinError("a known pin and callable operation are required")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT log_id, log_key_sha256, tree_size, root_hash, sth_timestamp_utc, statement_sha256 "
+                "FROM transparency_pin WHERE singleton=1"
+            ).fetchone()
+            current = self._to_pin(row)
+            if current != expected_pin:
+                raise TransparencyPinError(
+                    "transparency pin changed before the protected operation"
+                )
+            result = operation()
+            connection.commit()
+            return result
+        except sqlite3.Error as exc:
+            connection.rollback()
+            raise TransparencyPinError(
+                "cannot complete operation under the transparency pin lock"
+            ) from exc
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     def _validate_head(self, tree_head: VerifiedTreeHead) -> None:
         if not isinstance(tree_head, VerifiedTreeHead):
             raise TransparencyPinError("tree head must be authenticated by verify_signed_tree_head")
