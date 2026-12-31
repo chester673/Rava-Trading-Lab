@@ -130,12 +130,13 @@ def _run_read_only(
     runner: Callable[..., Any],
     args: list[str],
 ) -> subprocess.CompletedProcess:
+    executable = Path(args[0]).name if args else ""
     allowed = (
-        args[:2] == ["/usr/bin/systemctl", "is-enabled"]
-        and len(args) == 3
+        executable == "systemctl" and args[1:] == ["is-enabled", args[-1]] and len(args) == 3
     ) or (
-        args[:2] == ["/usr/bin/systemd-analyze", "verify"]
-        and len(args) >= 3
+        executable == "systemctl" and args[1:] == ["--version"]
+    ) or (
+        executable == "systemd-analyze" and len(args) >= 3 and args[1] == "verify"
     )
     if not allowed:
         raise ValueError("preflight attempted a command outside the read-only allow-list")
@@ -196,6 +197,22 @@ def run_preflight(
     for name, configured_path, expected in path_specs:
         mapped = _host_path(configured_path, root)
         ok, message, metadata = _inspect_path(mapped, expect=expected)
+        if ok and metadata is not None and expected == "directory":
+            mode = stat.S_IMODE(metadata.st_mode)
+            expected_gid = config["socket_gid"] if name == "socket_parent" else 0
+            expected_mode = 0o750 if name == "socket_parent" else None
+            if mode & 0o022:
+                ok = False
+                message = f"directory must not be group/world writable (found mode {mode:04o})"
+            elif metadata.st_uid != 0:
+                ok = False
+                message = f"directory must be root-owned (found UID {metadata.st_uid})"
+            elif metadata.st_gid != expected_gid:
+                ok = False
+                message = f"directory must have GID {expected_gid} (found {metadata.st_gid})"
+            elif expected_mode is not None and mode != expected_mode:
+                ok = False
+                message = f"directory must have mode {expected_mode:04o} (found {mode:04o})"
         _check(
             checks,
             f"path.{name}",
@@ -310,7 +327,7 @@ def run_preflight(
             _check(checks, f"systemd.{key}_enabled", "WARN", "systemctl is unavailable; boot enablement could not be inspected")
             continue
         try:
-            result = _run_read_only(runner, ["/usr/bin/systemctl", "is-enabled", unit_name])
+            result = _run_read_only(runner, [executable, "is-enabled", unit_name])
             enabled = getattr(result, "returncode", 1) == 0
             if key == "backend" and enabled:
                 _check(checks, "systemd.backend_enabled", "FAIL", "backend unit is enabled for boot; only Supervisor may be enabled")
@@ -330,7 +347,7 @@ def run_preflight(
         try:
             result = _run_read_only(
                 runner,
-                ["/usr/bin/systemd-analyze", "verify", str(unit_paths["supervisor"]), str(unit_paths["backend"])],
+                [analyze, "verify", str(unit_paths["supervisor"]), str(unit_paths["backend"])],
             )
             if getattr(result, "returncode", 1) == 0:
                 _check(checks, "systemd.unit_verify", "PASS", "systemd-analyze verify accepted both unit files")
