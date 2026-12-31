@@ -67,11 +67,16 @@ def _resolve_account(kind: str, value: str | int):
 
 def _host_path(path: str | Path, root: Path) -> Path:
     candidate = Path(path)
-    if not candidate.is_absolute():
-        raise ValueError("host paths must be absolute")
+    if not candidate.is_absolute() or any(part in (".", "..") for part in candidate.parts):
+        raise ValueError("host paths must be absolute and contain no traversal components")
     if root == Path("/"):
         return candidate
-    return root / str(candidate).lstrip("/")
+    mapped = (root / str(candidate).lstrip("/")).absolute()
+    try:
+        mapped.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("configured path escapes the fixture root") from exc
+    return mapped
 
 
 def _check(checks: list[dict[str, Any]], check_id: str, status: str, message: str, **evidence: Any) -> None:
@@ -195,24 +200,27 @@ def run_preflight(
         ("identity_env", config["identity_env_path"], "file"),
     )
     for name, configured_path, expected in path_specs:
-        mapped = _host_path(configured_path, root)
+        try:
+            mapped = _host_path(configured_path, root)
+        except ValueError as exc:
+            _check(checks, f"path.{name}", "FAIL", str(exc), configured_path=configured_path)
+            continue
         ok, message, metadata = _inspect_path(mapped, expect=expected)
         if ok and metadata is not None and expected == "directory":
             mode = stat.S_IMODE(metadata.st_mode)
             expected_gid = config["socket_gid"] if name == "socket_parent" else 0
-            expected_mode = 0o750 if name == "socket_parent" else None
             if mode & 0o022:
                 ok = False
                 message = f"directory must not be group/world writable (found mode {mode:04o})"
             elif metadata.st_uid != 0:
                 ok = False
                 message = f"directory must be root-owned (found UID {metadata.st_uid})"
-            elif metadata.st_gid != expected_gid:
+            elif name == "socket_parent" and metadata.st_gid not in (0, expected_gid):
                 ok = False
-                message = f"directory must have GID {expected_gid} (found {metadata.st_gid})"
-            elif expected_mode is not None and mode != expected_mode:
-                ok = False
-                message = f"directory must have mode {expected_mode:04o} (found {mode:04o})"
+                message = f"socket directory must have root or configured socket GID {expected_gid}"
+        if not ok and name == "socket_parent" and "does not exist" in message:
+            _check(checks, f"path.{name}", "WARN", "systemd RuntimeDirectory may create this path when Supervisor starts", path=str(mapped))
+            continue
         _check(
             checks,
             f"path.{name}",
@@ -251,13 +259,22 @@ def run_preflight(
         _check(checks, "account.runtime", "FAIL", f"runtime account/group validation failed: {exc}")
 
     try:
-        installer_group = resolver("group", config["socket_gid"])
-        if installer_group is None:
-            raise KeyError(f"socket group GID {config['socket_gid']} does not exist")
+        installer_group = resolver("group", "rava-installer")
+        installer_user = resolver("user", "rava-installer")
+        if installer_group is None or installer_user is None:
+            raise KeyError("rava-installer account or group is missing")
+        if installer_group.gr_gid != config["socket_gid"]:
+            raise ValueError("rava-installer group GID must equal socket_gid")
+        if installer_user.pw_uid not in config["allowed_installer_uids"]:
+            raise ValueError("allowed_installer_uids must include the rava-installer UID")
+        control_user = resolver("user", "rava-control")
+        control_group = resolver("group", "rava-control")
+        if control_user is None or control_group is None:
+            raise KeyError("rava-control account or group is missing")
         for uid in config["allowed_installer_uids"]:
             if resolver("user", uid) is None:
                 raise KeyError(f"installer UID {uid} does not exist")
-        _check(checks, "account.installer", "PASS", "configured installer UIDs and socket GID resolve")
+        _check(checks, "account.installer", "PASS", "installer/control accounts, groups and configured IDs resolve")
     except (KeyError, LookupError, OSError, AttributeError, ValueError) as exc:
         _check(checks, "account.installer", "FAIL", f"installer identity validation failed: {exc}")
 
@@ -272,7 +289,10 @@ def run_preflight(
             if not ok:
                 raise ValueError(message)
             units[key] = _parse_unit(path)
-            _check(checks, f"unit.{key}.syntax", "PASS", "unit file is readable and structurally valid")
+            metadata = path.lstat()
+            if metadata.st_uid != 0 or metadata.st_mode & 0o022:
+                raise ValueError("unit file must be root-owned and not group/world writable")
+            _check(checks, f"unit.{key}.syntax", "PASS", "unit file is root-owned, non-writable by group/others and structurally valid")
         except (OSError, UnicodeError, ValueError) as exc:
             _check(checks, f"unit.{key}.syntax", "FAIL", f"unit file validation failed: {exc}")
 
@@ -293,8 +313,18 @@ def run_preflight(
         }
         backend_bad = [f"{key}={value}" for key, value in backend_required.items()
                        if _values(backend, "Service", key) != [value]]
-        if "/var/lib/rava/data" not in _values(backend, "Service", "ReadWritePaths"):
-            backend_bad.append("ReadWritePaths must include /var/lib/rava/data")
+        backend_writable = [item for value in _values(backend, "Service", "ReadWritePaths") for item in value.split()]
+        if backend_writable != ["/var/lib/rava/data"]:
+            backend_bad.append("backend ReadWritePaths must be limited to /var/lib/rava/data")
+        backend_read_only = {item for value in _values(backend, "Service", "ReadOnlyPaths") for item in value.split()}
+        required_read_only = {
+            config["active_root"],
+            config["releases_root"],
+            config["manifest_store_root"],
+            str(Path(config["releases_root"]).parent / "runtime"),
+        }
+        if not required_read_only.issubset(backend_read_only):
+            backend_bad.append("backend ReadOnlyPaths must cover active, releases, manifests and runtime roots")
         if "[Install]" in backend:
             backend_bad.append("backend unit must not define [Install]")
         _check(checks, "unit.backend_hardening", "PASS" if not backend_bad else "FAIL",
@@ -321,8 +351,22 @@ def run_preflight(
         _check(checks, "unit.supervisor_hardening", "PASS" if not supervisor_bad else "FAIL",
                "Supervisor unit hardening matches policy" if not supervisor_bad else "; ".join(supervisor_bad))
 
+    systemctl = shutil.which("systemctl")
+    if systemctl is None:
+        _check(checks, "systemd.version", "FAIL", "systemctl is unavailable; systemd cannot be verified")
+    else:
+        try:
+            version_result = _run_read_only(runner, [systemctl, "--version"])
+            first_line = (getattr(version_result, "stdout", "") or "").splitlines()
+            if getattr(version_result, "returncode", 1) == 0 and first_line and first_line[0].startswith("systemd "):
+                _check(checks, "systemd.version", "PASS", "systemd version was detected", version=first_line[0])
+            else:
+                _check(checks, "systemd.version", "FAIL", "systemctl --version did not return a valid systemd version")
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            _check(checks, "systemd.version", "FAIL", f"systemd version inspection failed: {exc}")
+
     for key, unit_name in (("backend", BACKEND_UNIT), ("supervisor", SUPERVISOR_UNIT)):
-        executable = shutil.which("systemctl")
+        executable = systemctl
         if executable is None:
             _check(checks, f"systemd.{key}_enabled", "WARN", "systemctl is unavailable; boot enablement could not be inspected")
             continue
