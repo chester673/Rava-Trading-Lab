@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
@@ -131,40 +131,32 @@ def create_checkpoint(
     return payload, signature
 
 
-def verify_checkpoint(
+def verify_checkpoint_signature(
     payload: dict[str, Any],
     signature: bytes,
     anchor_public_key_pem: bytes,
     *,
     expected_target_key: str,
     minimum_trust_epoch: int,
-    now_utc: datetime,
-    maximum_age_seconds: int = 86_400,
-    allowed_clock_skew_seconds: int = 60,
 ) -> VerifiedCheckpoint:
+    """Verify checkpoint schema, target, trust epoch, signature and record digest.
+
+    Freshness is deliberately separate so a transparency envelope can first
+    prove inclusion and advance its durable log pin before applying freshness.
+    """
     _validate(payload)
     if payload["target_key"] != expected_target_key:
         raise CheckpointError("checkpoint target does not match the local deployment")
+    if type(minimum_trust_epoch) is not int or minimum_trust_epoch < 1:
+        raise CheckpointError("minimum trust epoch is invalid")
     if payload["trust_epoch"] < minimum_trust_epoch:
         raise CheckpointError("checkpoint trust epoch rollback detected")
-    if (
-        type(maximum_age_seconds) is not int
-        or maximum_age_seconds < 1
-        or type(allowed_clock_skew_seconds) is not int
-        or allowed_clock_skew_seconds < 0
-    ):
-        raise CheckpointError("checkpoint freshness policy is invalid")
-    if now_utc.tzinfo is None or now_utc.utcoffset() is None:
-        raise CheckpointError("checkpoint verification requires a timezone-aware clock")
-    issued = datetime.fromisoformat(payload["issued_at_utc"][:-1] + "+00:00")
-    now = now_utc.astimezone(timezone.utc)
-    if issued > now + timedelta(seconds=allowed_clock_skew_seconds):
-        raise CheckpointError("checkpoint timestamp is too far in the future")
-    if now - issued > timedelta(seconds=maximum_age_seconds):
-        raise CheckpointError("checkpoint is stale")
     if not isinstance(signature, bytes) or len(signature) != 64:
         raise CheckpointError("checkpoint signature must be exactly 64 bytes")
-    key = serialization.load_pem_public_key(anchor_public_key_pem)
+    try:
+        key = serialization.load_pem_public_key(anchor_public_key_pem)
+    except (TypeError, ValueError, UnsupportedAlgorithm) as exc:
+        raise CheckpointError("checkpoint Trust Anchor public key is malformed or unsupported") from exc
     if not isinstance(key, Ed25519PublicKey):
         raise CheckpointError("checkpoint Trust Anchor must be Ed25519")
     try:
@@ -179,6 +171,59 @@ def verify_checkpoint(
         payload_sha256=sha256_hex(canonicalize(payload)),
         _verification_token=_VERIFIED_CHECKPOINT_TOKEN,
     )
+
+
+def validate_checkpoint_freshness(
+    verified_checkpoint: VerifiedCheckpoint,
+    *,
+    now_utc: datetime,
+    maximum_age_seconds: int = 86_400,
+    allowed_clock_skew_seconds: int = 60,
+) -> None:
+    """Apply time policy to a checkpoint whose signature has already been verified."""
+    payload = _verified_payload(verified_checkpoint)
+    if (
+        type(maximum_age_seconds) is not int
+        or maximum_age_seconds < 1
+        or type(allowed_clock_skew_seconds) is not int
+        or allowed_clock_skew_seconds < 0
+    ):
+        raise CheckpointError("checkpoint freshness policy is invalid")
+    if not isinstance(now_utc, datetime) or now_utc.tzinfo is None or now_utc.utcoffset() is None:
+        raise CheckpointError("checkpoint verification requires a timezone-aware clock")
+    issued = datetime.fromisoformat(payload["issued_at_utc"][:-1] + "+00:00")
+    now = now_utc.astimezone(timezone.utc)
+    if issued > now + timedelta(seconds=allowed_clock_skew_seconds):
+        raise CheckpointError("checkpoint timestamp is too far in the future")
+    if now - issued > timedelta(seconds=maximum_age_seconds):
+        raise CheckpointError("checkpoint is stale")
+
+
+def verify_checkpoint(
+    payload: dict[str, Any],
+    signature: bytes,
+    anchor_public_key_pem: bytes,
+    *,
+    expected_target_key: str,
+    minimum_trust_epoch: int,
+    now_utc: datetime,
+    maximum_age_seconds: int = 86_400,
+    allowed_clock_skew_seconds: int = 60,
+) -> VerifiedCheckpoint:
+    verified = verify_checkpoint_signature(
+        payload,
+        signature,
+        anchor_public_key_pem,
+        expected_target_key=expected_target_key,
+        minimum_trust_epoch=minimum_trust_epoch,
+    )
+    validate_checkpoint_freshness(
+        verified,
+        now_utc=now_utc,
+        maximum_age_seconds=maximum_age_seconds,
+        allowed_clock_skew_seconds=allowed_clock_skew_seconds,
+    )
+    return verified
 
 
 def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: VerifiedCheckpoint) -> None:
