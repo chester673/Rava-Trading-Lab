@@ -58,6 +58,33 @@ The leaf bytes are RFC 8785 canonical JSON for the complete leaf document. The M
 
 The caller must first validate the checkpoint schema and Ed25519 signature using the Checkpoint verifier. The leaf helper independently recomputes the record digest and rejects target mismatch; it is not a substitute for checkpoint signature verification.
 
+## Proof envelope
+
+The bounded JSON envelope has exactly these top-level fields:
+
+```json
+{
+  "schema": "rava.transparency-proof-envelope/v1",
+  "checkpoint": {
+    "payload": {},
+    "signature_base64": "canonical-base64-of-64-byte-checkpoint-signature"
+  },
+  "tree_head": {
+    "document": {},
+    "signature_base64": "canonical-base64-of-64-byte-tree-head-signature"
+  },
+  "leaf_index": 0,
+  "inclusion_proof": [],
+  "consistency_proof": []
+}
+```
+
+The checkpoint object and tree-head object also have exact field sets; unknown fields are rejected. The envelope is limited to 256 KiB by default. Both proof arrays are limited to 64 entries; every proof hash must be exactly 64 lowercase hexadecimal characters. Signatures must be canonical base64 encoding of exactly 64 bytes. JSON parsing rejects duplicate object keys, BOMs, invalid UTF-8 and non-finite numbers.
+
+The verifier first authenticates the checkpoint signature, target and trust epoch without applying checkpoint freshness. It then authenticates the signed tree head, verifies the checkpoint leaf inclusion proof, advances the already-bootstrapped durable pin using the consistency proof, and only then applies checkpoint freshness. Thus a valid fresh tree head can advance the pin even when its included checkpoint is stale; the stale checkpoint is not returned as verified and cannot be reconciled with the Promotion Journal.
+
+The aggregate result is an opaque `VerifiedTransparencyEnvelope`, not a caller-supplied boolean. Dedicated reconciliation and promotion-gate functions accept this result and recheck checkpoint freshness before invoking the existing checkpoint/Journal checks.
+
 ## Verification order
 
 1. Verify checkpoint schema, target, signature, and record digest.
