@@ -7,6 +7,8 @@ These files are templates only. They have not been installed or exercised on a r
 ```text
 /etc/rava/
     backend.env                 # root:rava-runtime, 0640; secrets if required
+    supervisor.json             # root:root, 0600
+/var/lib/rava/runtime-identity/
     runtime.env                 # pre-created root:rava-runtime 0640; atomically replaced by Supervisor
     supervisor.json             # root:root, 0600
 /usr/local/lib/rava/
