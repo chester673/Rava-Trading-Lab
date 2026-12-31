@@ -112,7 +112,7 @@ The reference pin store is SQLite-backed and stores one pin per configured log. 
 
 The database path must be absolute, its existing path components must not be symlinks, and the immediate containing directory must be owner-only (no group or other permissions) and owned by the service account. The database is restricted to owner read/write permissions, must be owned by the service account, and must not have hard-link aliases. These checks reduce accidental and opportunistic path substitution but do not defend against a hostile process with the same service-account privileges or an attacker able to replace parent directories concurrently. Production deployment must provision and protect the parent directory accordingly. SQLite durability is only as strong as the underlying filesystem and storage device honoring flush requests.
 
-The pin store does not itself authenticate a tree head: callers must supply a `VerifiedTreeHead` produced by the Ed25519 verifier with an independently provisioned log key. Bootstrap remains a controlled trust-on-first-use boundary and must be performed from an independently authenticated initial tree head, not from an untrusted provider response.
+The pin store does not itself authenticate a tree head: callers must supply a `VerifiedTreeHead` produced by the Ed25519 verifier with an independently provisioned log key. The store is constructed with both `expected_log_id` and the out-of-band `expected_log_key_sha256` (computed with `transparency_log_key_fingerprint()` from the provisioned public key). Bootstrap must use an initial tree head authenticated by that exact key, not an untrusted provider response.
 
 ## Implementation status and remaining gates
 
