@@ -287,6 +287,14 @@ def test_signed_tree_head_rejects_malformed_and_non_ed25519_public_keys():
         )
 
 
+def _log_key_fingerprint(private_key: Ed25519PrivateKey) -> str:
+    public_der = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return sha256_hex(public_der)
+
+
 def _signed_head(private_key, tree_size: int, root: bytes, *, timestamp="2026-12-31T00:00:00Z"):
     document = {
         "schema": "rava.transparency-tree-head/v1",
@@ -316,7 +324,7 @@ def test_durable_pin_bootstrap_advance_and_restart(tmp_path: Path):
     old_head = _signed_head(private, 2, _tree_hash(leaves[:2]))
     new_head = _signed_head(private, 4, _tree_hash(leaves))
     database = tmp_path / "pin.sqlite3"
-    store = TransparencyPinStore(database, expected_log_id="rava-test-log")
+    store = TransparencyPinStore(database, expected_log_id="rava-test-log", expected_log_key_sha256=_log_key_fingerprint(private))
 
     first = store.bootstrap(old_head)
     assert first.tree_size == 2
@@ -328,7 +336,7 @@ def test_durable_pin_bootstrap_advance_and_restart(tmp_path: Path):
 
     advanced = store.advance(new_head, _consistency_proof(leaves, 2))
     assert advanced.tree_size == 4
-    reopened = TransparencyPinStore(database, expected_log_id="rava-test-log")
+    reopened = TransparencyPinStore(database, expected_log_id="rava-test-log", expected_log_key_sha256=_log_key_fingerprint(private))
     assert reopened.read() == advanced
 
 
@@ -336,7 +344,7 @@ def test_durable_pin_rejects_rollback_and_same_size_equivocation(tmp_path: Path)
     from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
     private = Ed25519PrivateKey.generate()
     leaves = [merkle_leaf_hash(f"leaf-{i}".encode()) for i in range(4)]
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256=_log_key_fingerprint(private))
     current = _signed_head(private, 3, _tree_hash(leaves[:3]))
     store.bootstrap(current)
     older = _signed_head(private, 2, _tree_hash(leaves[:2]))
@@ -356,14 +364,14 @@ def test_durable_pin_rejects_symlinked_database_and_parent(tmp_path: Path):
     linked = tmp_path / "linked.sqlite3"
     linked.symlink_to(real)
     with pytest.raises(TransparencyPinError, match="symlinks"):
-        TransparencyPinStore(linked, expected_log_id="rava-test-log")
+        TransparencyPinStore(linked, expected_log_id="rava-test-log", expected_log_key_sha256="a" * 64)
 
     parent = tmp_path / "real-parent"
     parent.mkdir()
     parent_link = tmp_path / "parent-link"
     parent_link.symlink_to(parent, target_is_directory=True)
     with pytest.raises(TransparencyPinError, match="symlinks"):
-        TransparencyPinStore(parent_link / "pin.sqlite3", expected_log_id="rava-test-log")
+        TransparencyPinStore(parent_link / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256="a" * 64)
 
 
 def test_durable_pin_serializes_concurrent_competing_tree_heads(tmp_path: Path):
@@ -373,7 +381,7 @@ def test_durable_pin_serializes_concurrent_competing_tree_heads(tmp_path: Path):
 
     private = Ed25519PrivateKey.generate()
     initial_leaf = merkle_leaf_hash(b"initial")
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256=_log_key_fingerprint(private))
     store.bootstrap(_signed_head(private, 1, initial_leaf))
     candidates = []
     for suffix in (b"candidate-a", b"candidate-b"):
@@ -400,7 +408,7 @@ def test_durable_pin_revalidates_mutated_verified_tree_head(tmp_path: Path):
     private = Ed25519PrivateKey.generate()
     head = _signed_head(private, 1, merkle_leaf_hash(b"leaf"))
     object.__setattr__(head, "tree_size", 0)
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256=_log_key_fingerprint(private))
     with pytest.raises(TransparencyPinError, match="invalid tree size"):
         store.bootstrap(head)
     assert store.read() is None
@@ -412,7 +420,7 @@ def test_durable_pin_requires_private_parent_directory(tmp_path: Path):
     public_parent.mkdir()
     public_parent.chmod(0o755)
     with pytest.raises(TransparencyPinError, match="owner-only"):
-        TransparencyPinStore(public_parent / "pin.sqlite3", expected_log_id="rava-test-log")
+        TransparencyPinStore(public_parent / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256="a" * 64)
 
 
 def test_durable_pin_rejects_root_mutation_after_tree_head_verification(tmp_path: Path):
@@ -420,7 +428,7 @@ def test_durable_pin_rejects_root_mutation_after_tree_head_verification(tmp_path
     private = Ed25519PrivateKey.generate()
     head = _signed_head(private, 1, merkle_leaf_hash(b"leaf"))
     object.__setattr__(head, "root_hash", b"x" * 32)
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256=_log_key_fingerprint(private))
     with pytest.raises(TransparencyPinError, match="evidence was modified"):
         store.bootstrap(head)
     assert store.read() is None
@@ -433,7 +441,7 @@ def test_durable_pin_rejects_hard_link_aliases(tmp_path: Path):
     alias = tmp_path / "pin.sqlite3"
     os.link(original, alias)
     with pytest.raises(TransparencyPinError, match="hard-link aliases"):
-        TransparencyPinStore(alias, expected_log_id="rava-test-log")
+        TransparencyPinStore(alias, expected_log_id="rava-test-log", expected_log_key_sha256="a" * 64)
 
 
 def test_inclusion_proof_rejects_trailing_nodes_after_tree_path_is_exhausted():
@@ -454,7 +462,7 @@ def test_durable_pin_requires_empty_consistency_proof_for_equal_size_head(tmp_pa
     private = Ed25519PrivateKey.generate()
     leaf = merkle_leaf_hash(b"one-leaf")
     head = _signed_head(private, 1, leaf)
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256=_log_key_fingerprint(private))
     store.bootstrap(head)
     with pytest.raises(TransparencyPinError, match="equal-size.*empty"):
         store.advance(head, (merkle_leaf_hash(b"extraneous"),))
@@ -466,7 +474,7 @@ def test_durable_pin_rejects_log_key_change_without_rotation(tmp_path: Path):
     replacement_key = Ed25519PrivateKey.generate()
     old_leaf = merkle_leaf_hash(b"old-log-entry")
     appended_leaf = merkle_leaf_hash(b"appended-entry")
-    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log", expected_log_key_sha256=_log_key_fingerprint(original_key))
     store.bootstrap(_signed_head(original_key, 1, old_leaf))
     replacement_head = _signed_head(
         replacement_key, 2, merkle_node_hash(old_leaf, appended_leaf)
