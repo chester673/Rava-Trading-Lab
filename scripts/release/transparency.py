@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -258,7 +258,10 @@ def verify_signed_tree_head(
     if not isinstance(signature, bytes) or len(signature) != 64:
         raise TransparencyError("tree-head signature must be exactly 64 bytes")
 
-    key = serialization.load_pem_public_key(log_public_key_pem)
+    try:
+        key = serialization.load_pem_public_key(log_public_key_pem)
+    except (TypeError, ValueError, UnsupportedAlgorithm) as exc:
+        raise TransparencyError("transparency log public key is malformed or unsupported") from exc
     if not isinstance(key, Ed25519PublicKey):
         raise TransparencyError("transparency log key must be Ed25519")
     statement = _tree_head_statement(document)
