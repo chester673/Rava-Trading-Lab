@@ -337,7 +337,7 @@ def test_preflight_does_not_treat_systemctl_errors_as_disabled_units(
     )
 
     backend_enabled = next(check for check in report["checks"] if check["id"] == "systemd.backend_enabled")
-    assert backend_enabled["status"] == "WARN"
+    assert backend_enabled["status"] == "FAIL"
 
 def test_preflight_rejects_unsafe_backend_data_directory(tmp_path: Path) -> None:
     root = tmp_path / "host"
