@@ -92,6 +92,26 @@ A rollback-completed promotion follows the same publication lifecycle: it consum
 
 The provider must retain immutable historical records or an auditable append-only history. A mutable latest-object without conditional writes and version history is insufficient.
 
+## Signing authorization and evidence boundary
+
+The existing `create_checkpoint()` helper accepts PEM-encoded Ed25519 private-key bytes and signs a payload derived from the local Promotion Journal. That helper is suitable only for controlled tests or an isolated signing environment. It MUST NOT be called by the production VPS process, and its private-key input MUST NOT be populated from a VPS file, environment variable, secret mount, or release artifact. Production wiring must replace this local signing path with an external signing request.
+
+The external signer must not blindly sign arbitrary JSON submitted by the VPS. At minimum, it must independently validate:
+- the checkpoint schema, target identity, trust epoch and exact next sequence;
+- the Operator-signed promotion envelope and its Trust Policy authorization;
+- the envelope digest and the claimed previous checkpoint digest;
+- the expected transition type and a structured activation/rollback receipt.
+
+However, a receipt generated solely by a process on the VPS is not independent proof of runtime state: a compromised VPS administrator could fabricate it. If the security requirement includes assurance that the claimed release actually became active, the signer needs an independent evidence source (for example, hardware-backed measured boot/remote attestation or an independently controlled deployment witness), or an explicit out-of-band operator approval. Without such evidence, the checkpoint means “the authorized signer accepted this journal claim,” not “the signer independently proved the runtime state.” This limitation must be stated in the deployment threat model.
+
+For a personal deployment, the initial safe implementation should use explicit operator approval at the external signer boundary rather than silently granting the VPS an unrestricted signing capability. Any later unattended signing mode requires a documented and tested independent evidence mechanism.
+
+## Anti-rollback limits
+
+A valid signature proves authenticity, not freshness. An attacker who can replay an older, still-valid signed checkpoint can make a stateless client accept an old head. Provider metadata such as an unsigned `provider_version` or `committed_at_utc` does not cryptographically prevent this.
+
+Therefore the read protocol MUST provide an independently verifiable monotonicity mechanism, such as an append-only transparency log with signed tree heads and inclusion/consistency proofs, or a separately trusted monotonic witness. The client must pin and persist its last accepted log checkpoint/head digest and reject regressions. A local persisted pin alone protects only while that local state cannot also be rolled back; the threat model must explicitly address disk snapshot restoration and host compromise. If no independent monotonic witness is available, the system must document that provider rollback cannot be fully detected after simultaneous loss/rollback of local state and must not claim strong anti-rollback protection.
+
 ## Trust Anchor and provider separation
 
 - The VPS stores only Trust Anchor public key(s), key identifiers, minimum accepted trust epoch, provider endpoint identity and narrowly scoped client authentication material.
