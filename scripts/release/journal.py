@@ -131,6 +131,9 @@ class PromotionJournal:
             "target": payload["target"],
         })
 
+    # Backward-compatible alias for existing internal callers and tests.
+    _target_key = target_key
+
     def _append_event(
         self,
         promotion_id: str,
@@ -195,18 +198,18 @@ class PromotionJournal:
                 if sequence != 1 or payload["previous_envelope_sha256"] is not None:
                     raise PromotionConflict("first promotion must use sequence 1 and a null previous digest")
             else:
-                previous_operation = db.execute(
-                    "SELECT state FROM promotion_operations WHERE target_key=? AND sequence=?",
-                    (target_key, head["last_sequence"]),
-                ).fetchone()
-                if previous_operation is None or previous_operation["state"] not in {"ACTIVE", "ROLLBACK_COMPLETED"}:
-                    raise PromotionConflict("previous promotion must be completed before accepting its successor")
                 if sequence <= head["last_sequence"]:
                     raise PromotionConflict("promotion sequence is a replay or rollback")
                 if sequence != head["last_sequence"] + 1:
                     raise PromotionConflict("promotion sequence gap is forbidden")
                 if payload["previous_envelope_sha256"] != head["last_envelope_digest"]:
                     raise PromotionConflict("previous envelope digest does not match journal head")
+                previous_operation = db.execute(
+                    "SELECT state FROM promotion_operations WHERE target_key=? AND sequence=?",
+                    (target_key, head["last_sequence"]),
+                ).fetchone()
+                if previous_operation is None or previous_operation["state"] not in {"ACTIVE", "ROLLBACK_COMPLETED"}:
+                    raise PromotionConflict("previous promotion must be completed before accepting its successor")
             db.execute(
                 """INSERT INTO promotion_operations
                    (promotion_id, envelope_digest, sequence, target_key, release_id,
