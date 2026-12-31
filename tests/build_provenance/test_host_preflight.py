@@ -460,3 +460,28 @@ def test_preflight_requires_runtime_identity_environment_file_last(tmp_path: Pat
     binding = next(check for check in report["checks"] if check["id"] == "unit.identity_binding")
     assert binding["status"] == "FAIL"
 
+def test_preflight_rejects_backend_launcher_or_working_directory_override(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config)
+    backend_unit = root / "etc/systemd/system/rava-backend.service"
+    backend_unit.write_text(
+        backend_unit.read_text(encoding="utf-8").replace(
+            "ExecStart=/usr/local/lib/rava/run_active_backend.py",
+            "ExecStart=/bin/sh -c id",
+        ),
+        encoding="utf-8",
+    )
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    binding = next(check for check in report["checks"] if check["id"] == "unit.backend_binding")
+    assert binding["status"] == "FAIL"
+
