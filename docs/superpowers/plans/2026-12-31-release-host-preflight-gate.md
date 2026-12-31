@@ -58,7 +58,10 @@
 - Final exact-HEAD CI at `4f53697a04b810e53c9c3f92ccf677dfdd8876ee`: both workflows succeeded; `455 passed, 1 warning`; Strategy Specification example validated as `1.0.0`.
 - Final review at the pre-redirect-fix HEAD was self-review only; no independent reviewer tool was available. A subsequent security pass identified that the loopback health probe followed HTTP redirects; this was reproduced by a regression test and fixed by disabling redirects.
 - TDD RED: commit `179110d6` reproduced the redirect issue (1 failed, 455 passed); TDD GREEN: commit `dfe58406` passed the complete suite (456 passed, 1 warning).
-- Latest exact-HEAD CI at `dfe5840643369a3bc3a0a12f6312f614512af687`: Strategy Specification and Hashed Runtime/Development Dependency Locks workflows succeeded; Strategy Specification example validated as `1.0.0`.
+- Code-level CI at `dfe5840643369a3bc3a0a12f6312f614512af687`: Strategy Specification and Hashed Runtime/Development Dependency Locks workflows succeeded; Strategy Specification example validated as `1.0.0`.
+- TDD RED: commit `22e24f5f` exposed mutable action references in `strategy-spec.yml` (1 failed, 456 passed).
+- TDD GREEN: commits `8dc9617a`, `29d80b96`, and `49a35afe` integrated the hardened workflow definitions from PR #35. All external actions in the three security-critical workflows are pinned to full commit SHAs; Strategy and Dependency Lock CI use the hash-pinned toolchain and least-privilege settings.
+- Latest code-bearing HEAD `49a35afe96f5bd3a1faaf5243582827f6edaad7d`: both Strategy Specification and Hashed Runtime/Development Dependency Locks PR workflows succeeded; **457 tests passed, 1 warning**; Strategy Specification example validated; verified lock candidates published.
 - Runbook documents the mandatory gate and evidence retention.
 - No host VPS was available or authorized for live validation; no real-host run is claimed.
 - PR #42 remains Draft/open and unmerged; `main` remains unchanged.
