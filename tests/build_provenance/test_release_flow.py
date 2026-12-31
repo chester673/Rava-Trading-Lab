@@ -258,7 +258,7 @@ def test_end_to_end_promotion_rejects_stale_online_report(tmp_path: Path) -> Non
     operator_private = data.pop("operator_private")
     report = json.loads(data["report_path"].read_text(encoding="utf-8"))
     report["verified_at_utc"] = (data["now_utc"] - timedelta(days=2)).isoformat().replace("+00:00", "Z")
-    data["report_path"].write_text(json.dumps(report, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    data["report_path"].write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     data["payload"]["digests"]["verification_report_sha256"] = _sha(data["report_path"])
     data["signature"] = sign_payload(data["payload"], operator_private)
 
