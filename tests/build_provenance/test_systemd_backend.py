@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts.release.systemd_backend import LinuxSystemdBackend
+
+
+def _runner(calls, *, start_ok: bool = True):
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        ok = start_ok if args[1] == "start" else True
+        return subprocess.CompletedProcess(args, 0 if ok else 1, stdout="", stderr="")
+    return run
+
+
+def test_systemd_backend_switches_active_pointer_atomically_and_checks_health(tmp_path: Path) -> None:
+    active = tmp_path / "active"
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    (releases / "release-a").mkdir()
+    (releases / "release-b").mkdir()
+    calls = []
+    backend = LinuxSystemdBackend(
+        active_root=active,
+        releases_root=releases,
+        command_runner=_runner(calls),
+        health_probe=lambda url, timeout: {"status": "ok"},
+    )
+    assert backend.current_release_id() is None
+    backend.switch_active("release-a")
+    assert backend.current_release_id() == "release-a"
+    assert backend.drain(20) is True
+    backend.switch_active("release-b")
+    backend.start("release-b")
+    health = backend.health_check("release-b")
+    assert health["healthy"] is True
+    assert health["release_id"] == "release-b"
+    assert calls[0][0] == ["/usr/bin/systemctl", "stop", "rava-backend.service"]
+    assert calls[1][0] == ["/usr/bin/systemctl", "start", "rava-backend.service"]
+    assert not list(active.glob(".current.*.tmp"))
+
+
+def test_systemd_backend_rejects_release_symlink_escape_and_invalid_pointer(tmp_path: Path) -> None:
+    active = tmp_path / "active"
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (releases / "escape").symlink_to(outside, target_is_directory=True)
+    backend = LinuxSystemdBackend(active_root=active, releases_root=releases)
+    with pytest.raises(ValueError, match="real directory"):
+        backend.switch_active("escape")
+    (active / "current").write_text("not a symlink", encoding="utf-8")
+    with pytest.raises(ValueError, match="must be a symlink"):
+        backend.current_release_id()
+
+
+def test_systemd_backend_fails_closed_on_unit_or_health_configuration(tmp_path: Path) -> None:
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    with pytest.raises(ValueError, match="unit name"):
+        LinuxSystemdBackend(active_root=tmp_path / "active", releases_root=releases, unit_name="rava;evil.service")
+    with pytest.raises(ValueError, match="loopback"):
+        LinuxSystemdBackend(active_root=tmp_path / "active", releases_root=releases, health_url="http://example.com/health")
+
+
+def test_systemd_backend_reports_start_failure_and_health_failure(tmp_path: Path) -> None:
+    active = tmp_path / "active"
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    (releases / "release-a").mkdir()
+    calls = []
+    backend = LinuxSystemdBackend(
+        active_root=active,
+        releases_root=releases,
+        command_runner=_runner(calls, start_ok=False),
+        health_probe=lambda url, timeout: None,
+        monotonic=lambda: 31.0,
+    )
+    backend.switch_active("release-a")
+    with pytest.raises(RuntimeError, match="failed to start"):
+        backend.start("release-a")
+    result = backend.health_check("release-a")
+    assert result["healthy"] is False
