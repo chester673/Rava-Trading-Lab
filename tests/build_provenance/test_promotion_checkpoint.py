@@ -280,3 +280,60 @@ def test_verified_checkpoint_wrapper_rejects_forgery_and_mutation(tmp_path: Path
     with pytest.raises(CheckpointError, match="modified after signature verification"):
         reconcile_checkpoint(journal, verified)
     journal.close()
+
+def test_checkpoint_reconciles_rollback_completed_successor_before_checkpoint_refresh(tmp_path: Path) -> None:
+    journal, target_key = _active_journal(tmp_path / "journal.db")
+    private_pem, public_pem = _pem_pair()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    payload, signature = create_checkpoint(
+        journal, target_key, trust_epoch=1,
+        issued_at_utc=now.isoformat().replace("+00:00", "Z"),
+        private_key_pem=private_pem,
+    )
+    verified = verify_checkpoint(
+        payload, signature, public_pem, expected_target_key=target_key,
+        minimum_trust_epoch=1, now_utc=now,
+    )
+    head = journal.head(target_key)
+    successor = {
+        "schema": "rava.promotion-envelope/v1",
+        "promotion_id": str(uuid.uuid4()),
+        "sequence": head["last_sequence"] + 1,
+        "target": {"environment": "production", "os": "linux", "architecture": "x86_64"},
+        "repository": {
+            "repository_id": "1514120608",
+            "repository": "chester673/Rava-Trading-Lab",
+            "source_commit": "3123456789abcdef0123456789abcdef01234567",
+        },
+        "release_id": "release-rolled-back",
+        "digests": {
+            "manifest_sha256": "1" * 64, "bundle_sha256": "2" * 64,
+            "verification_report_sha256": "3" * 64, "verifier_sha256": "4" * 64,
+            "verification_policy_sha256": "5" * 64, "trust_policy_sha256": "6" * 64,
+        },
+        "trust_epoch": 1,
+        "issued_at_utc": now.isoformat().replace("+00:00", "Z"),
+        "expires_at_utc": (now + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+        "previous_envelope_sha256": head["last_envelope_digest"],
+        "key_id": "operator-key",
+        "algorithm": "Ed25519",
+    }
+    promotion_id = successor["promotion_id"]
+    journal.accept(successor, "7" * 64)
+    for state in (
+        "STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED",
+        "RUNTIME_VALIDATED",
+    ):
+        journal.transition(promotion_id, state)
+    journal.transition(
+        promotion_id, "ACTIVATION_REQUESTED",
+        details={"expected_previous_release_id": "release-active"},
+    )
+    journal.transition(promotion_id, "ACTIVATING")
+    journal.transition(promotion_id, "ACTIVATION_FAILED", failure_code="TEST_ROLLBACK")
+    journal.transition(promotion_id, "ROLLBACK_COMPLETED")
+
+    # The old signed checkpoint remains authoritative until the external
+    # checkpoint writer publishes the completed rollback successor.
+    reconcile_checkpoint(journal, verified)
+    journal.close()
