@@ -87,7 +87,7 @@ def _verified_policy(policy: dict):
         serialization.Encoding.PEM,
         serialization.PublicFormat.SubjectPublicKeyInfo,
     )
-    signature = anchor.sign(b"RAVA-TRUST-POLICY-V1\\x00" + canonicalize(policy))
+    signature = anchor.sign(b"RAVA-TRUST-POLICY-V1\x00" + canonicalize(policy))
     return verify_signed_policy(
         canonicalize(policy),
         signature,
