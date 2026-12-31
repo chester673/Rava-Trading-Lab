@@ -139,3 +139,23 @@ def test_preflight_rejects_backend_writable_paths_outside_persistent_data(tmp_pa
     assert hardening["status"] == "FAIL"
     assert "limited to" in hardening["message"].lower()
 
+def test_preflight_reports_traversal_path_as_failure_without_crashing(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config["identity_env_path"] = "/var/lib/rava/../etc/runtime.env"
+    config_path = root / "etc/rava/supervisor.json"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    identity_check = next(check for check in report["checks"] if check["id"] == "path.identity_env")
+    assert identity_check["status"] == "FAIL"
+    assert report["schema"] == "rava.host-preflight/v1"
+
