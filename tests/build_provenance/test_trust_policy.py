@@ -83,8 +83,7 @@ def _policy(raw_public: bytes) -> dict:
 
 def _promotion(policy: dict, private_pem: bytes) -> tuple[dict, bytes]:
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    from scripts.release.canonical_json import sha256_hex
-    policy_digest = sha256_hex(canonicalize(policy))
+    policy_digest = "e" * 64
     payload = {
         "schema": "rava.promotion-envelope/v1",
         "promotion_id": str(uuid.uuid4()),
