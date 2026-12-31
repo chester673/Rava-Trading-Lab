@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -39,6 +39,15 @@ def _object(value: Any, description: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"{description} must be a JSON object")
     return value
+
+
+def _utc_timestamp(value: Any, field: str) -> datetime:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        raise ValueError(f"{field} must be an RFC 3339 UTC timestamp")
+    try:
+        return datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError as exc:
+        raise ValueError(f"{field} is malformed") from exc
 
 
 def promote_and_install(
@@ -80,6 +89,17 @@ def promote_and_install(
     _require(report.get("verification_mode") == "online", "offline verification cannot authorize production promotion")
     _require(report.get("attestation_eligibility") == "online_current", "verification report is not eligible for promotion")
     _require(report.get("promotion_authorized") is False, "verification report must not claim Operator authorization")
+    _require(isinstance(verified_policy, VerifiedTrustPolicy), "Trust Policy must be verified against an external Trust Anchor")
+    attestation_policy = _object(verified_policy.document.get("attestation"), "Trust Policy attestation")
+    max_attestation_age = attestation_policy.get("max_age_seconds")
+    _require(type(max_attestation_age) is int and max_attestation_age > 0, "Trust Policy attestation freshness limit is invalid")
+    _require(now_utc.tzinfo is not None and now_utc.utcoffset() is not None, "current time must be timezone-aware")
+    current_time = now_utc.astimezone(timezone.utc)
+    verified_at = _utc_timestamp(report.get("verified_at_utc"), "verification report verified_at_utc")
+    issued_at = _utc_timestamp(payload.get("issued_at_utc"), "promotion issued_at_utc")
+    _require(verified_at <= current_time + timedelta(seconds=60), "verification report timestamp is too far in the future")
+    _require(verified_at <= issued_at + timedelta(seconds=60), "verification report was produced after promotion issuance")
+    _require(current_time - verified_at <= timedelta(seconds=max_attestation_age), "verification report exceeds Trust Policy freshness limit")
     evidence = report.get("verification_evidence")
     _require(isinstance(evidence, list) and evidence, "verification report lacks certificate and timestamp evidence")
     _require(all(isinstance(item, dict) for item in evidence), "verification evidence contains malformed records")
