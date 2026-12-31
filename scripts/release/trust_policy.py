@@ -101,6 +101,7 @@ def validate_policy(policy: Any) -> None:
         "require_repository_identity_match": True,
         "require_commit_match": True,
         "require_subject_digest_match": True,
+        "max_age_seconds": 86_400,
     }:
         raise ValueError("Trust Policy attestation requirements are not the approved v1 contract")
     promotion = policy["promotion"]
