@@ -233,7 +233,9 @@ def reconcile_transparency_checkpoint(
             verified_envelope.pin, _reconcile_under_pin_lock
         )
     except TransparencyPinError as exc:
-        raise TransparencyEnvelopeError("transparency pin changed or could not be locked") from exc
+        if "pin changed" in str(exc):
+            raise TransparencyEnvelopeError("verified transparency envelope is no longer bound to the current durable pin") from exc
+        raise TransparencyEnvelopeError("transparency pin could not be locked") from exc
 
 
 def require_transparency_checkpoint_allows_promotion(
@@ -264,4 +266,6 @@ def require_transparency_checkpoint_allows_promotion(
             verified_envelope.pin, _promotion_gate_under_pin_lock
         )
     except TransparencyPinError as exc:
-        raise TransparencyEnvelopeError("transparency pin changed or could not be locked") from exc
+        if "pin changed" in str(exc):
+            raise TransparencyEnvelopeError("verified transparency envelope is no longer bound to the current durable pin") from exc
+        raise TransparencyEnvelopeError("transparency pin could not be locked") from exc
