@@ -24,6 +24,7 @@ _VERIFIED_CHECKPOINT_TOKEN = object()
 @dataclass(frozen=True)
 class VerifiedCheckpoint:
     document: dict[str, Any]
+    signature: bytes = field(repr=False)
     digest: str
     payload_sha256: str
     _verification_token: object = field(repr=False, compare=False)
@@ -64,6 +65,28 @@ def _validate(payload: Any) -> None:
         datetime.fromisoformat(issued[:-1] + "+00:00")
     except ValueError as exc:
         raise CheckpointError("checkpoint timestamp is malformed") from exc
+
+
+def _verified_payload(verified_checkpoint: VerifiedCheckpoint) -> dict[str, Any]:
+    """Revalidate the complete immutable verification evidence at each use."""
+    if not isinstance(verified_checkpoint, VerifiedCheckpoint):
+        raise CheckpointError("checkpoint must be verified against an external Trust Anchor first")
+    payload = verified_checkpoint.document
+    _validate(payload)
+    signature = verified_checkpoint.signature
+    if not isinstance(signature, bytes) or len(signature) != 64:
+        raise CheckpointError("verified checkpoint signature evidence is invalid")
+    canonical_payload = canonicalize(payload)
+    if verified_checkpoint.payload_sha256 != sha256_hex(canonical_payload):
+        raise CheckpointError("verified checkpoint payload was modified after signature verification")
+    expected_digest = sha256_hex(DOMAIN + canonical_payload + signature)
+    if (
+        not isinstance(verified_checkpoint.digest, str)
+        or not HEX64.fullmatch(verified_checkpoint.digest)
+        or verified_checkpoint.digest != expected_digest
+    ):
+        raise CheckpointError("verified checkpoint record digest was modified after signature verification")
+    return payload
 
 
 def create_checkpoint(
@@ -151,6 +174,7 @@ def verify_checkpoint(
     digest = sha256_hex(DOMAIN + canonicalize(payload) + signature)
     return VerifiedCheckpoint(
         document=payload,
+        signature=signature,
         digest=digest,
         payload_sha256=sha256_hex(canonicalize(payload)),
         _verification_token=_VERIFIED_CHECKPOINT_TOKEN,
@@ -159,12 +183,7 @@ def verify_checkpoint(
 
 def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: VerifiedCheckpoint) -> None:
     """Require exact agreement with the externally anchored target head."""
-    if not isinstance(verified_checkpoint, VerifiedCheckpoint):
-        raise CheckpointError("checkpoint must be verified against an external Trust Anchor first")
-    payload = verified_checkpoint.document
-    _validate(payload)
-    if verified_checkpoint.payload_sha256 != sha256_hex(canonicalize(payload)):
-        raise CheckpointError("verified checkpoint payload was modified after signature verification")
+    payload = _verified_payload(verified_checkpoint)
     head = journal.head(payload["target_key"])
     if head is None:
         raise CheckpointError("local Promotion Journal is older than the external checkpoint")
@@ -235,11 +254,9 @@ def require_checkpoint_allows_promotion(
     promotion_id: str,
 ) -> None:
     """Do not accept a new promotion while a different successor is uncheckpointed."""
-    if not isinstance(verified_checkpoint, VerifiedCheckpoint):
-        raise CheckpointError("checkpoint must be verified against an external Trust Anchor first")
+    payload = _verified_payload(verified_checkpoint)
     if not isinstance(promotion_id, str) or not promotion_id:
         raise CheckpointError("promotion ID is invalid")
-    payload = verified_checkpoint.document
     head = journal.head(payload["target_key"])
     if head is None:
         raise CheckpointError("local Promotion Journal is older than the external checkpoint")
