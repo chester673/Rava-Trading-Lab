@@ -12,11 +12,10 @@ ExecStart=/usr/bin/python3 -m scripts.release.supervisor_service --config /etc/r
 Restart=on-failure
 RestartSec=2
 KillSignal=SIGTERM
-TimeoutStopSec=20
+TimeoutStopSec=30s
 UMask=0077
 RuntimeDirectory=rava
 RuntimeDirectoryMode=0750
-RuntimeDirectoryGroup=rava-installer
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -34,6 +33,13 @@ RestrictRealtime=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
+CapabilityBoundingSet=CAP_CHOWN
+AmbientCapabilities=CAP_CHOWN
+PrivateDevices=true
+ProtectKernelLogs=true
+RestrictNamespaces=true
+IPAddressDeny=any
+IPAddressAllow=localhost
 ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /var/lib/rava/runtime-identity /run/rava
 
 [Install]

@@ -113,13 +113,15 @@ def _write_units(root: Path, config: dict, *, backend_read_write: str = "/var/li
         f"EnvironmentFile={config['identity_env_path']}\n"
         "Environment=RAVA_DB_PATH=/var/lib/rava/data/rava.sqlite3\n"
         "ExecStart=/usr/local/lib/rava/run_active_backend.py\n"
-        "Restart=on-failure\nRestartSec=3\nKillSignal=SIGTERM\nTimeoutStopSec=60\nUMask=0027\n"
+        "Restart=on-failure\nRestartSec=3\nKillSignal=SIGTERM\nTimeoutStopSec=75s\nUMask=0027\n"
         "NoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\n"
         "ProtectKernelTunables=true\nProtectKernelModules=true\nProtectControlGroups=true\n"
         "LockPersonality=true\nProtectClock=true\nProtectHostname=true\nProtectProc=invisible\n"
         "ProcSubset=pid\nRestrictSUIDSGID=true\nRestrictRealtime=true\n"
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nSystemCallArchitectures=native\n"
         "SystemCallFilter=@system-service\n"
+        "CapabilityBoundingSet=\nPrivateDevices=true\nProtectKernelLogs=true\n"
+        "RestrictNamespaces=true\nIPAddressDeny=any\nIPAddressAllow=localhost\n"
         "ReadOnlyPaths=/var/lib/rava/releases /var/lib/rava/active /var/lib/rava/manifests /var/lib/rava/runtime\n"
         f"ReadWritePaths={backend_read_write}\n",
         encoding="utf-8",
@@ -129,14 +131,16 @@ def _write_units(root: Path, config: dict, *, backend_read_write: str = "/var/li
         "[Service]\nType=simple\nUser=root\nGroup=root\n"
         "WorkingDirectory=/usr/local/lib/rava\n"
         "ExecStart=/usr/bin/python3 -m scripts.release.supervisor_service --config /etc/rava/supervisor.json\n"
-        "Restart=on-failure\nRestartSec=2\nKillSignal=SIGTERM\nTimeoutStopSec=20\nUMask=0077\n"
-        "RuntimeDirectory=rava\nRuntimeDirectoryMode=0750\nRuntimeDirectoryGroup=rava-installer\n"
+        "Restart=on-failure\nRestartSec=2\nKillSignal=SIGTERM\nTimeoutStopSec=30s\nUMask=0077\n"
+        "RuntimeDirectory=rava\nRuntimeDirectoryMode=0750\n"
         "NoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\n"
         "ProtectKernelTunables=true\nProtectKernelModules=true\nProtectControlGroups=true\n"
         "LockPersonality=true\nProtectClock=true\nProtectHostname=true\nProtectProc=invisible\n"
         "ProcSubset=pid\nRestrictSUIDSGID=true\nRestrictRealtime=true\n"
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nSystemCallArchitectures=native\n"
         "SystemCallFilter=@system-service\n"
+        "CapabilityBoundingSet=CAP_CHOWN\nAmbientCapabilities=CAP_CHOWN\nPrivateDevices=true\n"
+        "ProtectKernelLogs=true\nRestrictNamespaces=true\nIPAddressDeny=any\nIPAddressAllow=localhost\n"
         "ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /var/lib/rava/runtime-identity /run/rava\n\n"
         "[Install]\nWantedBy=multi-user.target\n",
         encoding="utf-8",
@@ -640,7 +644,10 @@ def test_shipped_systemd_units_match_the_preflight_contract(tmp_path: Path) -> N
 
 
 
-def test_preflight_accepts_runtime_directory_group_bound_to_installer_group(tmp_path: Path) -> None:
+def test_preflight_rejects_unknown_runtime_directory_group_directive(tmp_path: Path) -> None:
+    # RuntimeDirectoryGroup is not a valid systemd.exec(5) directive on
+    # supported systemd versions (verified with systemd-analyze on 255);
+    # the socket group is enforced by the Supervisor itself via chown.
     root = tmp_path / "host"
     root.mkdir()
     config = _config()
@@ -649,33 +656,8 @@ def test_preflight_accepts_runtime_directory_group_bound_to_installer_group(tmp_
     supervisor_unit = root / "etc/systemd/system/rava-supervisor.service"
     supervisor_unit.write_text(
         supervisor_unit.read_text(encoding="utf-8").replace(
-            "RuntimeDirectory=rava\\nRuntimeDirectoryMode=0750\\n",
-            "RuntimeDirectory=rava\\nRuntimeDirectoryMode=0750\\nRuntimeDirectoryGroup=rava-installer\\n",
-        ),
-        encoding="utf-8",
-    )
-
-    report = run_preflight(
-        config_path,
-        root=root,
-        command_runner=_command_runner,
-        account_resolver=lambda kind, value: None,
-    )
-
-    hardening = next(check for check in report["checks"] if check["id"] == "unit.supervisor_hardening")
-    assert hardening["status"] == "PASS", hardening["message"]
-
-
-def test_preflight_rejects_runtime_directory_group_other_than_installer_group(tmp_path: Path) -> None:
-    root = tmp_path / "host"
-    root.mkdir()
-    config = _config()
-    config_path = _write_config(root)
-    _write_units(root, config)
-    supervisor_unit = root / "etc/systemd/system/rava-supervisor.service"
-    supervisor_unit.write_text(
-        supervisor_unit.read_text(encoding="utf-8").replace(
-            "RuntimeDirectoryGroup=rava-installer", "RuntimeDirectoryGroup=rava-runtime"
+            "RuntimeDirectoryMode=0750\n",
+            "RuntimeDirectoryMode=0750\nRuntimeDirectoryGroup=rava-installer\n",
         ),
         encoding="utf-8",
     )

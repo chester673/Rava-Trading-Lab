@@ -595,6 +595,8 @@ def run_preflight(
                 "ProtectControlGroups", "LockPersonality", "ProtectClock", "ProtectHostname", "ProtectProc",
                 "ProcSubset", "RestrictSUIDSGID", "RestrictRealtime", "RestrictAddressFamilies",
                 "SystemCallArchitectures", "SystemCallFilter", "ReadOnlyPaths", "ReadWritePaths",
+                "CapabilityBoundingSet", "PrivateDevices", "ProtectKernelLogs",
+                "RestrictNamespaces", "IPAddressDeny", "IPAddressAllow",
             },
         }
         backend_bad = _unapproved_directives(backend, backend_allowed)
@@ -607,7 +609,7 @@ def run_preflight(
             "Restart": "on-failure",
             "RestartSec": "3",
             "KillSignal": "SIGTERM",
-            "TimeoutStopSec": "60",
+            "TimeoutStopSec": "75s",
             "UMask": "0027",
             "NoNewPrivileges": "true",
             "PrivateTmp": "true",
@@ -626,6 +628,12 @@ def run_preflight(
             "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
             "SystemCallArchitectures": "native",
             "SystemCallFilter": "@system-service",
+            "CapabilityBoundingSet": "",
+            "PrivateDevices": "true",
+            "ProtectKernelLogs": "true",
+            "RestrictNamespaces": "true",
+            "IPAddressDeny": "any",
+            "IPAddressAllow": "localhost",
         }
         backend_bad.extend(
             f"{key}={value}" for key, value in backend_required.items()
@@ -655,11 +663,13 @@ def run_preflight(
             "Unit": {"Description", "After", "Before"},
             "Service": {
                 "Type", "User", "Group", "WorkingDirectory", "ExecStart", "Restart", "RestartSec",
-                "KillSignal", "TimeoutStopSec", "UMask", "RuntimeDirectory", "RuntimeDirectoryMode", "RuntimeDirectoryGroup",
+                "KillSignal", "TimeoutStopSec", "UMask", "RuntimeDirectory", "RuntimeDirectoryMode",
                 "NoNewPrivileges", "PrivateTmp", "ProtectSystem", "ProtectHome", "ProtectKernelTunables",
                 "ProtectKernelModules", "ProtectControlGroups", "LockPersonality", "ProtectClock",
                 "ProtectHostname", "ProtectProc", "ProcSubset", "RestrictSUIDSGID", "RestrictRealtime",
                 "RestrictAddressFamilies", "SystemCallArchitectures", "SystemCallFilter", "ReadWritePaths",
+                "CapabilityBoundingSet", "AmbientCapabilities", "PrivateDevices", "ProtectKernelLogs",
+                "RestrictNamespaces", "IPAddressDeny", "IPAddressAllow",
             },
             "Install": {"WantedBy"},
         }
@@ -672,7 +682,7 @@ def run_preflight(
             "Restart": "on-failure",
             "RestartSec": "2",
             "KillSignal": "SIGTERM",
-            "TimeoutStopSec": "20",
+            "TimeoutStopSec": "30s",
             "UMask": "0077",
             "NoNewPrivileges": "true",
             "PrivateTmp": "true",
@@ -693,7 +703,13 @@ def run_preflight(
             "SystemCallFilter": "@system-service",
             "RuntimeDirectory": "rava",
             "RuntimeDirectoryMode": "0750",
-            "RuntimeDirectoryGroup": "rava-installer",
+            "CapabilityBoundingSet": "CAP_CHOWN",
+            "AmbientCapabilities": "CAP_CHOWN",
+            "PrivateDevices": "true",
+            "ProtectKernelLogs": "true",
+            "RestrictNamespaces": "true",
+            "IPAddressDeny": "any",
+            "IPAddressAllow": "localhost",
         }
         supervisor_bad.extend(
             f"{key}={value}" for key, value in supervisor_required.items()

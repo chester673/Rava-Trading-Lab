@@ -40,8 +40,8 @@ def validate_config(value: Any) -> dict[str, Any]:
         raise ValueError("allowed_installer_uids must be a non-empty integer list")
     if len(set(uids)) != len(uids):
         raise ValueError("allowed_installer_uids must not contain duplicates")
-    if value["socket_gid"] is not None and (type(value["socket_gid"]) is not int or value["socket_gid"] < 0):
-        raise ValueError("socket_gid must be a non-negative integer or null")
+    if type(value["socket_gid"]) is not int or value["socket_gid"] < 0:
+        raise ValueError("socket_gid must be a non-negative integer")
     if type(value["identity_gid"]) is not int or value["identity_gid"] < 0:
         raise ValueError("identity_gid must be a non-negative integer")
     if type(value["drain_timeout_seconds"]) is not int or not 1 <= value["drain_timeout_seconds"] <= 600:
