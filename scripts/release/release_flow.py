@@ -114,6 +114,7 @@ def promote_and_install(
     checkpoint_minimum_trust_epoch: int = 1,
 ) -> ReleaseInstallResult:
     """Validate every authorization and artifact binding before installing a release."""
+    _require(journal.verify_event_chain(), "Promotion Journal event chain is invalid")
     manifest_bytes = manifest_path.read_bytes()
     manifest = _object(parse_json_bytes(manifest_bytes), "release manifest")
     _require(canonicalize(manifest) == manifest_bytes, "release manifest is not canonical RFC 8785 JSON")
