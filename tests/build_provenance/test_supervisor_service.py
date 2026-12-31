@@ -70,4 +70,4 @@ def test_systemd_backend_unit_is_not_enabled_for_unconditional_boot() -> None:
     assert "NoNewPrivileges=true" in backend_unit
     assert "[Install]" in supervisor_unit
     assert "WantedBy=multi-user.target" in supervisor_unit
-    assert "ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /etc/rava/runtime.env /run/rava" in supervisor_unit
+    assert "ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /var/lib/rava/runtime-identity /run/rava" in supervisor_unit
