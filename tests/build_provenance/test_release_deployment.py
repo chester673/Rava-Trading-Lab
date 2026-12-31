@@ -130,6 +130,21 @@ def test_orchestration_rolls_back_when_recovery_observes_unhealthy_candidate(tmp
     journal.close()
 
 
+def test_active_journal_state_is_not_trusted_when_supervisor_points_elsewhere(tmp_path, monkeypatch):
+    journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVE")
+    monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
+    backend = Backend("release-old")
+    result = deployment.promote_install_and_activate(
+        journal=journal, supervisor=backend,
+        expected_previous_release_id="release-old", install_arguments={},
+    )
+    assert result.recovery_status == "active_state_mismatch"
+    assert result.activation is not None and result.activation.recovery_required
+    assert backend.current == "release-old"
+    assert journal.operation(promotion_id)["state"] == "ACTIVE"
+    journal.close()
+
+
 def test_orchestration_finishes_rollback_interrupted_after_failure_record(tmp_path, monkeypatch):
     journal, promotion_id = _journal(tmp_path / "journal.db", "ACTIVATION_FAILED")
     monkeypatch.setattr(deployment, "promote_and_install", lambda **kwargs: _install_result(promotion_id))
