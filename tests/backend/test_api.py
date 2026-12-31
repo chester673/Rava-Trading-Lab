@@ -345,7 +345,7 @@ def test_backtest_engine_receives_reloaded_persisted_snapshots(monkeypatch, tmp_
     strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
     observed = {}
 
-    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None):
+    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None, execution_inputs=None):
         observed["strategy"] = specification
         observed["bars"] = bars
         observed["cost_model"] = cost_model
@@ -372,7 +372,7 @@ def test_backtest_persists_and_executes_the_same_utc_normalized_bars(monkeypatch
     supplied[1]["timestamp"] = "2026-12-27T13:05:00+03:00"
     observed = {}
 
-    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None):
+    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None, execution_inputs=None):
         observed["bars"] = bars
         return {"report_version": "normalization-test", "result": {"metrics": {"trade_count": 0}}}
 
