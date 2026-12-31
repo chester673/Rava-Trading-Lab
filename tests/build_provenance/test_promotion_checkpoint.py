@@ -261,7 +261,7 @@ def test_checkpoint_rejects_stale_external_snapshot(tmp_path: Path) -> None:
 
 def test_verified_checkpoint_wrapper_rejects_forgery_and_mutation(tmp_path: Path) -> None:
     with pytest.raises(CheckpointError, match="must come from verify_checkpoint"):
-        VerifiedCheckpoint(document={}, digest="a" * 64, payload_sha256="b" * 64, _verification_token=None)
+        VerifiedCheckpoint(document={}, signature=b"\\x00" * 64, digest="a" * 64, payload_sha256="b" * 64, _verification_token=None)
 
     journal, target_key = _active_journal(tmp_path / "journal.db")
     private_pem, public_pem = _pem_pair()
@@ -280,6 +280,15 @@ def test_verified_checkpoint_wrapper_rejects_forgery_and_mutation(tmp_path: Path
     verified.document["sequence"] = 2
     with pytest.raises(CheckpointError, match="modified after signature verification"):
         reconcile_checkpoint(journal, verified)
+    with pytest.raises(CheckpointError, match="modified after signature verification"):
+        require_checkpoint_allows_promotion(journal, verified, str(uuid.uuid4()))
+
+    # The record digest is part of the verified evidence too; reject tampering
+    # even when the parsed payload itself still matches its verified hash.
+    verified.document["sequence"] = 1
+    object.__setattr__(verified, "digest", "0" * 64)
+    with pytest.raises(CheckpointError, match="record digest was modified"):
+        require_checkpoint_allows_promotion(journal, verified, str(uuid.uuid4()))
     journal.close()
 
 def test_checkpoint_reconciles_rollback_completed_successor_before_checkpoint_refresh(tmp_path: Path) -> None:
