@@ -8,8 +8,9 @@ on:
       - "tests/backend/**"
       - "tests/strategy_spec/**"
       - "contracts/**"
+      - "requirements-runtime.in"
       - "requirements-dev.txt"
-      - "requirements-ci.lock"
+      - ".github/requirements-lock-toolchain-py312.lock"
       - "pytest.ini"
       - ".github/workflows/**"
   pull_request:
@@ -19,8 +20,9 @@ on:
       - "tests/backend/**"
       - "tests/strategy_spec/**"
       - "contracts/**"
+      - "requirements-runtime.in"
       - "requirements-dev.txt"
-      - "requirements-ci.lock"
+      - ".github/requirements-lock-toolchain-py312.lock"
       - "pytest.ini"
       - ".github/workflows/**"
   workflow_dispatch:
@@ -40,7 +42,7 @@ jobs:
   backend-tests:
     name: Backend tests and integrity
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -53,8 +55,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install hash-pinned CI requirements
-        run: python -m pip install --require-hashes -r requirements-ci.lock
+      - name: Install hash-verified lock toolchain
+        run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements-lock-toolchain-py312.lock
+
+      - name: Resolve and install hash-pinned development dependencies
+        run: |
+          pip-compile --resolver=backtracking --generate-hashes \
+            --output-file="${RUNNER_TEMP}/requirements-py312-dev.lock" requirements-dev.txt
+          python -m pip install --require-hashes --only-binary=:all: \
+            -r "${RUNNER_TEMP}/requirements-py312-dev.lock"
 
       - name: Verify installed dependencies
         run: python -m pip check
@@ -66,7 +75,7 @@ jobs:
         run: python -m pytest -q
 
       - name: Compile Python sources
-        run: python -m compileall -q backend strategy-spec
+        run: python -m compileall -q backend strategy-spec scripts
 
       - name: Check diff whitespace
         shell: bash
@@ -80,7 +89,7 @@ jobs:
   backend-manifest-validation:
     name: Backend manifest validation
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -93,8 +102,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install hash-pinned CI requirements
-        run: python -m pip install --require-hashes -r requirements-ci.lock
+      - name: Install hash-verified lock toolchain
+        run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements-lock-toolchain-py312.lock
+
+      - name: Resolve and install hash-pinned development dependencies
+        run: |
+          pip-compile --resolver=backtracking --generate-hashes \
+            --output-file="${RUNNER_TEMP}/requirements-py312-dev.lock" requirements-dev.txt
+          python -m pip install --require-hashes --only-binary=:all: \
+            -r "${RUNNER_TEMP}/requirements-py312-dev.lock"
 
       - name: Verify installed dependencies
         run: python -m pip check
@@ -103,4 +119,4 @@ jobs:
         run: python strategy-spec/validate.py strategy-spec/examples/xauusd_m5_research.json
 
       - name: Compile manifest and verification modules
-        run: python -m compileall -q strategy-spec backend
+        run: python -m compileall -q strategy-spec backend scripts
