@@ -13,6 +13,18 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from scripts.release.activation_ipc import UnixActivationServer, validate_activation_request  # noqa: E402
+
+@pytest.fixture(autouse=True)
+def _stub_privileged_directory_chown_for_unprivileged_test_runner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import scripts.release.activation_ipc as activation_ipc_module
+
+    # CI runs unprivileged; the dedicated ownership test asserts the exact
+    # root:group chown request independently.
+    monkeypatch.setattr(activation_ipc_module.os, "chown", lambda *args, **kwargs: None)
+
+
 from scripts.release.canonical_json import canonicalize  # noqa: E402
 from scripts.release.journal import PromotionConflict, PromotionJournal  # noqa: E402
 
