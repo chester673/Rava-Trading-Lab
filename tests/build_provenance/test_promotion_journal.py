@@ -145,6 +145,10 @@ def test_journal_rejects_row_metadata_that_disagrees_with_hashed_event(
     with PromotionJournal(tmp_path / "journal.db") as journal:
         journal.accept(payload, digest)
         journal.connection.execute("DROP TRIGGER promotion_events_no_update")
+        if column == "promotion_id":
+            # Simulate direct offline database tampering, which bypasses SQLite
+            # connection-level foreign-key enforcement.
+            journal.connection.execute("PRAGMA foreign_keys=OFF")
         journal.connection.execute(
             f"UPDATE promotion_events SET {column}=? WHERE event_id=1",
             (replacement,),
