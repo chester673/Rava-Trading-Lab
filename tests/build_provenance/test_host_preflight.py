@@ -227,3 +227,18 @@ def test_preflight_executes_only_read_only_systemd_commands(tmp_path: Path, monk
     ]
     assert all(call[1]["shell"] is False and call[1]["timeout"] == 15 for call in calls)
 
+def test_preflight_cli_emits_json_and_nonzero_exit_for_failures(tmp_path: Path, capsys) -> None:
+    import scripts.release.host_preflight as preflight_module
+
+    config_path = tmp_path / "supervisor.json"
+    invalid = _config()
+    invalid["allowed_installer_uids"] = [1001, 1001]
+    config_path.write_text(json.dumps(invalid), encoding="utf-8")
+
+    exit_code = preflight_module.main(["--config", str(config_path), "--json"])
+
+    output = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert output["schema"] == "rava.host-preflight/v1"
+    assert output["summary"]["fail"] >= 1
+
