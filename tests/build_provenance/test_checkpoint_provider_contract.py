@@ -253,35 +253,37 @@ class TimeoutOnceProvider:
 
 
 def publish_with_readback(provider: Any, **request: Any) -> PublishResult:
-    """Resolve one ambiguous timeout; never retry against an unknown head."""
-    try:
-        return provider.publish_next(**request)
-    except (TimeoutError, ConnectionError):
-        try:
-            latest = provider.read_latest(request["target_key"])
-        except Exception:
-            return PublishResult("AMBIGUOUS")
+    """Resolve ambiguous timeouts without retrying against an unknown head."""
+    payload_digest = InMemoryCASProvider._payload_digest(request["payload"])
+    sequence = request["payload"]["sequence"]
 
-        payload_digest = InMemoryCASProvider._payload_digest(request["payload"])
-        sequence = request["payload"]["sequence"]
-        if (
-            latest is not None
-            and latest.target_key == request["target_key"]
-            and latest.sequence == sequence
-            and latest.payload_sha256 == payload_digest
-        ):
-            return PublishResult("ALREADY_COMMITTED", latest)
-
-        latest_digest = latest.record_digest if latest is not None else None
-        if latest_digest != request["expected_previous_record_digest"]:
-            return PublishResult("CONFLICT")
-
-        # The provider read confirms that this exact request did not advance
-        # the head. Retry once with the unchanged idempotency identity.
+    for attempt in range(2):
         try:
             return provider.publish_next(**request)
         except (TimeoutError, ConnectionError):
-            return PublishResult("AMBIGUOUS")
+            try:
+                latest = provider.read_latest(request["target_key"])
+            except Exception:
+                return PublishResult("AMBIGUOUS")
+
+            if (
+                latest is not None
+                and latest.target_key == request["target_key"]
+                and latest.sequence == sequence
+                and latest.payload_sha256 == payload_digest
+            ):
+                return PublishResult("ALREADY_COMMITTED", latest)
+
+            latest_digest = latest.record_digest if latest is not None else None
+            if latest_digest != request["expected_previous_record_digest"]:
+                return PublishResult("CONFLICT")
+
+            # Retry only once, and only after readback confirms that the
+            # expected previous head is still current. Preserve the same key.
+            if attempt == 1:
+                return PublishResult("AMBIGUOUS")
+
+    return PublishResult("AMBIGUOUS")
 
 
 def test_timeout_after_remote_commit_is_resolved_by_exact_readback() -> None:
