@@ -51,6 +51,10 @@ class TransparencyPinStore:
         expected_log_id: str,
         expected_log_key_sha256: str,
     ):
+        if os.name != "posix" or not hasattr(os, "geteuid"):
+            raise TransparencyPinError(
+                "durable transparency pin store requires POSIX ownership and permission semantics; Windows needs an ACL-aware adapter"
+            )
         path = Path(database_path)
         if not path.is_absolute():
             raise TransparencyPinError("transparency pin database path must be absolute")
