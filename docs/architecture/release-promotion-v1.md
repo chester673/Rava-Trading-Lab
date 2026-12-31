@@ -63,3 +63,35 @@ Code, persistent user data and installation state are stored separately. Destruc
 ## 8. Verification gates
 
 The implementation is not complete until unit, integration, negative-security and fault-injection tests cover canonicalization, manifest integrity, signatures, key rotation, replay, rollback, safe extraction, migration compatibility, supervisor activation and crash recovery. A successful design review or CI run is not a substitute for production threat-model review.
+
+
+## 9. Implemented reference modules
+
+The current implementation branch contains reference implementations for:
+- `scripts/release/canonical_json.py`: strict UTF-8 JSON parsing and JCS canonicalization;
+- `scripts/release/manifest.py`: deterministic Manifest v1 construction and exact-tree verification;
+- `scripts/release/promotion.py`: detached Ed25519 Promotion Envelope v1;
+- `scripts/release/trust_policy.py`: externally anchored Trust Policy verification and scoped Operator-key authorization;
+- `scripts/release/journal.py`: SQLite WAL/FULL transactional Promotion Journal with append-only event records;
+- `scripts/release/checkpoint.py`: externally signed, freshness-checked anti-rollback checkpoints;
+- `scripts/release/installer.py`: bounded archive parsing, regular-file-only extraction and atomic release-directory placement;
+- `scripts/release/release_flow.py`: end-to-end authorization, evidence binding, journal acceptance, installation and runtime-validation orchestration;
+- `scripts/release/runtime_validation.py`: isolated Python version, dependency consistency, exact lock-pin and local FastAPI health checks;
+- `scripts/release/supervisor.py` and `scripts/release/recovery.py`: activation state machine and conservative interrupted-activation reconciliation;
+- `scripts/release/systemd_backend.py`: Linux systemd process-control and atomic active-symlink adapter.
+
+The systemd adapter is an implementation adapter, not a deployed service. It assumes a privileged, trusted Supervisor process and a separately provisioned systemd unit. The adapter must not be exposed directly to untrusted callers.
+
+## 10. Remaining production integration gates
+
+The current branch is not a production deployment package. These integration tasks remain:
+1. Provision the Trust Anchor and Operator signing key in independent hardware-backed or OS-protected stores; keep the private keys outside the VPS.
+2. Store signed checkpoints in an independent durable service or operator-controlled medium and require a fresh checkpoint during production startup and after every promotion.
+3. Add authenticated local IPC between Installer and Supervisor, including Linux peer-credential checks and one-time activation request handling.
+4. Provision an immutable per-release Python virtual environment from a hash-verified offline wheelhouse and bind its identity to the release.
+5. Install and harden the actual systemd unit and bootstrap launcher under root ownership.
+6. Add the Windows-side deployment/connector contract separately; Linux systemd behavior must not be assumed to apply to Windows.
+7. Run fault-injection tests on the target filesystem and VPS, including power loss during pointer replacement, SQLite WAL recovery, service restart and data migration.
+8. Perform an independent security review before any production promotion.
+
+The CI test suite verifies the Python reference contracts. It does not prove HSM security, remote checkpoint availability, systemd policy correctness on a real host, filesystem crash consistency on every filesystem, or production operational readiness.
