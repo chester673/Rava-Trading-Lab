@@ -391,7 +391,12 @@ def run_preflight(
             if not stat.S_ISDIR(dropin_meta.st_mode):
                 dropin_findings.append(f"systemd drop-in path is not a real directory: {dropin_dir}")
                 continue
-            for entry in dropin_dir.iterdir():
+            try:
+                entries = list(dropin_dir.iterdir())
+            except OSError as exc:
+                dropin_findings.append(f"cannot read systemd drop-in directory {dropin_dir}: {exc}")
+                continue
+            for entry in entries:
                 if entry.name.endswith(".conf"):
                     dropin_findings.append(f"unreviewed systemd drop-in exists: {entry}")
     _check(checks, "unit.dropins", "FAIL" if dropin_findings else "PASS",
@@ -524,7 +529,7 @@ def run_preflight(
     analyze = shutil.which("systemd-analyze")
     if analyze is None:
         _check(checks, "systemd.unit_verify", "WARN", "systemd-analyze is unavailable; unit verification was skipped")
-    elif all(path.exists() for path in unit_paths.values()):
+    elif "backend" in units and "supervisor" in units:
         try:
             result = _run_read_only(
                 runner,
