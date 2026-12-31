@@ -222,6 +222,9 @@ def run_preflight(
             elif name == "socket_parent" and metadata.st_gid not in (0, expected_gid):
                 ok = False
                 message = f"socket directory must have root or configured socket GID {expected_gid}"
+            elif name == "socket_parent" and mode != 0o750:
+                ok = False
+                message = f"socket directory must have mode 0750 (found {mode:04o})"
         if not ok and name == "socket_parent" and "does not exist" in message:
             _check(checks, f"path.{name}", "WARN", "systemd RuntimeDirectory may create this path when Supervisor starts", path=str(mapped))
             continue
@@ -391,6 +394,11 @@ def run_preflight(
             returncode = getattr(result, "returncode", 1)
             enabled_states = {"enabled", "enabled-runtime", "linked", "linked-runtime", "alias"}
             disabled_states = {"disabled", "static", "indirect", "generated", "transient"}
+            blocked_states = {"masked", "masked-runtime", "not-found", "bad"}
+            if state in blocked_states:
+                _check(checks, f"systemd.{key}_enabled", "FAIL",
+                       f"systemd unit is not activatable: {state}", state=state)
+                continue
             if state in enabled_states or (not state and returncode == 0):
                 enabled = True
             elif state in disabled_states or returncode == 1:
