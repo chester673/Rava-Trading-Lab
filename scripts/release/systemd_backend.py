@@ -207,6 +207,22 @@ class LinuxSystemdBackend:
         previous_identity = (
             self.identity_env_path.read_bytes() if self.identity_env_path.exists() else None
         )
+        if previous_release_id is None:
+            if previous_identity is not None:
+                raise ValueError("runtime identity exists without a previous active release")
+        else:
+            previous = self._load_release_identity(previous_release_id)
+            expected_previous_identity = (
+                f'RAVA_RELEASE_ID="{previous["release_id"]}"\\n'
+                f'RAVA_SOURCE_COMMIT="{previous["source_commit"]}"\\n'
+            ).encode("ascii")
+            if previous_identity is None:
+                # Recover the EnvironmentFile from the already verified manifest
+                # before attempting a new switch, so rollback can restart the old release.
+                self._write_runtime_identity(previous_release_id)
+                previous_identity = self.identity_env_path.read_bytes()
+            elif previous_identity != expected_previous_identity:
+                raise ValueError("runtime identity does not match the previous active release")
         temporary = self.active_root / f".current.{uuid.uuid4().hex}.tmp"
         relative_target = os.path.relpath(resolved, self.active_root)
         try:
