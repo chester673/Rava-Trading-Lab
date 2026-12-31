@@ -131,7 +131,7 @@ def _write_units(root: Path, config: dict, *, backend_read_write: str = "/var/li
         "[Service]\nType=simple\nUser=root\nGroup=root\n"
         "WorkingDirectory=/usr/local/lib/rava\n"
         "ExecStart=/usr/bin/python3 -m scripts.release.supervisor_service --config /etc/rava/supervisor.json\n"
-        "Restart=on-failure\nRestartSec=2\nKillSignal=SIGTERM\nTimeoutStopSec=90s\nUMask=0077\n"
+        "Restart=on-failure\nRestartSec=2\nKillSignal=SIGTERM\nTimeoutStopSec=300s\nUMask=0077\n"
         "RuntimeDirectory=rava\nRuntimeDirectoryMode=0750\n"
         "NoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\n"
         "ProtectKernelTunables=true\nProtectKernelModules=true\nProtectControlGroups=true\n"
