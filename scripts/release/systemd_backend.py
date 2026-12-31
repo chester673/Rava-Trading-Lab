@@ -159,6 +159,36 @@ class LinuxSystemdBackend:
     def drain(self, timeout_seconds: int) -> bool:
         return self._systemctl("stop", timeout_seconds + 5)
 
+    def _restore_runtime_identity(self, previous_content: bytes | None) -> None:
+        parent = self.identity_env_path.parent
+        if self.identity_env_path.is_symlink():
+            raise ValueError("runtime identity environment path became a symlink")
+        if previous_content is None:
+            try:
+                self.identity_env_path.unlink()
+            except FileNotFoundError:
+                pass
+            _fsync_directory(parent)
+            return
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".runtime-env-restore.", suffix=".tmp", dir=parent
+        )
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(previous_content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temporary, 0o640)
+            self.ownership_setter(temporary, 0, self.identity_gid)
+            os.replace(temporary, self.identity_env_path)
+            _fsync_directory(parent)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+
     def switch_active(self, release_id: str) -> None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", release_id):
             raise ValueError("release ID is not a safe directory name")
@@ -169,13 +199,26 @@ class LinuxSystemdBackend:
         resolved = release.resolve(strict=True)
         if resolved.parent != releases:
             raise ValueError("candidate release resolves outside release root")
-        identity = self._write_runtime_identity(release_id)
+        if self.identity_env_path.is_symlink():
+            raise ValueError("runtime identity environment path must not be a symlink")
+        previous_identity = (
+            self.identity_env_path.read_bytes() if self.identity_env_path.exists() else None
+        )
+        self._write_runtime_identity(release_id)
         temporary = self.active_root / f".current.{uuid.uuid4().hex}.tmp"
         relative_target = os.path.relpath(resolved, self.active_root)
         try:
             os.symlink(relative_target, temporary)
             os.replace(temporary, self.active_root / "current")
             _fsync_directory(self.active_root)
+        except BaseException:
+            try:
+                self._restore_runtime_identity(previous_identity)
+            except BaseException as restore_error:
+                raise RuntimeError(
+                    "active pointer switch failed and previous runtime identity could not be restored"
+                ) from restore_error
+            raise
         finally:
             try:
                 temporary.unlink()
