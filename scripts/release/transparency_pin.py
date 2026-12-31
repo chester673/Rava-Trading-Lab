@@ -24,7 +24,7 @@ from scripts.release.transparency import (
 _SCHEMA_VERSION = 1
 _APPLICATION_ID = 0x52565031  # "RVP1"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
-_TREE_HEAD_DOMAIN = b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00"
+_TREE_HEAD_DOMAIN = b"RAVA-TRANSPARENCY-TREE-HEAD-V1\x00"
 
 
 class TransparencyPinError(ValueError):
