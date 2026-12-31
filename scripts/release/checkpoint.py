@@ -76,7 +76,12 @@ def create_checkpoint(
 ) -> tuple[dict[str, Any], bytes]:
     head = journal.head(target_key)
     if head is None or head["active_release_id"] is None:
-        raise CheckpointError("cannot checkpoint a target without an active release")
+        raise CheckpointError("cannot checkpoint a target without a confirmed active release")
+    current_operation = journal.operation_at(target_key, head["last_sequence"])
+    if current_operation is None or current_operation["state"] not in {"ACTIVE", "ROLLBACK_COMPLETED"}:
+        raise CheckpointError("checkpoint can advance only from a completed activation or rollback")
+    if current_operation["state"] == "ACTIVE" and current_operation["release_id"] != head["active_release_id"]:
+        raise CheckpointError("active journal head does not match the completed promotion")
     last_event = journal.last_event_digest_for_target(target_key)
     if last_event is None:
         raise CheckpointError("target has no journal event evidence")
@@ -158,18 +163,56 @@ def reconcile_checkpoint(journal: PromotionJournal, verified_checkpoint: Verifie
     head = journal.head(payload["target_key"])
     if head is None:
         raise CheckpointError("local Promotion Journal is older than the external checkpoint")
-    local_event = journal.last_event_digest_for_target(payload["target_key"])
-    expected = (
-        head["last_sequence"],
-        head["last_envelope_digest"],
-        head["active_release_id"],
-        local_event,
-    )
-    checkpoint = (
-        payload["sequence"],
-        payload["last_envelope_digest"],
-        payload["active_release_id"],
-        payload["last_event_digest"],
-    )
-    if expected != checkpoint:
-        raise CheckpointError("local Promotion Journal differs from the external anti-rollback checkpoint")
+    if not journal.verify_event_chain():
+        raise CheckpointError("local Promotion Journal event chain is invalid")
+
+    anchored_operation = journal.operation_at(payload["target_key"], payload["sequence"])
+    if (
+        anchored_operation is None
+        or anchored_operation["envelope_digest"] != payload["last_envelope_digest"]
+        or anchored_operation["state"] not in {"ACTIVE", "ROLLBACK_COMPLETED"}
+    ):
+        raise CheckpointError("checkpoint does not identify a completed local promotion")
+    anchored_active_event = journal.event_digest_for(anchored_operation["promotion_id"], "ACTIVE")
+    if anchored_operation["state"] == "ACTIVE":
+        if anchored_operation["release_id"] != payload["active_release_id"]:
+            raise CheckpointError("checkpoint active release differs from the anchored promotion")
+        if anchored_active_event != payload["last_event_digest"]:
+            raise CheckpointError("checkpoint active event does not match the anchored promotion")
+    else:
+        # A rolled-back promotion consumes its sequence but preserves the previous
+        # active release. Its final event is the rollback completion event.
+        rollback_event = journal.event_digest_for(anchored_operation["promotion_id"], "ROLLBACK_COMPLETED")
+        if rollback_event != payload["last_event_digest"]:
+            raise CheckpointError("checkpoint rollback event does not match the anchored promotion")
+        prior = journal.operation_at(payload["target_key"], payload["sequence"] - 1)
+        if prior is None or prior["release_id"] != payload["active_release_id"]:
+            raise CheckpointError("checkpoint does not identify the preserved previous release")
+
+    if head["last_sequence"] == payload["sequence"]:
+        local_event = journal.last_event_digest_for_target(payload["target_key"])
+        if (
+            head["last_envelope_digest"] != payload["last_envelope_digest"]
+            or head["active_release_id"] != payload["active_release_id"]
+            or local_event != payload["last_event_digest"]
+        ):
+            raise CheckpointError("local Promotion Journal differs from the external anti-rollback checkpoint")
+        return
+
+    # Permit exactly one locally accepted successor beyond the externally anchored
+    # active/rolled-back state. This is the crash-recovery window: it may be pending
+    # installation or activation, but it must not have become active yet.
+    if head["last_sequence"] != payload["sequence"] + 1:
+        raise CheckpointError("local Promotion Journal is more than one promotion ahead of its checkpoint")
+    pending = journal.operation_at(payload["target_key"], head["last_sequence"])
+    if (
+        pending is None
+        or pending["envelope_digest"] != head["last_envelope_digest"]
+        or head["active_release_id"] != payload["active_release_id"]
+        or pending["state"] not in {
+            "ACCEPTED", "STAGING_CREATED", "ARTIFACTS_VERIFIED",
+            "FILES_INSTALLED", "RUNTIME_VALIDATED", "ACTIVATION_REQUESTED",
+            "ACTIVATING", "ACTIVATION_FAILED", "RECOVERY_REQUIRED",
+        }
+    ):
+        raise CheckpointError("local successor is not a single recoverable promotion beyond the checkpoint")
