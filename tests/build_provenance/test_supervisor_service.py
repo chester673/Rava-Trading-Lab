@@ -39,3 +39,22 @@ def test_supervisor_config_rejects_unsafe_values(mutation, message: str) -> None
     mutation(value)
     with pytest.raises(ValueError, match=message):
         validate_config(value)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("unit_name", "../rava-backend.service", "systemd service name"),
+        ("unit_name", "rava-backend.service\\nExecStart=/bin/sh", "systemd service name"),
+        ("health_url", "http://127.0.0.1:8000@attacker.example/health", "loopback HTTP"),
+        ("health_url", "http://127.0.0.1:8000/health?next=http://attacker.example", "loopback HTTP"),
+        ("health_url", "http://localhost:8000/health", "loopback HTTP"),
+    ],
+)
+def test_supervisor_config_rejects_unsafe_unit_and_health_targets(
+    field: str, value: str, message: str
+) -> None:
+    config = _config()
+    config[field] = value
+    with pytest.raises(ValueError, match=message):
+        validate_config(config)
