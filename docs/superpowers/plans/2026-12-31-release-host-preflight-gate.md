@@ -1,6 +1,6 @@
 # Release Host Preflight Gate Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make read-only host Preflight a mandatory fail-closed gate before Release Promotion orchestration can install, recover, or activate a release.
 
@@ -39,15 +39,22 @@
 - `DeploymentResult.host_preflight_report: dict[str, Any] | None`.
 - Internal gate calls `run_preflight(Path("/etc/rava/supervisor.json"))` and validates `rava.host-preflight/v1` plus non-negative integer summary counters.
 
-- [ ] Write failing tests proving FAIL blocks before installer invocation and malformed reports fail closed.
-- [ ] Run the focused tests and confirm the expected missing-gate failures.
-- [ ] Implement the mandatory gate and typed error; preserve the report in every successful DeploymentResult.
-- [ ] Add tests proving WARN-only reports proceed, reports are retained, and preflight runs before interrupted-recovery handling.
-- [ ] Update the runbook with the mandatory pre-install gate and report-retention requirement.
-- [ ] Run focused and complete pytest suites; inspect both CI workflows for the exact final branch HEAD.
-- [ ] Commit the task on `feat/release-promotion-contract-v1`.
+- [x] Write failing tests proving FAIL blocks before installer invocation and malformed reports fail closed.
+- [x] Run the focused tests and confirm the expected missing-gate failures.
+- [x] Implement the mandatory gate and typed error; preserve the report in every successful DeploymentResult.
+- [x] Add tests proving WARN-only reports proceed, reports are retained, and preflight runs before interrupted-recovery handling.
+- [x] Update the runbook with the mandatory pre-install gate and report-retention requirement.
+- [x] Run focused and complete pytest suites; inspect both CI workflows for the exact final branch HEAD.
+- [x] Commit the task on `feat/release-promotion-contract-v1`.
 
-## Completion Notes
+## Execution Record
 
-- No host VPS was available or authorized for live validation; do not claim a real-host run.
+- TDD RED: commit `3c92e683` observed the expected failure: the deployment function did not raise when host Preflight reported a FAIL (1 failed, 450 passed).
+- TDD RED: commit `f34bc11b` observed four expected gate failures: FAIL was not blocked, malformed summary was not blocked, WARN report was not retained, and interrupted recovery was not gated (4 failed, 450 passed).
+- TDD GREEN: commit `c256446f` passed the mandatory gate and report-retention cases (454 passed, 1 warning).
+- TDD RED: commit `6b8681be` exposed an unhashable malformed status raising raw TypeError instead of the typed fail-closed error (1 failed, 454 passed).
+- TDD GREEN: commit `4175ebe7` validates status types before membership checks; complete suite passed: 455 passed, 1 warning.
+- The gate calls the real `run_preflight(Path("/etc/rava/supervisor.json"))` before installer, journal, or Supervisor work. FAIL/malformed reports raise `HostPreflightFailed`; WARN-only reports are retained in `DeploymentResult.host_preflight_report`.
+- Runbook documents the mandatory gate and evidence retention.
+- No host VPS was available or authorized for live validation; no real-host run is claimed.
 - PR #42 remains Draft/open and unmerged; `main` remains unchanged.
