@@ -157,7 +157,7 @@ def promote_install_and_activate(
             recovery_status = "recovery_required"
             current = supervisor.current_release_id()
             activation = ActivationResult(False, current, False, True, str(exc))
-        return DeploymentResult(install, activation, recovery_status)
+        return DeploymentResult(install, activation, recovery_status, host_preflight_report)
 
     # Failed, rejected or terminal rollback states are never reactivated by retry.
     return DeploymentResult(install, None, f"not_activatable:{state}", host_preflight_report)
