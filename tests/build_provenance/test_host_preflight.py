@@ -79,3 +79,23 @@ def test_preflight_returns_structured_failure_for_invalid_supervisor_config(tmp_
     config_check = next(check for check in report["checks"] if check["id"] == "config.schema")
     assert config_check["status"] == "FAIL"
     assert report["summary"]["fail"] >= 1
+
+def test_preflight_rejects_group_or_world_writable_state_directory(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config_path = _write_config(root)
+    active = root / "var/lib/rava/active"
+    active.mkdir(parents=True)
+    active.chmod(0o777)
+
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    active_check = next(check for check in report["checks"] if check["id"] == "path.active_root")
+    assert active_check["status"] == "FAIL"
+    assert "writable" in active_check["message"].lower()
+
