@@ -12,7 +12,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 from scripts.release.canonical_json import DEFAULT_MAX_BYTES, canonicalize, parse_json_bytes, sha256_hex
-from scripts.release.checkpoint import reconcile_checkpoint, verify_checkpoint
+from scripts.release.checkpoint import (
+    reconcile_checkpoint,
+    require_checkpoint_allows_promotion,
+    verify_checkpoint,
+)
 from scripts.release.installer import install_release, safe_extract_release
 from scripts.release.manifest import verify_manifest
 from scripts.release.journal import PromotionJournal
@@ -279,6 +283,9 @@ def promote_and_install(
             now_utc=now_utc,
         )
         reconcile_checkpoint(journal, verified_checkpoint)
+        require_checkpoint_allows_promotion(
+            journal, verified_checkpoint, payload["promotion_id"]
+        )
     elif local_head is not None:
         _require(
             local_head["last_sequence"] == 1,
