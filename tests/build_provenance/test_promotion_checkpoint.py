@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.release.canonical_json import canonicalize
 from scripts.release.checkpoint import (
     CheckpointError,
+    VerifiedCheckpoint,
     create_checkpoint,
     reconcile_checkpoint,
     verify_checkpoint,
@@ -155,4 +156,28 @@ def test_checkpoint_rejects_stale_external_snapshot(tmp_path: Path) -> None:
             now_utc=now,
             maximum_age_seconds=86_400,
         )
+    journal.close()
+
+
+def test_verified_checkpoint_wrapper_rejects_forgery_and_mutation(tmp_path: Path) -> None:
+    with pytest.raises(CheckpointError, match="must come from verify_checkpoint"):
+        VerifiedCheckpoint(document={}, digest="a" * 64, payload_sha256="b" * 64, _verification_token=None)
+
+    journal, target_key = _active_journal(tmp_path / "journal.db")
+    private_pem, public_pem = _pem_pair()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    payload, signature = create_checkpoint(
+        journal,
+        target_key,
+        trust_epoch=1,
+        issued_at_utc=now.isoformat().replace("+00:00", "Z"),
+        private_key_pem=private_pem,
+    )
+    verified = verify_checkpoint(
+        payload, signature, public_pem, expected_target_key=target_key,
+        minimum_trust_epoch=1, now_utc=now,
+    )
+    verified.document["sequence"] = 2
+    with pytest.raises(CheckpointError, match="modified after signature verification"):
+        reconcile_checkpoint(journal, verified)
     journal.close()
