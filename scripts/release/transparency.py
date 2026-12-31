@@ -35,6 +35,7 @@ class VerifiedTreeHead:
     """Opaque evidence returned only after successful signed tree-head validation."""
 
     log_id: str
+    log_key_sha256: str
     tree_size: int
     root_hash: bytes
     sth_timestamp_utc: str
@@ -44,6 +45,8 @@ class VerifiedTreeHead:
     def __post_init__(self) -> None:
         if self._token is not _TREE_HEAD_TOKEN:
             raise TransparencyError("VerifiedTreeHead must come from verify_signed_tree_head")
+        if not isinstance(self.log_key_sha256, str) or not _HEX64.fullmatch(self.log_key_sha256):
+            raise TransparencyError("verified tree head has an invalid log-key fingerprint")
 
 
 def merkle_leaf_hash(leaf: bytes) -> bytes:
@@ -272,8 +275,13 @@ def verify_signed_tree_head(
     except InvalidSignature as exc:
         raise TransparencyError("tree-head signature verification failed") from exc
 
+    log_key_der = key.public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
     return VerifiedTreeHead(
         log_id=document["log_id"],
+        log_key_sha256=sha256_hex(log_key_der),
         tree_size=document["tree_size"],
         root_hash=bytes.fromhex(root_hex),
         sth_timestamp_utc=timestamp,
