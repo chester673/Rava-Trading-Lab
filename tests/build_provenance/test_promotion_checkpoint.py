@@ -182,6 +182,23 @@ def test_journal_rejects_second_successor_while_first_is_unresolved(tmp_path: Pa
     journal.close()
 
 
+def test_checkpoint_signer_refuses_corrupt_local_event_chain(tmp_path: Path) -> None:
+    journal, target_key = _active_journal(tmp_path / "journal.db")
+    private_pem, _ = _pem_pair()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    journal.connection.execute(
+        "UPDATE promotion_events SET event_payload=? WHERE event_id=(SELECT MIN(event_id) FROM promotion_events)",
+        (b"{}",),
+    )
+    with pytest.raises(CheckpointError, match="invalid Promotion Journal event chain"):
+        create_checkpoint(
+            journal, target_key, trust_epoch=1,
+            issued_at_utc=now.isoformat().replace("+00:00", "Z"),
+            private_key_pem=private_pem,
+        )
+    journal.close()
+
+
 def test_checkpoint_rejects_tampering_wrong_target_and_old_epoch(tmp_path: Path) -> None:
     journal, target_key = _active_journal(tmp_path / "journal.db")
     private_pem, public_pem = _pem_pair()
