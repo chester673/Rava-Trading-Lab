@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import tempfile
 import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -23,6 +25,38 @@ class ReleaseInstallResult:
     promotion_id: str
     envelope_digest: str
     release_path: Path | None
+
+
+def _store_verified_manifest(releases_root: Path, release_id: str, manifest_bytes: bytes) -> Path:
+    manifest_root = releases_root.parent / "state" / "manifests"
+    manifest_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if manifest_root.is_symlink():
+        raise ValueError("verified manifest store must not be a symlink")
+    destination = manifest_root / f"{release_id}.json"
+    if destination.exists():
+        if destination.read_bytes() != manifest_bytes:
+            raise ValueError("release ID is already bound to a different manifest")
+        return destination
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{release_id}.", suffix=".tmp", dir=manifest_root)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(manifest_bytes)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o444)
+        os.replace(temporary, destination)
+        directory_fd = os.open(manifest_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+    return destination
 
 
 def _file_sha256(path: Path) -> str:
