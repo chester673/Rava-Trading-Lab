@@ -397,3 +397,14 @@ def test_durable_pin_serializes_concurrent_competing_tree_heads(tmp_path: Path):
     assert sum(not isinstance(item, Exception) for item in outcomes) == 1
     assert sum(isinstance(item, TransparencyPinError) for item in outcomes) == 1
     assert store.read().tree_size == 2
+
+
+def test_durable_pin_revalidates_mutated_verified_tree_head(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    private = Ed25519PrivateKey.generate()
+    head = _signed_head(private, 1, merkle_leaf_hash(b"leaf"))
+    object.__setattr__(head, "tree_size", 0)
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    with pytest.raises(TransparencyPinError, match="invalid tree size"):
+        store.bootstrap(head)
+    assert store.read() is None
