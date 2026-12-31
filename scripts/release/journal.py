@@ -92,6 +92,21 @@ class PromotionJournal:
                 active_release_id TEXT,
                 updated_at_utc TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS activation_nonces (
+                nonce TEXT PRIMARY KEY,
+                promotion_id TEXT NOT NULL,
+                envelope_digest TEXT NOT NULL,
+                claimed_at_utc TEXT NOT NULL,
+                FOREIGN KEY (promotion_id) REFERENCES promotion_operations(promotion_id)
+            );
+            CREATE TRIGGER IF NOT EXISTS activation_nonces_no_update
+            BEFORE UPDATE ON activation_nonces BEGIN
+                SELECT RAISE(ABORT, 'activation nonces are append-only');
+            END;
+            CREATE TRIGGER IF NOT EXISTS activation_nonces_no_delete
+            BEFORE DELETE ON activation_nonces BEGIN
+                SELECT RAISE(ABORT, 'activation nonces are append-only');
+            END;
             CREATE TRIGGER IF NOT EXISTS promotion_events_no_update
             BEFORE UPDATE ON promotion_events BEGIN
                 SELECT RAISE(ABORT, 'promotion events are append-only');
@@ -251,6 +266,37 @@ class PromotionJournal:
                     (row["release_id"], now, row["target_key"]),
                 )
             db.execute("COMMIT")
+        except Exception:
+            db.execute("ROLLBACK")
+            raise
+
+    def claim_activation_nonce(self, nonce: str, promotion_id: str, envelope_digest: str) -> bool:
+        """Return True for a new nonce, False for an exact replay; reject nonce rebinding."""
+        if not isinstance(nonce, str) or len(nonce) != 36:
+            raise ValueError("activation nonce must be a UUIDv4")
+        db = self.connection
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            existing = db.execute(
+                "SELECT promotion_id, envelope_digest FROM activation_nonces WHERE nonce=?",
+                (nonce,),
+            ).fetchone()
+            if existing is not None:
+                if existing["promotion_id"] == promotion_id and existing["envelope_digest"] == envelope_digest:
+                    db.execute("COMMIT")
+                    return False
+                raise PromotionConflict("activation nonce was already bound to another request")
+            if db.execute(
+                "SELECT 1 FROM promotion_operations WHERE promotion_id=? AND envelope_digest=?",
+                (promotion_id, envelope_digest),
+            ).fetchone() is None:
+                raise ValueError("activation nonce does not reference an accepted promotion")
+            db.execute(
+                "INSERT INTO activation_nonces (nonce, promotion_id, envelope_digest, claimed_at_utc) VALUES (?, ?, ?, ?)",
+                (nonce, promotion_id, envelope_digest, self._now()),
+            )
+            db.execute("COMMIT")
+            return True
         except Exception:
             db.execute("ROLLBACK")
             raise
