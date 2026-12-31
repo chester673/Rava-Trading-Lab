@@ -259,3 +259,33 @@ def test_signed_tree_head_requires_pinned_log_key_and_exact_statement():
         verify_signed_tree_head(
             mutated, signature, public_pem, expected_log_id="rava-test-log", now_utc=now
         )
+
+
+def test_signed_tree_head_rejects_malformed_and_non_ed25519_public_keys():
+    document = {
+        "schema": "rava.transparency-tree-head/v1",
+        "log_id": "rava-test-log",
+        "tree_size": 1,
+        "root_hash": "ab" * 32,
+        "sth_timestamp_utc": "2026-12-31T00:00:00Z",
+    }
+    with pytest.raises(TransparencyError, match="malformed or unsupported"):
+        verify_signed_tree_head(
+            document, b"s" * 64, b"not a PEM key",
+            expected_log_id="rava-test-log",
+            now_utc=datetime(2026, 12, 31, tzinfo=timezone.utc),
+        )
+
+    rsa_private = __import__("cryptography.hazmat.primitives.asymmetric.rsa", fromlist=["generate_private_key"]).generate_private_key(
+        public_exponent=65537, key_size=2048
+    )
+    rsa_public = rsa_private.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    with pytest.raises(TransparencyError, match="must be Ed25519"):
+        verify_signed_tree_head(
+            document, b"s" * 64, rsa_public,
+            expected_log_id="rava-test-log",
+            now_utc=datetime(2026, 12, 31, tzinfo=timezone.utc),
+        )
