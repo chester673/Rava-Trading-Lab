@@ -1,0 +1,15 @@
+{
+  "schema": "rava.supervisor-config/v1",
+  "socket_path": "/run/rava/supervisor.sock",
+  "allowed_installer_uids": [1001],
+  "socket_gid": 1002,
+  "journal_path": "/var/lib/rava/state/promotion-journal.db",
+  "active_root": "/var/lib/rava/active",
+  "releases_root": "/var/lib/rava/releases",
+  "manifest_store_root": "/var/lib/rava/manifests",
+  "identity_env_path": "/var/lib/rava/runtime-identity/runtime.env",
+  "identity_gid": 1003,
+  "unit_name": "rava-backend.service",
+  "health_url": "http://127.0.0.1:8000/health",
+  "drain_timeout_seconds": 60
+}

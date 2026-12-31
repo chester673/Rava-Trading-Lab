@@ -1,0 +1,40 @@
+[Unit]
+Description=Rava Trading Lab Supervisor
+After=local-fs.target
+Before=rava-backend.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/usr/local/lib/rava
+ExecStart=/usr/bin/python3 -m scripts.release.supervisor_service --config /etc/rava/supervisor.json
+Restart=on-failure
+RestartSec=2
+KillSignal=SIGTERM
+TimeoutStopSec=20
+UMask=0077
+RuntimeDirectory=rava
+RuntimeDirectoryMode=0750
+RuntimeDirectoryGroup=rava-installer
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /var/lib/rava/runtime-identity /run/rava
+
+[Install]
+WantedBy=multi-user.target

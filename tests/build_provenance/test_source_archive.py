@@ -131,3 +131,24 @@ def test_source_archive_rejects_export_subst_rewriting(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "source archive content differs from Git blob" in result.stderr
     assert not output.exists()
+
+
+def test_source_archive_rejects_symlinks_in_release_v1(tmp_path: Path) -> None:
+    repo, _ = _fixture_repo(tmp_path)
+    target = repo / "backend" / "linked.txt"
+    target.symlink_to("app.py")
+    _git(repo, "add", "backend/linked.txt")
+    _git(repo, "commit", "-qm", "add a source symlink")
+    commit = _git(repo, "rev-parse", "HEAD")
+    output = tmp_path / "rejected-symlink.tar.gz"
+
+    result = subprocess.run(
+        [sys.executable, str(BUILDER), "--repo", str(repo),
+         "--commit", commit, "--output", str(output)],
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert "symlinks are forbidden" in result.stderr
+    assert not output.exists()

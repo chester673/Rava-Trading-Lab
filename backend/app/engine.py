@@ -47,8 +47,23 @@ def run_report(
     initial_balance: float,
     point_size: float | None = None,
     split_timestamp: str | None = None,
+    execution_inputs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from backtest_costs import BacktestCostModel
+
+    if execution_inputs is not None:
+        required = {
+            "initial_balance", "account_currency", "point_size", "cost_model",
+            "risk_sizing", "stop_loss", "price_basis", "trade_start_time",
+            "split_timestamp", "warmup_policy", "session_timezone",
+            "session_calendar_id", "requested_session_filters", "engine_behavior",
+        }
+        if not isinstance(execution_inputs, dict) or set(execution_inputs) != required:
+            raise ValueError("effective execution snapshot is incomplete")
+        cost_model = execution_inputs["cost_model"]
+        initial_balance = execution_inputs["initial_balance"]
+        point_size = execution_inputs["point_size"]
+        split_timestamp = execution_inputs["split_timestamp"]
 
     return build_report(
         specification,

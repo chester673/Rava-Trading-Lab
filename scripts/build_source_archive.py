@@ -41,8 +41,8 @@ def _verify_archive_matches_commit(repo: Path, commit: str, archive_bytes: bytes
             path = raw_path.decode("utf-8")
         except (ValueError, UnicodeDecodeError) as exc:
             raise ValueError("Git source tree contains an unsupported entry") from exc
-        if object_type != "blob" or mode not in {"100644", "100755", "120000"}:
-            raise ValueError(f"unsupported Git source entry: {path}")
+        if object_type != "blob" or mode not in {"100644", "100755"}:
+            raise ValueError(f"unsupported Git source entry (symlinks are forbidden in release v1): {path}")
         if path in expected:
             raise ValueError(f"duplicate Git source path: {path}")
         expected[path] = (mode, oid)
@@ -69,7 +69,7 @@ def _verify_archive_matches_commit(repo: Path, commit: str, archive_bytes: bytes
                     raise ValueError("source archive contains an unsafe path")
                 if member.isdir():
                     actual_directories.add(name)
-                elif member.isfile() or member.issym():
+                elif member.isfile():
                     if name in actual_files:
                         raise ValueError(f"source archive contains duplicate path: {name}")
                     actual_files[name] = member
@@ -88,18 +88,14 @@ def _verify_archive_matches_commit(repo: Path, commit: str, archive_bytes: bytes
             for path, (mode, oid) in expected.items():
                 member = actual_files[path]
                 blob = _git(repo, "cat-file", "blob", oid)
-                if mode == "120000":
-                    if not member.issym() or os.fsencode(member.linkname) != blob:
-                        raise ValueError(f"source archive symlink differs from Git blob: {path}")
-                else:
-                    if not member.isfile():
-                        raise ValueError(f"source archive entry type differs from Git tree: {path}")
-                    stream = tar.extractfile(member)
-                    if stream is None or stream.read() != blob:
-                        raise ValueError(f"source archive content differs from Git blob: {path}")
-                    expected_mode = 0o775 if mode == "100755" else 0o664
-                    if member.mode & 0o777 != expected_mode:
-                        raise ValueError(f"source archive mode differs from Git tree: {path}")
+                if not member.isfile():
+                    raise ValueError(f"source archive entry type differs from Git tree: {path}")
+                stream = tar.extractfile(member)
+                if stream is None or stream.read() != blob:
+                    raise ValueError(f"source archive content differs from Git blob: {path}")
+                expected_mode = 0o775 if mode == "100755" else 0o664
+                if member.mode & 0o777 != expected_mode:
+                    raise ValueError(f"source archive mode differs from Git tree: {path}")
     except tarfile.TarError as exc:
         raise ValueError("source archive is not a valid tar stream") from exc
 

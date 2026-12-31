@@ -345,7 +345,7 @@ def test_backtest_engine_receives_reloaded_persisted_snapshots(monkeypatch, tmp_
     strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
     observed = {}
 
-    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None):
+    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None, execution_inputs=None):
         observed["strategy"] = specification
         observed["bars"] = bars
         observed["cost_model"] = cost_model
@@ -372,7 +372,7 @@ def test_backtest_persists_and_executes_the_same_utc_normalized_bars(monkeypatch
     supplied[1]["timestamp"] = "2026-12-27T13:05:00+03:00"
     observed = {}
 
-    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None):
+    def capture(specification, *, bars, cost_model, initial_balance, point_size=None, split_timestamp=None, execution_inputs=None):
         observed["bars"] = bars
         return {"report_version": "normalization-test", "result": {"metrics": {"trade_count": 0}}}
 
@@ -473,7 +473,11 @@ def test_api_marks_corrupt_snapshot_failed_without_running_engine(monkeypatch, t
     })
     assert response.status_code == 500
     backtest_id = response.json()["detail"]["backtest_id"]
-    stored = Repository(str(tmp_path / "backend.sqlite3")).get_backtest(backtest_id)
+    repository = Repository(str(tmp_path / "backend.sqlite3"))
+    with repository.connect() as connection:
+        stored = connection.execute(
+            "SELECT status, error FROM backtests WHERE id = ?", (backtest_id,)
+        ).fetchone()
     assert stored["status"] == "failed"
     assert stored["error"] == "backtest input snapshot integrity check failed"
 
@@ -841,3 +845,159 @@ def test_runtime_dependency_inventory_is_canonical_but_not_misrepresented_as_loc
     assert runtime["dependency_lock_ref"] is None
 
 
+
+
+def test_health_reports_runtime_release_identity(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAVA_RELEASE_ID", "release-health-test")
+    monkeypatch.setenv("RAVA_SOURCE_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+    response = client(tmp_path).get("/health")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "release_id": "release-health-test",
+        "source_commit": "0123456789abcdef0123456789abcdef01234567",
+    }
+
+
+def test_backtest_rejects_client_supplied_provenance_fields(tmp_path):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+        "engine_tree_sha256": "a" * 64,
+        "manifest": {"client_claim": True},
+    })
+    assert response.status_code == 422
+
+
+def test_engine_receives_effective_execution_snapshot_from_persisted_manifest(
+    monkeypatch, tmp_path
+):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    observed = {}
+
+    def capture_report(specification, **kwargs):
+        observed.update(kwargs)
+        return {"report_version": "execution-snapshot-test", "result": {"ok": True}}
+
+    monkeypatch.setattr("backend.app.main.run_report", capture_report)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    assert observed["execution_inputs"] == response.json()["manifest"]["execution"]
+
+
+def test_unexpected_engine_exception_is_not_written_to_logs(monkeypatch, tmp_path, caplog):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("password=journal-secret filesystem=/private/rava")
+
+    monkeypatch.setattr("backend.app.main.run_report", explode)
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 500
+    assert "journal-secret" not in caplog.text
+    assert "/private/rava" not in caplog.text
+
+
+def test_get_backtest_returns_generic_error_when_manifest_integrity_fails(tmp_path):
+    from fastapi.testclient import TestClient
+
+    api = TestClient(create_app(str(tmp_path / "backend.sqlite3")), raise_server_exceptions=False)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    created = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    }).json()
+    repository = api.app.state.repository
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET manifest_json = ? WHERE id = ?",
+            ("{}", created["id"]),
+        )
+    response = api.get(f"/api/v1/backtests/{created['id']}")
+    assert response.status_code == 500
+    assert response.json()["detail"] == "backtest provenance unavailable"
+
+
+def test_api_manifest_conforms_to_v1_schema(tmp_path):
+    import json
+    from pathlib import Path
+    from jsonschema import Draft202012Validator
+
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    response = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert response.status_code == 201
+    schema_path = (
+        Path(__file__).parents[2]
+        / "strategy-spec"
+        / "schemas"
+        / "backtest-reproducibility-manifest-v1.schema.json"
+    )
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator(
+        schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+    ).validate(response.json()["manifest"])
+
+
+@pytest.mark.parametrize(
+    "binding",
+    ["strategy_digest", "dataset_digest", "strategy_record_id", "execution_inputs"],
+)
+def test_get_backtest_rejects_rehashed_manifest_with_broken_bindings(
+    tmp_path, binding
+):
+    api = client(tmp_path)
+    strategy = api.post("/api/v1/strategies", json=strategy_payload()).json()
+    created = api.post("/api/v1/backtests", json={
+        "strategy_id": strategy["id"],
+        "bars": bars(),
+        "cost_model": costs(),
+        "initial_balance": 10000,
+    })
+    assert created.status_code == 201
+    manifest = created.json()["manifest"]
+    if binding == "strategy_digest":
+        manifest["strategy"]["specification_sha256"] = "0" * 64
+    elif binding == "dataset_digest":
+        manifest["dataset"]["canonical_bars_sha256"] = "0" * 64
+    elif binding == "strategy_record_id":
+        manifest["strategy"]["strategy_record_id"] = "999"
+    else:
+        manifest["execution"]["initial_balance"] = 12345
+
+    digest_payload = copy.deepcopy(manifest)
+    digest_payload["artifacts"].pop("manifest_sha256")
+    manifest["artifacts"]["manifest_sha256"] = canonical_sha256(digest_payload)
+    repository = api.app.state.repository
+    with repository.connect() as connection:
+        connection.execute(
+            "UPDATE backtests SET manifest_json = ? WHERE id = ?",
+            (rfc8785.dumps(manifest).decode("utf-8"), created.json()["id"]),
+        )
+
+    from backend.app.repository import SnapshotIntegrityError
+    with pytest.raises(SnapshotIntegrityError, match="manifest binding mismatch"):
+        repository.get_backtest(created.json()["id"])
