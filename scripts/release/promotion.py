@@ -69,7 +69,7 @@ def validate_payload(payload: Any) -> None:
         raise ValueError("release_id must be non-empty")
     digest_names = {
         "manifest_sha256", "bundle_sha256", "verification_report_sha256",
-        "verifier_sha256", "policy_sha256",
+        "verifier_sha256", "verification_policy_sha256", "trust_policy_sha256",
     }
     digests = payload["digests"]
     if not isinstance(digests, dict) or set(digests) != digest_names:
