@@ -99,3 +99,43 @@ def test_preflight_rejects_group_or_world_writable_state_directory(tmp_path: Pat
     assert active_check["status"] == "FAIL"
     assert "writable" in active_check["message"].lower()
 
+def _write_units(root: Path, config: dict, *, backend_read_write: str = "/var/lib/rava/data") -> None:
+    unit_dir = root / "etc/systemd/system"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "rava-backend.service").write_text(
+        "[Unit]\nDescription=Backend\nAfter=network.target\n\n"
+        "[Service]\nUser=rava-runtime\nGroup=rava-runtime\n"
+        f"EnvironmentFile={config['identity_env_path']}\n"
+        "NoNewPrivileges=true\nProtectSystem=strict\n"
+        "ReadOnlyPaths=/var/lib/rava/releases /var/lib/rava/active /var/lib/rava/manifests /var/lib/rava/runtime\n"
+        f"ReadWritePaths={backend_read_write}\n",
+        encoding="utf-8",
+    )
+    (unit_dir / "rava-supervisor.service").write_text(
+        "[Unit]\nDescription=Supervisor\nBefore=rava-backend.service\nAfter=local-fs.target\n\n"
+        "[Service]\nUser=root\nGroup=root\nNoNewPrivileges=true\nProtectSystem=strict\n"
+        "RuntimeDirectory=rava\nRuntimeDirectoryMode=0750\n"
+        "ReadWritePaths=/var/lib/rava/active /var/lib/rava/state /var/lib/rava/runtime-identity /run/rava\n\n"
+        "[Install]\nWantedBy=multi-user.target\n",
+        encoding="utf-8",
+    )
+
+
+def test_preflight_rejects_backend_writable_paths_outside_persistent_data(tmp_path: Path) -> None:
+    root = tmp_path / "host"
+    root.mkdir()
+    config = _config()
+    config_path = _write_config(root)
+    _write_units(root, config, backend_read_write="/var/lib/rava/data /etc")
+    
+    report = run_preflight(
+        config_path,
+        root=root,
+        command_runner=_command_runner,
+        account_resolver=lambda kind, value: None,
+    )
+
+    hardening = next(check for check in report["checks"] if check["id"] == "unit.backend_hardening")
+    assert hardening["status"] == "FAIL"
+    assert "only" in hardening["message"].lower() or "readwritepaths" in hardening["message"].lower()
+
