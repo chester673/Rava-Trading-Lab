@@ -1,8 +1,10 @@
 """Offline validation of an installed candidate Python runtime and FastAPI health endpoint."""
 from __future__ import annotations
 
+import json
 import os
 import platform
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -17,6 +19,52 @@ def _platform_os() -> str:
     if value == "darwin":
         return "macos"
     return value
+
+
+def _locked_versions(lock_path: Path) -> dict[str, str]:
+    pins: dict[str, str] = {}
+    pattern = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)==([A-Za-z0-9][A-Za-z0-9.+!_-]*)")
+    for raw_line in lock_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", "--")):
+            continue
+        match = pattern.match(line)
+        if match:
+            name = re.sub(r"[-_.]+", "-", match.group(1)).lower()
+            if name in pins:
+                raise ValueError(f"runtime lock contains duplicate package pin: {name}")
+            pins[name] = match.group(2)
+    if not pins:
+        raise ValueError("runtime lock contains no exact package pins")
+    return pins
+
+
+def _verify_installed_versions(lock_path: Path, pip_list_json: str) -> None:
+    try:
+        installed_rows = json.loads(pip_list_json)
+    except json.JSONDecodeError as exc:
+        raise ValueError("pip list returned malformed JSON") from exc
+    if not isinstance(installed_rows, list):
+        raise ValueError("pip list did not return a package array")
+    installed: dict[str, str] = {}
+    for row in installed_rows:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str) or not isinstance(row.get("version"), str):
+            raise ValueError("pip list contains a malformed package record")
+        name = re.sub(r"[-_.]+", "-", row["name"]).lower()
+        if name in installed:
+            raise ValueError(f"installed runtime contains duplicate package name: {name}")
+        installed[name] = row["version"]
+    locked = _locked_versions(lock_path)
+    bootstrap = {"pip", "setuptools", "wheel"}
+    missing_or_changed = {
+        name: version for name, version in locked.items()
+        if installed.get(name) != version
+    }
+    unexpected = sorted(set(installed) - set(locked) - bootstrap)
+    if missing_or_changed or unexpected:
+        raise ValueError(
+            f"installed runtime differs from exact lock pins; mismatched={missing_or_changed}, unexpected={unexpected}"
+        )
 
 
 def validate_runtime(
@@ -90,6 +138,18 @@ def validate_runtime(
         )
         if dependency_check.returncode != 0:
             raise ValueError("candidate runtime dependency consistency check failed")
+        installed_packages = command_runner(
+            [str(resolved_python), "-m", "pip", "list", "--format=json"],
+            cwd=release_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+        if installed_packages.returncode != 0:
+            raise ValueError("candidate runtime package inventory failed")
+        _verify_installed_versions(runtime_lock_path, installed_packages.stdout or "")
 
         health_code = (
             "import sys; "
