@@ -82,7 +82,7 @@ def test_systemd_backend_rejects_symlinked_verified_manifest(tmp_path: Path) -> 
     releases.mkdir()
     (releases / "release-a").mkdir()
     manifests_root = tmp_path / "state" / "manifests"
-    manifests = _write_manifests(manifests_root, ["release-a"])
+    _write_manifests(manifests_root, ["release-a"])
     original = manifests_root / "release-a.json"
     linked = manifests_root / "release-link.json"
     linked.symlink_to(original)
