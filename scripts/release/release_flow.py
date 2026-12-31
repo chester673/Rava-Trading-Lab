@@ -33,8 +33,10 @@ def _store_verified_manifest(releases_root: Path, release_id: str, manifest_byte
     if manifest_root.is_symlink():
         raise ValueError("verified manifest store must not be a symlink")
     destination = manifest_root / f"{release_id}.json"
+    if destination.is_symlink():
+        raise ValueError("verified manifest destination must not be a symlink")
     if destination.exists():
-        if destination.read_bytes() != manifest_bytes:
+        if not destination.is_file() or destination.read_bytes() != manifest_bytes:
             raise ValueError("release ID is already bound to a different manifest")
         return destination
     descriptor, temporary = tempfile.mkstemp(prefix=f".{release_id}.", suffix=".tmp", dir=manifest_root)
@@ -323,6 +325,7 @@ def promote_and_install(
                 or runtime_result.get("release_id") != payload["release_id"]
             ):
                 raise ValueError("installed runtime validation failed")
+            _store_verified_manifest(releases_root, payload["release_id"], manifest_bytes)
             journal.transition(payload["promotion_id"], "RUNTIME_VALIDATED", details={
                 "runtime_validation_sha256": sha256_hex(canonicalize(runtime_result)),
             })
@@ -337,6 +340,7 @@ def promote_and_install(
             if installed_path.is_symlink() or not installed_path.is_dir():
                 raise ValueError("validated release directory is missing or unsafe")
             verify_manifest(installed_path, manifest)
+            _store_verified_manifest(releases_root, payload["release_id"], manifest_bytes)
             return ReleaseInstallResult(
                 status="runtime_validated",
                 promotion_id=payload["promotion_id"],
