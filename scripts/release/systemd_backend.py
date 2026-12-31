@@ -201,6 +201,9 @@ class LinuxSystemdBackend:
             raise ValueError("candidate release resolves outside release root")
         if self.identity_env_path.is_symlink():
             raise ValueError("runtime identity environment path must not be a symlink")
+        if self.identity_env_path.exists() and not self.identity_env_path.is_file():
+            raise ValueError("runtime identity environment path must be a regular file")
+        previous_release_id = self.current_release_id()
         previous_identity = (
             self.identity_env_path.read_bytes() if self.identity_env_path.exists() else None
         )
@@ -213,10 +216,30 @@ class LinuxSystemdBackend:
             _fsync_directory(self.active_root)
         except BaseException:
             try:
+                if self.current_release_id() == release_id:
+                    pointer = self.active_root / "current"
+                    if previous_release_id is None:
+                        pointer.unlink()
+                        _fsync_directory(self.active_root)
+                    else:
+                        previous = self.releases_root / previous_release_id
+                        rollback_link = self.active_root / f".current-restore.{uuid.uuid4().hex}.tmp"
+                        try:
+                            os.symlink(
+                                os.path.relpath(previous.resolve(strict=True), self.active_root),
+                                rollback_link,
+                            )
+                            os.replace(rollback_link, pointer)
+                            _fsync_directory(self.active_root)
+                        finally:
+                            try:
+                                rollback_link.unlink()
+                            except FileNotFoundError:
+                                pass
                 self._restore_runtime_identity(previous_identity)
             except BaseException as restore_error:
                 raise RuntimeError(
-                    "active pointer switch failed and previous runtime identity could not be restored"
+                    "active pointer switch failed and previous runtime state could not be restored"
                 ) from restore_error
             raise
         finally:
