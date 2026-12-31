@@ -77,6 +77,50 @@ def test_systemd_backend_switches_active_pointer_atomically_and_checks_release_i
     assert not list(active.glob(".current.*.tmp"))
 
 
+def test_systemd_backend_rejects_symlinked_verified_manifest(tmp_path: Path) -> None:
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    (releases / "release-a").mkdir()
+    manifests_root = tmp_path / "state" / "manifests"
+    manifests = _write_manifests(manifests_root, ["release-a"])
+    original = manifests_root / "release-a.json"
+    linked = manifests_root / "release-link.json"
+    linked.symlink_to(original)
+    original.rename(manifests_root / "release-target.json")
+    linked.rename(original)
+
+    backend = LinuxSystemdBackend(
+        active_root=tmp_path / "active",
+        releases_root=releases,
+        manifest_store_root=manifests_root,
+        identity_env_path=tmp_path / "runtime.env",
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
+    )
+    with pytest.raises(ValueError, match="without following symlinks"):
+        backend._load_release_identity("release-a")
+
+
+def test_systemd_backend_rejects_oversized_verified_manifest(tmp_path: Path) -> None:
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    (releases / "release-a").mkdir()
+    manifests_root = tmp_path / "state" / "manifests"
+    _write_manifests(manifests_root, ["release-a"])
+    (manifests_root / "release-a.json").write_bytes(b"x" * (1024 * 1024 + 1))
+
+    backend = LinuxSystemdBackend(
+        active_root=tmp_path / "active",
+        releases_root=releases,
+        manifest_store_root=manifests_root,
+        identity_env_path=tmp_path / "runtime.env",
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
+    )
+    with pytest.raises(ValueError, match="1 MiB size limit"):
+        backend._load_release_identity("release-a")
+
+
 def test_systemd_backend_rejects_generic_health_without_release_identity(tmp_path: Path) -> None:
     active = tmp_path / "active"
     releases = tmp_path / "releases"
