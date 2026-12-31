@@ -15,31 +15,7 @@ from scripts.release.journal import PromotionJournal
 from scripts.release.systemd_backend import LinuxSystemdBackend
 
 
-def _strict_json(path: Path) -> dict[str, Any]:
-    metadata = path.stat()
-    if metadata.st_uid != 0 or metadata.st_mode & 0o022:
-        raise PermissionError("Supervisor config must be root-owned and not group/world writable")
-
-    def unique_pairs(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"duplicate Supervisor config key: {key}")
-            result[key] = value
-        return result
-
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_pairs)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("Supervisor config is not valid UTF-8 JSON") from exc
-    def unique_pairs(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"duplicate Supervisor config key: {key}")
-            result[key] = value
-
-    def validate_config(value: Any) -> dict[str, Any]:
+def validate_config(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("Supervisor config must be a JSON object")
     expected = {
@@ -59,6 +35,8 @@ def _strict_json(path: Path) -> dict[str, Any]:
     uids = value["allowed_installer_uids"]
     if not isinstance(uids, list) or not uids or any(type(uid) is not int or uid < 0 for uid in uids):
         raise ValueError("allowed_installer_uids must be a non-empty integer list")
+    if len(set(uids)) != len(uids):
+        raise ValueError("allowed_installer_uids must not contain duplicates")
     for field in ("socket_gid", "identity_gid"):
         if value[field] is not None and (type(value[field]) is not int or value[field] < 0):
             raise ValueError(f"{field} must be a non-negative integer or null")
@@ -71,6 +49,33 @@ def _strict_json(path: Path) -> dict[str, Any]:
     return value
 
 
+def _strict_json(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        raise PermissionError("Supervisor config path must not be a symlink")
+    metadata = path.stat()
+    if metadata.st_uid != 0 or metadata.st_mode & 0o022:
+        raise PermissionError("Supervisor config must be root-owned and not group/world writable")
+
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate Supervisor config key: {key}")
+            result[key] = value
+        return result
+
+    def reject_constant(value):
+        raise ValueError(f"non-finite JSON number is forbidden: {value}")
+
+    try:
+        value = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=unique_pairs,
+            parse_constant=reject_constant,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Supervisor config is not valid UTF-8 JSON") from exc
+    return validate_config(value)
 
 
 def main() -> None:
