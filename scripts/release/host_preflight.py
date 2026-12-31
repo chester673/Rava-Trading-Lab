@@ -386,15 +386,27 @@ def run_preflight(
             continue
         try:
             result = _run_read_only(runner, [executable, "is-enabled", unit_name])
-            enabled = getattr(result, "returncode", 1) == 0
-            if key == "backend" and enabled:
-                _check(checks, "systemd.backend_enabled", "FAIL", "backend unit is enabled for boot; only Supervisor may be enabled")
-            elif key == "backend":
-                _check(checks, "systemd.backend_enabled", "PASS", "backend unit is not enabled for unconditional boot")
-            elif enabled:
-                _check(checks, "systemd.supervisor_enabled", "PASS", "Supervisor unit is enabled for boot")
+            state_lines = (getattr(result, "stdout", "") or "").strip().lower().splitlines()
+            state = state_lines[0].strip() if state_lines else ""
+            returncode = getattr(result, "returncode", 1)
+            enabled_states = {"enabled", "enabled-runtime", "linked", "linked-runtime", "alias"}
+            disabled_states = {"disabled", "static", "indirect", "generated", "transient"}
+            if state in enabled_states or (not state and returncode == 0):
+                enabled = True
+            elif state in disabled_states or returncode == 1:
+                enabled = False
             else:
-                _check(checks, "systemd.supervisor_enabled", "WARN", "Supervisor is not enabled; preflight will not enable it")
+                _check(checks, f"systemd.{key}_enabled", "WARN",
+                       f"systemctl returned an unrecognized unit state: {state or returncode}", state=state)
+                continue
+            if key == "backend" and enabled:
+                _check(checks, "systemd.backend_enabled", "FAIL", "backend unit is enabled for boot; only Supervisor may be enabled", state=state)
+            elif key == "backend":
+                _check(checks, "systemd.backend_enabled", "PASS", "backend unit is not enabled for unconditional boot", state=state)
+            elif enabled:
+                _check(checks, "systemd.supervisor_enabled", "PASS", "Supervisor unit is enabled for boot", state=state)
+            else:
+                _check(checks, "systemd.supervisor_enabled", "WARN", "Supervisor is not enabled; preflight will not enable it", state=state)
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             _check(checks, f"systemd.{key}_enabled", "WARN", f"could not inspect unit enablement: {exc}")
 
