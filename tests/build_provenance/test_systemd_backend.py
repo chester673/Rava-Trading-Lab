@@ -170,3 +170,43 @@ def test_systemd_backend_reports_start_failure_and_health_failure(tmp_path: Path
         backend.start("release-a")
     result = backend.health_check("release-a")
     assert result["healthy"] is False
+
+
+def test_systemd_backend_restores_previous_runtime_identity_when_pointer_switch_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scripts.release.systemd_backend as systemd_backend_module
+
+    active = tmp_path / "active"
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    (releases / "release-a").mkdir()
+    (releases / "release-b").mkdir()
+    manifests = _write_manifests(tmp_path / "state" / "manifests", ["release-a", "release-b"])
+    identity_env = tmp_path / "etc" / "runtime.env"
+    backend = LinuxSystemdBackend(
+        active_root=active,
+        releases_root=releases,
+        manifest_store_root=tmp_path / "state" / "manifests",
+        identity_env_path=identity_env,
+        identity_gid=__import__("os").getgid(),
+        ownership_setter=lambda path, uid, gid: None,
+        command_runner=_runner([]),
+    )
+    backend.switch_active("release-a")
+    original_replace = systemd_backend_module.os.replace
+
+    def fail_active_pointer_replace(source, destination):
+        if Path(destination) == active / "current":
+            raise OSError("injected active pointer replacement failure")
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(systemd_backend_module.os, "replace", fail_active_pointer_replace)
+    with pytest.raises(OSError, match="injected active pointer"):
+        backend.switch_active("release-b")
+
+    assert backend.current_release_id() == "release-a"
+    assert identity_env.read_text(encoding="ascii") == (
+        'RAVA_RELEASE_ID="release-a"\\n'
+        f'RAVA_SOURCE_COMMIT="{manifests["release-a"]}"\\n'
+    )
