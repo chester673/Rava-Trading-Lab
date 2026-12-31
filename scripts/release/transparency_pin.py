@@ -74,10 +74,17 @@ class TransparencyPinStore:
                     raise TransparencyPinError("transparency pin database must be a regular file")
                 if info.st_mode & 0o022:
                     raise TransparencyPinError("transparency pin database must not be group/world writable")
+                if info.st_nlink != 1:
+                    raise TransparencyPinError("transparency pin database must not have hard-link aliases")
+                if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
+                    raise TransparencyPinError("transparency pin database must be owned by the service account")
             elif not stat.S_ISDIR(info.st_mode):
                 raise TransparencyPinError("transparency pin parent components must be directories")
-            elif component == self.path.parent and info.st_mode & 0o077:
-                raise TransparencyPinError("transparency pin parent directory must be owner-only")
+            elif component == self.path.parent:
+                if info.st_mode & 0o077:
+                    raise TransparencyPinError("transparency pin parent directory must be owner-only")
+                if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
+                    raise TransparencyPinError("transparency pin parent directory must be owned by the service account")
 
     def _connect(self) -> sqlite3.Connection:
         self._validate_path(allow_missing_file=True)
