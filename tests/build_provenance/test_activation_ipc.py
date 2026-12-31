@@ -277,11 +277,8 @@ def test_activation_socket_directory_is_reowned_by_root_before_permissions(
 
     journal, _, _ = _accepted_operation(tmp_path / "journal.db")
     calls = []
-    original_chown = activation_ipc_module.os.chown
-
     def record_chown(path, uid, gid, *args, **kwargs):
         calls.append((Path(path), uid, gid))
-        return original_chown(path, uid, gid, *args, **kwargs)
 
     monkeypatch.setattr(activation_ipc_module.os, "chown", record_chown)
     socket_path = tmp_path / "run" / "supervisor.sock"
