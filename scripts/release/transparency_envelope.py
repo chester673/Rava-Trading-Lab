@@ -208,17 +208,6 @@ def verify_transparency_envelope(
     )
 
 
-def _assert_envelope_pin_is_current(verified_envelope: VerifiedTransparencyEnvelope) -> None:
-    try:
-        current_pin = verified_envelope.pin_store.read()
-    except TransparencyPinError as exc:
-        raise TransparencyEnvelopeError("cannot confirm the current transparency pin") from exc
-    if current_pin != verified_envelope.pin:
-        raise TransparencyEnvelopeError(
-            "verified transparency envelope is no longer bound to the current durable pin"
-        )
-
-
 def reconcile_transparency_checkpoint(
     journal: Any,
     verified_envelope: VerifiedTransparencyEnvelope,
@@ -230,14 +219,21 @@ def reconcile_transparency_checkpoint(
     """Apply freshness and Journal reconciliation only to opaque verified evidence."""
     if not isinstance(verified_envelope, VerifiedTransparencyEnvelope):
         raise TransparencyEnvelopeError("a verified transparency envelope is required")
-    _assert_envelope_pin_is_current(verified_envelope)
-    validate_checkpoint_freshness(
-        verified_envelope.checkpoint,
-        now_utc=now_utc,
-        maximum_age_seconds=maximum_age_seconds,
-        allowed_clock_skew_seconds=allowed_clock_skew_seconds,
-    )
-    reconcile_checkpoint(journal, verified_envelope.checkpoint)
+    def _reconcile_under_pin_lock() -> None:
+        validate_checkpoint_freshness(
+            verified_envelope.checkpoint,
+            now_utc=now_utc,
+            maximum_age_seconds=maximum_age_seconds,
+            allowed_clock_skew_seconds=allowed_clock_skew_seconds,
+        )
+        reconcile_checkpoint(journal, verified_envelope.checkpoint)
+
+    try:
+        verified_envelope.pin_store.run_if_current(
+            verified_envelope.pin, _reconcile_under_pin_lock
+        )
+    except TransparencyPinError as exc:
+        raise TransparencyEnvelopeError("transparency pin changed or could not be locked") from exc
 
 
 def require_transparency_checkpoint_allows_promotion(
@@ -252,13 +248,20 @@ def require_transparency_checkpoint_allows_promotion(
     """Gate promotion using the same verified, fresh transparency checkpoint."""
     if not isinstance(verified_envelope, VerifiedTransparencyEnvelope):
         raise TransparencyEnvelopeError("a verified transparency envelope is required")
-    _assert_envelope_pin_is_current(verified_envelope)
-    validate_checkpoint_freshness(
-        verified_envelope.checkpoint,
-        now_utc=now_utc,
-        maximum_age_seconds=maximum_age_seconds,
-        allowed_clock_skew_seconds=allowed_clock_skew_seconds,
-    )
-    require_checkpoint_allows_promotion(
-        journal, verified_envelope.checkpoint, promotion_id
-    )
+    def _promotion_gate_under_pin_lock() -> None:
+        validate_checkpoint_freshness(
+            verified_envelope.checkpoint,
+            now_utc=now_utc,
+            maximum_age_seconds=maximum_age_seconds,
+            allowed_clock_skew_seconds=allowed_clock_skew_seconds,
+        )
+        require_checkpoint_allows_promotion(
+            journal, verified_envelope.checkpoint, promotion_id
+        )
+
+    try:
+        verified_envelope.pin_store.run_if_current(
+            verified_envelope.pin, _promotion_gate_under_pin_lock
+        )
+    except TransparencyPinError as exc:
+        raise TransparencyEnvelopeError("transparency pin changed or could not be locked") from exc
