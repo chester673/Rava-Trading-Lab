@@ -59,7 +59,7 @@ def _active_journal(path: Path) -> tuple[PromotionJournal, str]:
     journal.accept(payload, digest)
     for state in ("STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED", "RUNTIME_VALIDATED", "ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVE"):
         journal.transition(payload["promotion_id"], state)
-    return journal, journal._target_key(payload)
+    return journal, journal.target_key(payload)
 
 
 def _pem_pair():
@@ -98,6 +98,82 @@ def test_signed_checkpoint_verifies_and_matches_local_journal(tmp_path: Path) ->
     )
     assert len(verified.digest) == 64
     reconcile_checkpoint(journal, verified)
+    journal.close()
+
+
+def test_checkpoint_reconciles_one_accepted_interrupted_successor(tmp_path: Path) -> None:
+    journal, target_key = _active_journal(tmp_path / "journal.db")
+    private_pem, public_pem = _pem_pair()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    payload, signature = create_checkpoint(
+        journal, target_key, trust_epoch=1,
+        issued_at_utc=now.isoformat().replace("+00:00", "Z"),
+        private_key_pem=private_pem,
+    )
+    verified = verify_checkpoint(
+        payload, signature, public_pem, expected_target_key=target_key,
+        minimum_trust_epoch=1, now_utc=now,
+    )
+    head = journal.head(target_key)
+    successor = {
+        "schema": "rava.promotion-envelope/v1",
+        "promotion_id": str(uuid.uuid4()),
+        "sequence": head["last_sequence"] + 1,
+        "target": {"environment": "production", "os": "linux", "architecture": "x86_64"},
+        "repository": {
+            "repository_id": "1514120608",
+            "repository": "chester673/Rava-Trading-Lab",
+            "source_commit": "1123456789abcdef0123456789abcdef01234567",
+        },
+        "release_id": "release-next",
+        "digests": {
+            "manifest_sha256": "1" * 64, "bundle_sha256": "2" * 64,
+            "verification_report_sha256": "3" * 64, "verifier_sha256": "4" * 64,
+            "verification_policy_sha256": "5" * 64, "trust_policy_sha256": "6" * 64,
+        },
+        "trust_epoch": 1,
+        "issued_at_utc": now.isoformat().replace("+00:00", "Z"),
+        "expires_at_utc": (now + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+        "previous_envelope_sha256": head["last_envelope_digest"],
+        "key_id": "operator-key",
+        "algorithm": "Ed25519",
+    }
+    journal.accept(successor, "7" * 64)
+    reconcile_checkpoint(journal, verified)
+    journal.close()
+
+
+def test_journal_rejects_second_successor_while_first_is_unresolved(tmp_path: Path) -> None:
+    journal, target_key = _active_journal(tmp_path / "journal.db")
+    head = journal.head(target_key)
+    current = journal.operation_at(target_key, head["last_sequence"])
+    successor = {
+        "schema": "rava.promotion-envelope/v1",
+        "promotion_id": str(uuid.uuid4()),
+        "sequence": head["last_sequence"] + 1,
+        "target": {"environment": "production", "os": "linux", "architecture": "x86_64"},
+        "repository": {
+            "repository_id": "1514120608",
+            "repository": "chester673/Rava-Trading-Lab",
+            "source_commit": "2123456789abcdef0123456789abcdef01234567",
+        },
+        "release_id": "release-pending",
+        "digests": {
+            "manifest_sha256": "1" * 64, "bundle_sha256": "2" * 64,
+            "verification_report_sha256": "3" * 64, "verifier_sha256": "4" * 64,
+            "verification_policy_sha256": "5" * 64, "trust_policy_sha256": "6" * 64,
+        },
+        "trust_epoch": 1,
+        "issued_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "expires_at_utc": (datetime.now(timezone.utc) + timedelta(hours=1)).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "previous_envelope_sha256": head["last_envelope_digest"],
+        "key_id": "operator-key",
+        "algorithm": "Ed25519",
+    }
+    # The first accepted successor remains unresolved; a second chain advance is forbidden.
+    journal.transition(current["promotion_id"], "RECOVERY_REQUIRED") if current["state"] == "ACTIVE" else None
+    with pytest.raises(ValueError, match="previous promotion must be completed"):
+        journal.accept(successor, "8" * 64)
     journal.close()
 
 
