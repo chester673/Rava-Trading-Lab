@@ -82,8 +82,13 @@ class UnixActivationServer:
         self.socket_path.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
         if self.socket_path.parent.is_symlink():
             raise ValueError("Supervisor socket directory must not be a symlink")
-        if self.socket_gid is not None:
-            os.chown(self.socket_path.parent, -1, self.socket_gid)
+        # The Supervisor runs as root; never expose a socket beneath an
+        # Installer-owned directory where the parent could be replaced.
+        os.chown(
+            self.socket_path.parent,
+            0,
+            self.socket_gid if self.socket_gid is not None else -1,
+        )
         os.chmod(self.socket_path.parent, 0o750)
         if self.socket_path.is_symlink():
             raise ValueError("Supervisor socket path must not be a symlink")
