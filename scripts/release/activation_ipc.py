@@ -157,16 +157,28 @@ class UnixActivationServer:
         if operation["release_id"] != request["release_id"]:
             raise ValueError("activation release ID does not match journal")
 
-        is_new_nonce = self.journal.claim_activation_nonce(
-            request["nonce"], promotion_id, request["envelope_digest"]
-        )
         state = operation["state"]
+        # Do not append nonce events after a terminal state: the terminal event
+        # is part of the externally signed anti-rollback checkpoint.
         if state == "ACTIVE":
+            observed = self.backend.current_release_id()
+            if observed != operation["release_id"]:
+                return {"status": "recovery_required", "promotion_id": promotion_id, "error_code": "ACTIVE_POINTER_MISMATCH"}
+            try:
+                health = self.backend.health_check(operation["release_id"])
+            except Exception:
+                health = None
+            if not isinstance(health, dict) or health.get("healthy") is not True or health.get("release_id") != operation["release_id"]:
+                return {"status": "recovery_required", "promotion_id": promotion_id, "error_code": "ACTIVE_HEALTH_UNCONFIRMED"}
             return {"status": "already_active", "promotion_id": promotion_id, "release_id": operation["release_id"]}
         if state == "ROLLBACK_COMPLETED":
             return {"status": "rolled_back", "promotion_id": promotion_id}
         if state == "RECOVERY_REQUIRED":
             return {"status": "recovery_required", "promotion_id": promotion_id}
+
+        self.journal.claim_activation_nonce(
+            request["nonce"], promotion_id, request["envelope_digest"]
+        )
         if state == "ACTIVATION_REQUESTED":
             self.journal.transition(promotion_id, "ACTIVATING", details={"recovered_request": True})
             try:
@@ -188,10 +200,6 @@ class UnixActivationServer:
             return {"status": outcome, "promotion_id": promotion_id}
         if state != "RUNTIME_VALIDATED":
             raise ValueError(f"promotion is not ready for activation: {state}")
-        if not is_new_nonce:
-            # An exact replay before activation began is safe to resume; activation state
-            # transitions are serialized by this single-threaded server and the Journal.
-            pass
         result = activate_runtime(
             self.journal,
             promotion_id,
@@ -226,7 +234,11 @@ class UnixActivationServer:
             except Exception:
                 response = {"status": "recovery_required", "error_code": "SUPERVISOR_INTERNAL_ERROR"}
             encoded = canonicalize(response) + b"\n"
-            connection.sendall(encoded)
+            try:
+                connection.sendall(encoded)
+            except OSError:
+                # A disconnected peer can reconnect; the journal remains authoritative.
+                pass
         return True
 
     def serve_forever(self, stop_event: Event) -> None:
