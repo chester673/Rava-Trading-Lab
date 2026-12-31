@@ -44,7 +44,13 @@ class TransparencyPin:
 class TransparencyPinStore:
     """SQLite-backed pin store; the database path must be absolute."""
 
-    def __init__(self, database_path: str | os.PathLike[str], *, expected_log_id: str):
+    def __init__(
+        self,
+        database_path: str | os.PathLike[str],
+        *,
+        expected_log_id: str,
+        expected_log_key_sha256: str,
+    ):
         path = Path(database_path)
         if not path.is_absolute():
             raise TransparencyPinError("transparency pin database path must be absolute")
@@ -52,8 +58,11 @@ class TransparencyPinStore:
             raise TransparencyPinError("parent traversal is forbidden in the transparency pin path")
         if not isinstance(expected_log_id, str) or not expected_log_id or len(expected_log_id) > 128:
             raise TransparencyPinError("expected transparency log ID is invalid")
+        if not isinstance(expected_log_key_sha256, str) or not _HEX64.fullmatch(expected_log_key_sha256):
+            raise TransparencyPinError("out-of-band transparency log-key fingerprint is invalid")
         self.path = path
         self.expected_log_id = expected_log_id
+        self.expected_log_key_sha256 = expected_log_key_sha256
         self._validate_path(allow_missing_file=True)
         self._initialize()
 
@@ -172,8 +181,11 @@ class TransparencyPinStore:
                 "FROM transparency_pin WHERE singleton=1"
             ).fetchone()
             pin = self._to_pin(row)
-            if pin is not None and pin.log_id != self.expected_log_id:
-                raise TransparencyPinError("stored transparency pin belongs to a different log")
+            if pin is not None and (
+                pin.log_id != self.expected_log_id
+                or pin.log_key_sha256 != self.expected_log_key_sha256
+            ):
+                raise TransparencyPinError("stored transparency pin does not match the out-of-band log trust anchor")
             return pin
         except sqlite3.Error as exc:
             raise TransparencyPinError("cannot read durable transparency pin") from exc
@@ -262,6 +274,8 @@ class TransparencyPinStore:
             raise TransparencyPinError("tree head must be authenticated by verify_signed_tree_head")
         if tree_head.log_id != self.expected_log_id:
             raise TransparencyPinError("tree head belongs to a different transparency log")
+        if tree_head.log_key_sha256 != self.expected_log_key_sha256:
+            raise TransparencyPinError("tree-head log-key fingerprint does not match the out-of-band pin")
         if not isinstance(tree_head.log_key_sha256, str) or not _HEX64.fullmatch(tree_head.log_key_sha256):
             raise TransparencyPinError("authenticated tree head has an invalid log-key fingerprint")
         if type(tree_head.tree_size) is not int or tree_head.tree_size < 1:
