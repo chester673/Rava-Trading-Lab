@@ -13,6 +13,7 @@ from typing import Any
 from scripts.release.manifest import _validate_path, verify_manifest
 
 MAX_ARCHIVE_MEMBERS = 100_000
+MAX_ARCHIVE_SIZE = 2 * 1024 * 1024 * 1024
 MAX_FILE_SIZE = 512 * 1024 * 1024
 MAX_TOTAL_SIZE = 2 * 1024 * 1024 * 1024
 RELEASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -65,6 +66,8 @@ def safe_extract_release(
     expected_dirs = _expected_directories(files)
     if staging_path.exists() or staging_path.is_symlink():
         raise ValueError("staging destination must not already exist")
+    if archive_path.stat().st_size > MAX_ARCHIVE_SIZE:
+        raise ValueError("compressed archive exceeds installer size limit")
     staging_path.mkdir(parents=True, mode=0o700)
 
     seen_files: set[str] = set()
@@ -72,10 +75,11 @@ def safe_extract_release(
     total_size = 0
     try:
         with tarfile.open(archive_path, mode="r:*") as archive:
-            members = archive.getmembers()
-            if len(members) > MAX_ARCHIVE_MEMBERS:
-                raise ValueError("archive contains too many members")
-            for member in members:
+            member_count = 0
+            for member in archive:
+                member_count += 1
+                if member_count > MAX_ARCHIVE_MEMBERS:
+                    raise ValueError("archive contains too many members")
                 raw_name = member.name[:-1] if member.isdir() and member.name.endswith("/") else member.name
                 name = _validate_path(raw_name)
                 if member.isdir():
@@ -131,7 +135,9 @@ def safe_extract_release(
             missing = sorted(set(expected) - seen_files)
             raise ValueError(f"archive is missing manifest files: {missing}")
         actual_digest = verify_manifest(staging_path, manifest)
-        _fsync_directory(staging_path)
+        directories = [staging_path, *(path for path in staging_path.rglob("*") if path.is_dir())]
+        for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+            _fsync_directory(directory)
         return actual_digest
     except BaseException:
         shutil.rmtree(staging_path, ignore_errors=True)
