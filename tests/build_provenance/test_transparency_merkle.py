@@ -632,9 +632,9 @@ def test_pin_lock_serializes_protected_operation_against_separate_process(tmp_pa
     second_leaf = merkle_leaf_hash(b"process-locked-second")
     database = tmp_path / "pin-process.sqlite3"
     fingerprint = _log_key_fingerprint(private)
-    store = __import__(
-        "scripts.release.transparency_pin", fromlist=["TransparencyPinStore"]
-    ).TransparencyPinStore(
+    from scripts.release.transparency_pin import TransparencyPinStore
+
+    store = TransparencyPinStore(
         database,
         expected_log_id="rava-test-log",
         expected_log_key_sha256=fingerprint,
