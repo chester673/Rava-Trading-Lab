@@ -712,8 +712,9 @@ def run_preflight(
         if "local-fs.target" not in _values(supervisor, "Unit", "After"):
             supervisor_bad.append("Supervisor must start after local-fs.target")
 
-        if "multi-user.target" not in _values(supervisor, "Install", "WantedBy"):
-            supervisor_bad.append("Supervisor must be enabled for multi-user.target")
+        supervisor_wanted_by = [item for value in _values(supervisor, "Install", "WantedBy") for item in value.split()]
+        if supervisor_wanted_by != ["multi-user.target"]:
+            supervisor_bad.append("Supervisor WantedBy must be exactly multi-user.target")
         _check(checks, "unit.supervisor_hardening", "PASS" if not supervisor_bad else "FAIL",
                "Supervisor unit hardening matches policy" if not supervisor_bad else "; ".join(supervisor_bad))
 
