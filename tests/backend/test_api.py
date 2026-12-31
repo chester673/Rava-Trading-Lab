@@ -473,7 +473,11 @@ def test_api_marks_corrupt_snapshot_failed_without_running_engine(monkeypatch, t
     })
     assert response.status_code == 500
     backtest_id = response.json()["detail"]["backtest_id"]
-    stored = Repository(str(tmp_path / "backend.sqlite3")).get_backtest(backtest_id)
+    repository = Repository(str(tmp_path / "backend.sqlite3"))
+    with repository.connect() as connection:
+        stored = connection.execute(
+            "SELECT status, error FROM backtests WHERE id = ?", (backtest_id,)
+        ).fetchone()
     assert stored["status"] == "failed"
     assert stored["error"] == "backtest input snapshot integrity check failed"
 
