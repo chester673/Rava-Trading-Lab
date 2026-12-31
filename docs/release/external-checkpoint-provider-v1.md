@@ -1,0 +1,136 @@
+# External Checkpoint Provider Contract v1
+
+## Status
+
+Design contract only. This document does not select a cloud vendor, implement a network client, provision credentials, or authorize production deployment.
+
+The current release flow can verify a signed checkpoint supplied by its caller, reconcile it with the local Promotion Journal, and reject a different promotion while a local successor remains uncheckpointed. It does not yet define or implement durable external checkpoint retrieval/publication. This contract closes that design gap without placing the Trust Anchor private key on the VPS.
+
+## Security goals
+
+The provider MUST:
+1. Keep the checkpoint-signing private key outside the deployment VPS and release artifacts.
+2. Maintain one authoritative, monotonically advancing checkpoint head per deployment target.
+3. Prevent rollback, replacement, or equivocation of an already committed checkpoint.
+4. Support idempotent retry after network loss or an ambiguous publish response.
+5. Return authenticated evidence for independent checkpoint verification.
+6. Fail closed when the authoritative checkpoint cannot be authenticated or freshness cannot be established.
+
+The provider is not an Operator authorization service. Operator authorization remains governed by the independently verified Trust Policy and promotion envelope.
+
+## Record model
+
+A checkpoint record consists of:
+- payload: canonical RFC 8785 JSON matching rava.promotion-checkpoint/v1.
+- signature: 64-byte Ed25519 signature over the checkpoint domain separator and canonical payload.
+- record_digest: SHA-256 over the domain separator, canonical payload and signature, using the existing checkpoint digest definition.
+- provider_version: opaque monotonically increasing provider revision or immutable record version.
+- previous_record_digest: digest of the immediately preceding committed record, or null only for initial bootstrap.
+- committed_at_utc: provider-side UTC commit time.
+- target_key: deployment target key from the signed payload.
+
+Provider metadata MUST NOT override or reinterpret signed payload fields.
+
+## Required provider operations
+
+### Read latest
+
+GET_LATEST(target_key) returns a record or NOT_FOUND.
+
+The response MUST return the complete payload, signature and provider metadata. The caller verifies the Ed25519 signature against a Trust Anchor public key provisioned independently on the VPS, then applies target, trust-epoch, freshness and local-journal reconciliation checks.
+
+A response that omits a signature, changes canonical payload bytes, returns an unexpected target, or returns an invalid version chain MUST be rejected.
+
+### Publish next
+
+PUBLISH_NEXT(target_key, expected_previous_record_digest, payload) returns a committed record, CONFLICT or REJECTED.
+
+The provider MUST perform an atomic compare-and-swap transaction:
+- The current head digest must equal expected_previous_record_digest.
+- The new payload target must equal target_key.
+- The new sequence must be exactly current sequence + 1.
+- The new record must be consistent with the checkpoint protocol and local journal terminal state.
+- The provider must reject a lower sequence, same-sequence different payload, stale trust epoch, or a concurrent writer racing from the same previous head.
+- The provider signs the canonical payload only after validating the publication request.
+- The new signed record and new head pointer become visible atomically.
+
+For initial bootstrap only, expected_previous_record_digest is null and the provider must require explicit, separately authenticated bootstrap authorization. Null must never be accepted for an initialized target.
+
+### Idempotent retry
+
+The idempotency identity is the tuple (target_key, sequence, payload_sha256).
+
+If a retry exactly matches a previously committed record, the provider returns that same record and signature. If the sequence matches but payload digest differs, the provider returns CONFLICT and MUST NOT replace the committed record.
+
+If the client loses the response after commit, it reads latest. It may treat the publish as successful only if the returned target, sequence and payload digest exactly match the attempted publication.
+
+## Publication lifecycle
+
+1. The VPS reads and verifies the current external checkpoint.
+2. The release flow reconciles it with the local Promotion Journal before accepting a new promotion.
+3. The promotion is installed and activated using the existing journal and Supervisor state machine.
+4. Only after a terminal state (ACTIVE or ROLLBACK_COMPLETED) is durably recorded and the event chain verifies, the client constructs the next checkpoint payload.
+5. A checkpoint authority outside the VPS signs and atomically publishes the new record.
+6. The VPS reads back the committed record, verifies its signature and digest, and reconciles it against the local journal.
+7. Only then is the checkpoint considered refreshed and the next distinct promotion permitted.
+
+The local runtime MUST NOT be automatically rolled back solely because checkpoint publication is unavailable after a successful activation. The journal's terminal state remains authoritative locally, but the system enters a checkpoint-pending operational condition and MUST block any new promotion until the exact checkpoint is published and read back successfully.
+
+A rollback-completed promotion follows the same publication lifecycle: it consumes its sequence and must be externally checkpointed before a different promotion is accepted.
+
+## Failure behavior
+
+| Failure | Required behavior |
+|---|---|
+| Provider unavailable before promotion acceptance | Reject new promotion; preserve current runtime. |
+| Provider unavailable after activation/rollback terminal state | Keep terminal runtime state; mark checkpoint pending; block new distinct promotions. |
+| Publish response lost or timeout | Read latest and compare exact target, sequence and payload digest; retry only with the same idempotency identity. |
+| CAS conflict | Do not overwrite; re-read and reconcile. Treat unexpected head advancement as a security/recovery event. |
+| Same sequence, different payload | Hard reject and alert; never replace the record. |
+| Invalid signature or stale checkpoint | Fail closed; do not accept promotion or infer a trusted head from local state. |
+| Provider data loss or rollback | Detect through Trust Anchor, monotonic provider revision/independent witness where supported, and local anti-rollback evidence; require manual recovery if latest cannot be established. |
+
+The provider must retain immutable historical records or an auditable append-only history. A mutable latest-object without conditional writes and version history is insufficient.
+
+## Trust Anchor and provider separation
+
+- The VPS stores only Trust Anchor public key(s), key identifiers, minimum accepted trust epoch, provider endpoint identity and narrowly scoped client authentication material.
+- The checkpoint-signing private key remains in an external KMS/HSM or independently controlled signing service.
+- Provider credentials on the VPS MUST NOT permit key export, Trust Policy changes, trust-epoch rollback, deletion of history, or arbitrary replacement of prior records.
+- Provider write authorization should be scoped to one target and one next-sequence publication operation.
+- Trust Anchor rotation must use an independently authenticated transition and monotonic trust epoch. A provider response alone cannot authorize a new Trust Anchor.
+
+## Availability and freshness
+
+The existing checkpoint verifier enforces maximum age and clock-skew policy. Provider availability does not waive these checks. If the provider cannot supply a fresh authenticated record, the safe behavior is to stop new promotion activity, not to fall back to an unsigned local copy.
+
+A cached record may be used only if its signature, target, trust epoch and freshness remain valid and local state reconciles under the existing one-successor recovery rule. Cache data is not a source of authority and must never be allowed to advance the trust epoch.
+
+## Implementation boundary
+
+The future implementation should introduce a narrow provider interface with operations equivalent to read_latest and publish_next. Provider-specific clients must be adapters behind that interface. Core release logic should consume verified checkpoint objects and should not depend directly on a vendor SDK.
+
+No concrete adapter should be selected until the operator chooses the external service and authentication model. The adapter must be tested for atomic conditional writes, ambiguous timeout recovery, concurrent publishers, replay, stale reads and provider-side rollback.
+
+## Acceptance tests
+
+A provider implementation is not acceptable until automated tests demonstrate:
+1. Two concurrent publishers from the same previous digest cannot both commit.
+2. Repeating an identical publication returns the original committed record.
+3. Reusing a sequence with a different payload is rejected.
+4. A lower sequence and lower trust epoch are rejected.
+5. A lost publish response is recoverable by read-after-write and exact digest comparison.
+6. A stale or invalidly signed read is rejected by the client.
+7. Provider outage after terminal activation leaves the runtime intact but blocks the next distinct promotion.
+8. Restart after an ambiguous publish outcome converges safely without creating a second checkpoint.
+9. Provider history cannot silently move its head backwards.
+10. No VPS-side configuration, process environment, logs or release artifact contains the Trust Anchor private key.
+
+## Explicit non-goals
+
+- Choosing a cloud provider or secret-management vendor.
+- Storing the Trust Anchor private key on the VPS.
+- Trusting unsigned provider sequence metadata.
+- Automatically rolling back a healthy active release because an external service is temporarily unavailable.
+- Treating local SQLite state as an independent anti-rollback authority.
+- Declaring production readiness before real-provider and destination-host tests.
