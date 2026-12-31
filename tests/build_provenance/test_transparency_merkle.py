@@ -447,3 +447,14 @@ def test_inclusion_proof_rejects_trailing_nodes_after_tree_path_is_exhausted():
         proof=(extra,),
         expected_root=forged_root,
     )
+
+
+def test_durable_pin_requires_empty_consistency_proof_for_equal_size_head(tmp_path: Path):
+    from scripts.release.transparency_pin import TransparencyPinError, TransparencyPinStore
+    private = Ed25519PrivateKey.generate()
+    leaf = merkle_leaf_hash(b"one-leaf")
+    head = _signed_head(private, 1, leaf)
+    store = TransparencyPinStore(tmp_path / "pin.sqlite3", expected_log_id="rava-test-log")
+    store.bootstrap(head)
+    with pytest.raises(TransparencyPinError, match="equal-size.*empty"):
+        store.advance(head, (merkle_leaf_hash(b"extraneous"),))
