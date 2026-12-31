@@ -386,6 +386,32 @@ def run_preflight(
         "backend": _host_path("/etc/systemd/system/rava-backend.service", root),
         "supervisor": _host_path("/etc/systemd/system/rava-supervisor.service", root),
     }
+    if root == Path("/"):
+        parent_paths = {Path(config_path).parent, Path("/run")}
+        parent_paths.update(path.parent for path in unit_paths.values())
+        for configured_path in (
+            config["journal_path"],
+            config["active_root"],
+            config["releases_root"],
+            config["manifest_store_root"],
+            config["identity_env_path"],
+            "/var/lib/rava/data",
+        ):
+            parent_paths.add(_host_path(configured_path, root).parent)
+        parent_failures = []
+        for parent in sorted(parent_paths, key=str):
+            if parent == Path("/"):
+                continue
+            ok, message, metadata = _inspect_path(parent, expect="directory")
+            if not ok:
+                parent_failures.append(f"{parent}: {message}")
+            elif metadata is not None and (metadata.st_uid != 0 or metadata.st_mode & 0o022):
+                parent_failures.append(f"{parent}: ancestors must be root-owned and not group/world writable")
+        _check(checks, "path.parent_chain", "FAIL" if parent_failures else "PASS",
+               "; ".join(parent_failures) if parent_failures else "all critical path parents are root-owned and protected")
+    else:
+        _check(checks, "path.parent_chain", "WARN", "fixture root: host parent ownership cannot be certified")
+
     dropin_roots = (
         "/etc/systemd/system",
         "/run/systemd/system",
@@ -540,8 +566,8 @@ def run_preflight(
             elif state in disabled_states:
                 enabled = False
             else:
-                _check(checks, f"systemd.{key}_enabled", "WARN",
-                       f"systemctl returned an unrecognized unit state: {state or returncode}", state=state)
+                _check(checks, f"systemd.{key}_enabled", "FAIL",
+                       f"systemctl could not establish a trusted unit state: {state or returncode}", state=state)
                 continue
             if key == "backend" and enabled:
                 _check(checks, "systemd.backend_enabled", "FAIL", "backend unit is enabled for boot; only Supervisor may be enabled", state=state)
@@ -552,7 +578,7 @@ def run_preflight(
             else:
                 _check(checks, "systemd.supervisor_enabled", "WARN", "Supervisor is not enabled; preflight will not enable it", state=state)
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
-            _check(checks, f"systemd.{key}_enabled", "WARN", f"could not inspect unit enablement: {exc}")
+            _check(checks, f"systemd.{key}_enabled", "FAIL", f"could not inspect unit enablement: {exc}")
 
     analyze = shutil.which("systemd-analyze")
     if analyze is None:
