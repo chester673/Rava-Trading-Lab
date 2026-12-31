@@ -86,6 +86,22 @@ def _parse_tree(data: bytes, oid_length: int) -> list[tuple[str, str, str]]:
     return entries
 
 
+
+def parse_git_commit_tree_oid(data: bytes, object_format: GitObjectFormat) -> str:
+    """Return the root tree OID from a raw commit payload."""
+    if not isinstance(data, bytes) or object_format not in {"sha1", "sha256"}:
+        raise GitObjectVerificationError("invalid Git commit parser input")
+    return _parse_commit(data, 20 if object_format == "sha1" else 32)
+
+
+def parse_git_tree_entries(
+    data: bytes, object_format: GitObjectFormat
+) -> tuple[tuple[str, str, str], ...]:
+    """Return validated (mode, name, OID) entries from a raw Git tree payload."""
+    if not isinstance(data, bytes) or object_format not in {"sha1", "sha256"}:
+        raise GitObjectVerificationError("invalid Git tree parser input")
+    return tuple(_parse_tree(data, 20 if object_format == "sha1" else 32))
+
 def verify_git_commit_tree(
     *,
     object_format: GitObjectFormat,

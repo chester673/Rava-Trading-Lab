@@ -38,10 +38,10 @@ def _git(repo, *args, input_bytes=None, env=None):
     return result.stdout.decode("ascii").strip()
 
 
-def _bare_repository(tmp_path):
+def _bare_repository(tmp_path, object_format="sha1"):
     repo = tmp_path / "trusted-engine.git"
     subprocess.run(
-        ["git", "init", "--bare", "--object-format=sha1", str(repo)],
+        ["git", "init", "--bare", f"--object-format={object_format}", str(repo)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=True,
@@ -81,6 +81,18 @@ def test_resolver_returns_raw_verifiable_commit_tree_and_blob_evidence(tmp_path)
     assert tree_oid in evidence.git_objects
     assert commit_oid in evidence.git_objects
 
+
+
+def test_resolver_supports_sha256_git_object_format(tmp_path):
+    repo, commit_oid, tree_oid = _bare_repository(tmp_path, object_format="sha256")
+    resolver = LocalBareGitArtifactResolver(repo, repository_identity=REPOSITORY_IDENTITY)
+
+    evidence = resolver.resolve_engine_artifact(commit_oid)
+
+    assert len(commit_oid) == 64
+    assert evidence.object_format == "sha256"
+    assert dict(evidence.tree_files) == {"README.md": b"safe engine source\n"}
+    assert tree_oid in evidence.git_objects
 
 def test_engine_resolver_evidence_passes_manifest_engine_identity_check(tmp_path):
     repo, commit_oid, tree_oid = _bare_repository(tmp_path)
@@ -173,6 +185,19 @@ def test_resolver_rejects_symlinks_inside_git_object_store(tmp_path):
     with pytest.raises(EngineArtifactResolverError, match="symlinks"):
         resolver.resolve_engine_artifact(commit_oid)
 
+
+
+def test_resolver_rejects_symlinked_reachable_loose_object(tmp_path):
+    repo, commit_oid, _ = _bare_repository(tmp_path)
+    loose_object = repo / "objects" / commit_oid[:2] / commit_oid[2:]
+    outside = tmp_path / "outside-commit-object"
+    outside.write_bytes(loose_object.read_bytes())
+    loose_object.unlink()
+    loose_object.symlink_to(outside)
+    resolver = LocalBareGitArtifactResolver(repo, repository_identity=REPOSITORY_IDENTITY)
+
+    with pytest.raises(EngineArtifactResolverError, match="symlinked loose Git object"):
+        resolver.resolve_engine_artifact(commit_oid)
 
 def test_resolver_rejects_symlinked_objects_directory(tmp_path):
     repo, commit_oid, _ = _bare_repository(tmp_path)
