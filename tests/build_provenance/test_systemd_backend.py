@@ -245,3 +245,60 @@ def test_systemd_backend_rejects_runtime_identity_mismatched_with_previous_point
 
     assert backend.current_release_id() == "release-a"
     assert identity_env.read_text(encoding="ascii") == mismatched
+
+
+def test_http_health_probe_does_not_follow_redirects_to_another_origin() -> None:
+    import json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from scripts.release.systemd_backend import _http_health_probe
+
+    redirected_requests: list[str] = []
+
+    class TargetHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            redirected_requests.append(self.path)
+            body = json.dumps({"status": "ok"}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    target = ThreadingHTTPServer(("127.0.0.1", 0), TargetHandler)
+    target_thread = Thread(target=target.serve_forever, daemon=True)
+    target_thread.start()
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header(
+                "Location",
+                f"http://127.0.0.1:{target.server_port}/redirect-target",
+            )
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    redirector = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+    redirect_thread = Thread(target=redirector.serve_forever, daemon=True)
+    redirect_thread.start()
+    try:
+        result = _http_health_probe(
+            f"http://127.0.0.1:{redirector.server_port}/health",
+            1.0,
+        )
+        assert result is None
+        assert redirected_requests == []
+    finally:
+        redirector.shutdown()
+        target.shutdown()
+        redirector.server_close()
+        target.server_close()
+        redirect_thread.join(timeout=2)
+        target_thread.join(timeout=2)
