@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import signal
-import stat
 from pathlib import Path
 from threading import Event
 from typing import Any
@@ -33,6 +32,14 @@ def _strict_json(path: Path) -> dict[str, Any]:
         value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_pairs)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("Supervisor config is not valid UTF-8 JSON") from exc
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate Supervisor config key: {key}")
+            result[key] = value
+
+    def validate_config(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("Supervisor config must be a JSON object")
     expected = {
@@ -62,6 +69,8 @@ def _strict_json(path: Path) -> dict[str, Any]:
     if not isinstance(value["health_url"], str) or not value["health_url"].startswith("http://127.0.0.1:"):
         raise ValueError("health_url must be loopback HTTP")
     return value
+
+
 
 
 def main() -> None:
