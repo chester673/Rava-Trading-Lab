@@ -261,6 +261,7 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
     )
     monkeypatch.setattr(policy, "_run_verification", lambda *args: result)
     monkeypatch.setattr(policy, "_gh_cli_version", lambda: "2.108.0")
+    monkeypatch.setattr(policy.shutil, "which", lambda _: sys.executable)
     report = tmp_path / "report.json"
     verify_artifacts(
         artifacts[SOURCE_NAME],
@@ -272,7 +273,10 @@ def test_offline_verification_report_discloses_stale_root_limit(tmp_path: Path, 
         trusted_root,
     )
     data = json.loads(report.read_text(encoding="utf-8"))
-    assert data["verification_status"] == "verified_offline_snapshot"
+    assert data["verification_status"] == "verified_offline_historical"
+    assert data["attestation_eligibility"] == "historical_offline_only"
+    assert data["promotion_authorized"] is False
+    assert data["report_schema"] == "rava.attestation-verification-report/v2"
     assert data["trusted_root"]["sha256"] == hashlib.sha256(trusted_root.read_bytes()).hexdigest()
     assert data["trusted_root"]["freshness_status"] == "not_verifiable_offline"
     assert "cannot prove the snapshot is current" in data["offline_trust_limitation"]
@@ -350,6 +354,7 @@ def test_verification_report_records_verifier_policy_and_evidence(tmp_path: Path
     result, artifacts = _verification(tmp_path)
     monkeypatch.setattr(policy, "_run_verification", lambda *args: result)
     monkeypatch.setattr(policy, "_gh_cli_version", lambda: "2.108.0")
+    monkeypatch.setattr(policy.shutil, "which", lambda _: sys.executable)
     report = tmp_path / "online-report.json"
     verify_artifacts(
         artifacts[SOURCE_NAME],
@@ -359,19 +364,26 @@ def test_verification_report_records_verifier_policy_and_evidence(tmp_path: Path
         report,
     )
     data = json.loads(report.read_text(encoding="utf-8"))
-    assert data["verification_status"] == "verified"
-    assert data["policy"] == {"id": "rava-build-provenance", "version": "1.0.0"}
+    assert data["verification_status"] == "verified_online"
+    assert data["report_schema"] == "rava.attestation-verification-report/v2"
+    assert data["attestation_eligibility"] == "online_current"
+    assert data["promotion_authorized"] is False
+    assert data["policy"]["id"] == "rava-build-provenance"
+    assert data["policy"]["version"] == "2.0.0"
+    assert len(data["policy"]["sha256"]) == 64
     assert data["verifier"]["version"] == "2.108.0"
     assert data["verifier"]["expected_version"] == "2.108.0"
+    assert len(data["verifier"]["binary_sha256"]) == 64
     evidence = data["verification_evidence"]
     assert {item["artifact"] for item in evidence} == {SOURCE_NAME, LOCK_NAME}
     for item in evidence:
-        assert len(item["certificate_sha256"]) == 64
+        assert len(item["certificate_identity_sha256"]) == 64
         assert item["certificate_identity"]["issuer"] == "https://token.actions.githubusercontent.com"
         assert item["certificate_identity"]["sourceRepositoryIdentifier"] == "1514120608"
         assert item["certificate_identity"]["githubWorkflowName"] == "Build Provenance"
         assert item["verified_timestamps"]
         assert all(len(ts["evidence_sha256"]) == 64 for ts in item["verified_timestamps"])
+        assert all(ts["evidence_id"] == ts["evidence_sha256"] for ts in item["verified_timestamps"])
 
 
 def test_gh_cli_version_must_match_policy_pin(monkeypatch) -> None:
