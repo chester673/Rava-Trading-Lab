@@ -81,9 +81,25 @@ def _policy(raw_public: bytes) -> dict:
     }
 
 
-def _promotion(policy: dict, private_pem: bytes) -> tuple[dict, bytes]:
+def _verified_policy(policy: dict):
+    anchor = Ed25519PrivateKey.generate()
+    anchor_pem = anchor.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    signature = anchor.sign(b"RAVA-TRUST-POLICY-V1\\x00" + canonicalize(policy))
+    return verify_signed_policy(
+        canonicalize(policy),
+        signature,
+        anchor_pem,
+        expected_policy_id="rava-production-trust",
+        minimum_trust_epoch=1,
+    )
+
+
+def _promotion(verified_policy, private_pem: bytes) -> tuple[dict, bytes]:
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    policy_digest = sha256_hex(canonicalize(policy))
+    policy_digest = verified_policy.sha256
     payload = {
         "schema": "rava.promotion-envelope/v1",
         "promotion_id": str(uuid.uuid4()),
@@ -127,9 +143,9 @@ def test_signed_policy_requires_external_trust_anchor_and_monotonic_epoch() -> N
         verify_signed_policy(canonical, signature, anchor_pem, expected_policy_id="rava-production-trust", minimum_trust_epoch=1)
 
     policy_signature = anchor.sign(b"RAVA-TRUST-POLICY-V1\x00" + canonical)
-    checked, digest = verify_signed_policy(canonical, policy_signature, anchor_pem, expected_policy_id="rava-production-trust", minimum_trust_epoch=1)
-    assert checked == policy
-    assert len(digest) == 64
+    checked = verify_signed_policy(canonical, policy_signature, anchor_pem, expected_policy_id="rava-production-trust", minimum_trust_epoch=1)
+    assert checked.document == policy
+    assert len(checked.sha256) == 64
     with pytest.raises(ValueError, match="rollback"):
         verify_signed_policy(canonical, policy_signature, anchor_pem, expected_policy_id="rava-production-trust", minimum_trust_epoch=2)
 
@@ -150,20 +166,31 @@ def test_operator_key_scope_and_status_are_enforced() -> None:
 def test_promotion_requires_current_policy_epoch_and_trusted_key() -> None:
     _, private_pem, raw = _key_pair()
     policy = _policy(raw)
-    payload, signature = _promotion(policy, private_pem)
-    digest = verify_promotion_with_policy(payload, signature, policy, now_utc=datetime.now(timezone.utc))
+    verified_policy = _verified_policy(policy)
+    payload, signature = _promotion(verified_policy, private_pem)
+    digest = verify_promotion_with_policy(payload, signature, verified_policy, now_utc=datetime.now(timezone.utc))
     assert len(digest) == 64
     stale = copy.deepcopy(payload)
     stale["trust_epoch"] = 2
     with pytest.raises(ValueError, match="Trust Epoch"):
-        verify_promotion_with_policy(stale, signature, policy, now_utc=datetime.now(timezone.utc))
+        verify_promotion_with_policy(stale, signature, verified_policy, now_utc=datetime.now(timezone.utc))
 
 
 def test_promotion_rejects_untrusted_verifier_digest() -> None:
     _, private_pem, raw = _key_pair()
     policy = _policy(raw)
-    payload, _ = _promotion(policy, private_pem)
+    verified_policy = _verified_policy(policy)
+    payload, _ = _promotion(verified_policy, private_pem)
     payload["digests"]["verifier_sha256"] = "f" * 64
     signature = sign_payload(payload, private_pem)
     with pytest.raises(ValueError, match="verifier digest"):
+        verify_promotion_with_policy(payload, signature, verified_policy, now_utc=datetime.now(timezone.utc))
+
+
+def test_promotion_verifier_rejects_unverified_policy_objects() -> None:
+    _, private_pem, raw = _key_pair()
+    policy = _policy(raw)
+    verified_policy = _verified_policy(policy)
+    payload, signature = _promotion(verified_policy, private_pem)
+    with pytest.raises(ValueError, match="verified against an external Trust Anchor"):
         verify_promotion_with_policy(payload, signature, policy, now_utc=datetime.now(timezone.utc))
