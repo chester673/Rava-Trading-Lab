@@ -83,7 +83,7 @@ The checkpoint object and tree-head object also have exact field sets; unknown f
 
 The verifier first authenticates the checkpoint signature, target and trust epoch without applying checkpoint freshness. It then authenticates the signed tree head, verifies the checkpoint leaf inclusion proof, advances the already-bootstrapped durable pin using the consistency proof, and only then applies checkpoint freshness. Thus a valid fresh tree head can advance the pin even when its included checkpoint is stale; the stale checkpoint is not returned as verified and cannot be reconciled with the Promotion Journal.
 
-The aggregate result is an opaque `VerifiedTransparencyEnvelope`, not a caller-supplied boolean. Dedicated reconciliation and promotion-gate functions accept this result and recheck checkpoint freshness before invoking the existing checkpoint/Journal checks.
+The aggregate result is an opaque `VerifiedTransparencyEnvelope`, not a caller-supplied boolean. Dedicated reconciliation and promotion-gate functions re-read the durable pin and reject an envelope if another operation has advanced the pin since verification, then recheck checkpoint freshness before invoking the existing checkpoint/Journal checks.
 
 ## Verification order
 
