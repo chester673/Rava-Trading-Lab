@@ -169,10 +169,16 @@ class UnixActivationServer:
             return {"status": "recovery_required", "promotion_id": promotion_id}
         if state == "ACTIVATION_REQUESTED":
             self.journal.transition(promotion_id, "ACTIVATING", details={"recovered_request": True})
-            outcome = reconcile_interrupted_activation(self.journal, promotion_id, self.backend)
+            try:
+                outcome = reconcile_interrupted_activation(self.journal, promotion_id, self.backend)
+            except RecoveryRequired:
+                return {"status": "recovery_required", "promotion_id": promotion_id}
             return {"status": outcome, "promotion_id": promotion_id}
         if state == "ACTIVATING":
-            outcome = reconcile_interrupted_activation(self.journal, promotion_id, self.backend)
+            try:
+                outcome = reconcile_interrupted_activation(self.journal, promotion_id, self.backend)
+            except RecoveryRequired:
+                return {"status": "recovery_required", "promotion_id": promotion_id}
             return {"status": outcome, "promotion_id": promotion_id}
         if state != "RUNTIME_VALIDATED":
             raise ValueError(f"promotion is not ready for activation: {state}")
