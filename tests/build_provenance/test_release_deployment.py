@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import uuid
+import pytest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -171,3 +172,28 @@ def test_orchestration_never_reactivates_terminal_active_operation(tmp_path, mon
     assert result.activation is not None and result.activation.success
     assert backend.current == "release-new"
     journal.close()
+
+def test_host_preflight_failure_blocks_install_before_any_deployment_side_effect(tmp_path, monkeypatch):
+    journal, promotion_id = _journal(tmp_path / "journal.db", "RUNTIME_VALIDATED")
+    report = {
+        "schema": "rava.host-preflight/v1",
+        "summary": {"pass": 4, "warn": 1, "fail": 1},
+        "checks": [{"id": "identity.file", "status": "FAIL", "message": "wrong owner"}],
+    }
+    monkeypatch.setattr(deployment, "run_preflight", lambda path: report, raising=False)
+    install_calls = []
+    monkeypatch.setattr(
+        deployment, "promote_and_install",
+        lambda **kwargs: install_calls.append(kwargs) or _install_result(promotion_id),
+    )
+
+    with pytest.raises(RuntimeError, match="preflight"):
+        deployment.promote_install_and_activate(
+            journal=journal, supervisor=Backend("release-old"),
+            expected_previous_release_id="release-old", install_arguments={},
+        )
+
+    assert install_calls == []
+    assert journal.operation(promotion_id)["state"] == "RUNTIME_VALIDATED"
+    journal.close()
+
