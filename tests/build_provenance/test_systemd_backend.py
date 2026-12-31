@@ -236,7 +236,7 @@ def test_systemd_backend_rejects_runtime_identity_mismatched_with_previous_point
     backend.switch_active("release-a")
     mismatched = (
         'RAVA_RELEASE_ID="release-b"\\n'
-        f'RAVA_SOURCE_COMMIT="{manifests["release-b"]}"\\n'
+        f'RAVA_SOURCE_COMMIT="{manifests["release-b"]}"\n'
     )
     identity_env.write_text(mismatched, encoding="ascii")
 
