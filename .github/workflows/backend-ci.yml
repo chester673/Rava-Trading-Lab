@@ -69,6 +69,7 @@ jobs:
           pip-compile \
             --resolver=backtracking \
             --generate-hashes \
+            --strip-extras \
             --output-file="${RUNNER_TEMP}/requirements-py312-dev.lock" \
             requirements-dev.txt
 
