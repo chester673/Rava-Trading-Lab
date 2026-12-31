@@ -5,12 +5,15 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any, Callable
+
+from scripts.release.canonical_json import parse_json_bytes
 
 UNIT_NAME = re.compile(r"^[A-Za-z0-9_.@-]+\.service$")
 
@@ -45,6 +48,9 @@ class LinuxSystemdBackend:
         releases_root: Path,
         unit_name: str = "rava-backend.service",
         health_url: str = "http://127.0.0.1:8000/health",
+        manifest_store_root: Path | None = None,
+        identity_env_path: Path = Path("/etc/rava/runtime.env"),
+        identity_gid: int | None = None,
         command_runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
         health_probe: Callable[[str, float], dict[str, Any] | None] = _http_health_probe,
         monotonic: Callable[[], float] = time.monotonic,
@@ -58,6 +64,9 @@ class LinuxSystemdBackend:
         self.releases_root = releases_root
         self.unit_name = unit_name
         self.health_url = health_url
+        self.manifest_store_root = manifest_store_root or (active_root.parent / "state" / "manifests")
+        self.identity_env_path = identity_env_path
+        self.identity_gid = identity_gid
         self.command_runner = command_runner
         self.health_probe = health_probe
         self.monotonic = monotonic
@@ -67,6 +76,52 @@ class LinuxSystemdBackend:
             raise ValueError("Supervisor roots must not be symlinks")
         if not self.releases_root.is_dir():
             raise ValueError("release root must already exist")
+
+    def _load_release_identity(self, release_id: str) -> dict[str, str]:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", release_id):
+            raise ValueError("release ID is not a safe directory name")
+        if self.manifest_store_root.is_symlink():
+            raise ValueError("verified manifest store must not be a symlink")
+        manifest_path = self.manifest_store_root / f"{release_id}.json"
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise ValueError("verified release manifest is missing")
+        manifest = parse_json_bytes(manifest_path.read_bytes())
+        release = manifest.get("release") if isinstance(manifest, dict) else None
+        if not isinstance(release, dict) or release.get("release_id") != release_id:
+            raise ValueError("verified release manifest identity mismatch")
+        source_commit = release.get("source_commit")
+        if not isinstance(source_commit, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source_commit):
+            raise ValueError("verified release source commit is invalid")
+        return {"release_id": release_id, "source_commit": source_commit}
+
+    def _write_runtime_identity(self, release_id: str) -> dict[str, str]:
+        identity = self._load_release_identity(release_id)
+        parent = self.identity_env_path.parent
+        parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+        if parent.is_symlink() or self.identity_env_path.is_symlink():
+            raise ValueError("runtime identity environment path must not be a symlink")
+        content = (
+            f'RAVA_RELEASE_ID="{identity["release_id"]}"\\n'
+            f'RAVA_SOURCE_COMMIT="{identity["source_commit"]}"\\n'
+        ).encode("ascii")
+        descriptor, temporary = tempfile.mkstemp(prefix=".runtime-env.", suffix=".tmp", dir=parent)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temporary, 0o640)
+            if self.identity_gid is not None:
+                os.chown(temporary, -1, self.identity_gid)
+            os.replace(temporary, self.identity_env_path)
+            _fsync_directory(parent)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+        return identity
 
     def _systemctl(self, action: str, timeout_seconds: int) -> bool:
         if action not in {"stop", "start"}:
@@ -109,6 +164,7 @@ class LinuxSystemdBackend:
         resolved = release.resolve(strict=True)
         if resolved.parent != releases:
             raise ValueError("candidate release resolves outside release root")
+        identity = self._write_runtime_identity(release_id)
         temporary = self.active_root / f".current.{uuid.uuid4().hex}.tmp"
         relative_target = os.path.relpath(resolved, self.active_root)
         try:
@@ -124,6 +180,13 @@ class LinuxSystemdBackend:
     def start(self, release_id: str) -> None:
         if self.current_release_id() != release_id:
             raise ValueError("active pointer does not identify the requested release")
+        identity = self._load_release_identity(release_id)
+        expected_env = (
+            f'RAVA_RELEASE_ID="{identity["release_id"]}"\\n'
+            f'RAVA_SOURCE_COMMIT="{identity["source_commit"]}"\\n'
+        )
+        if not self.identity_env_path.is_file() or self.identity_env_path.read_text(encoding="ascii") != expected_env:
+            raise ValueError("systemd runtime identity environment does not match the active release")
         if not self._systemctl("start", 60):
             raise RuntimeError("systemd failed to start the Rava backend unit")
 
@@ -138,6 +201,7 @@ class LinuxSystemdBackend:
                 last_response is not None
                 and last_response.get("status") == "ok"
                 and last_response.get("release_id") == release_id
+                and last_response.get("source_commit") == self._load_release_identity(release_id)["source_commit"]
             ):
                 return {
                     "healthy": True,
@@ -155,4 +219,5 @@ class LinuxSystemdBackend:
         self.switch_active(release_id)
 
     def resume(self, release_id: str) -> None:
+        self._write_runtime_identity(release_id)
         self.start(release_id)
