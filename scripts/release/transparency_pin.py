@@ -250,6 +250,8 @@ class TransparencyPinStore:
                 raise TransparencyPinError("transparency log key changed without an authenticated rotation")
             if tree_head.tree_size < current.tree_size:
                 raise TransparencyPinError("transparency tree size rollback detected")
+            if tree_head.tree_size > current.tree_size and tree_head.sth_timestamp_utc < current.sth_timestamp_utc:
+                raise TransparencyPinError("transparency tree-head timestamp rollback detected")
             if tree_head.tree_size == current.tree_size:
                 if tree_head.root_hash.hex() != current.root_hash:
                     raise TransparencyPinError("transparency log equivocation at a pinned tree size")
