@@ -42,6 +42,14 @@ _NOW = datetime(2026, 12, 31, tzinfo=timezone.utc)
 _TARGET = "a" * 64
 
 
+
+
+def _assert_sqlite_integrity(path: Path) -> None:
+    with sqlite3.connect(path) as connection:
+        result = connection.execute("PRAGMA integrity_check").fetchone()
+    assert result == ("ok",)
+
+
 def _public_pem(private_key: Ed25519PrivateKey) -> bytes:
     return private_key.public_key().public_bytes(
         encoding=serialization.Encoding.PEM,
@@ -521,7 +529,7 @@ def test_journal_commit_survives_sigkill_before_pin_commit_and_retry_is_idempote
         expected_log_id="rava-test-log",
         expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
     )
-    pin_store.bootstrap(verified_head)
+    initial_pin = pin_store.bootstrap(verified_head)
     verified_envelope = verify_transparency_envelope(
         _envelope(
             checkpoint_payload,
@@ -680,19 +688,29 @@ accept_transparency_promotion(
     stdout, stderr = child.communicate(timeout=10)
     assert child.returncode == -signal.SIGKILL, f"child was not hard-killed: {stdout} {stderr}"
 
+    # Reopen both independent databases after actual process death. The
+    # child's uncommitted Pin transaction must be rolled back, while the
+    # already-committed Journal transaction must remain durable.
+    journal.close()
+    journal = PromotionJournal(journal_path)
+    pin_store = TransparencyPinStore(
+        pin_path,
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(log_public_pem),
+    )
+    assert journal.connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    _assert_sqlite_integrity(pin_path)
+    assert pin_store.read() == initial_pin
+
     accepted = journal.operation(successor["promotion_id"])
     assert accepted is not None
     assert accepted["state"] == "ACCEPTED"
     assert journal.head(target_key)["last_sequence"] == 2
+    assert journal.verify_event_chain() is True
     assert sum(
         event["event_type"] == "PROMOTION_ACCEPTED"
         for event in journal.event_history(successor["promotion_id"])
     ) == 1
-
-    # Reopen the Journal after actual process death. SQLite releases the
-    # child's uncommitted Pin transaction when the operating system kills it.
-    journal.close()
-    journal = PromotionJournal(journal_path)
 
     result = accept_transparency_promotion(
         journal,
@@ -831,6 +849,8 @@ journal.accept(promotion, "9" * 64)
 
     journal.close()
     journal = PromotionJournal(journal_path)
+    assert journal.connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    assert journal.verify_event_chain() is True
     assert journal.operation(successor["promotion_id"]) is None
     assert journal.head(target_key)["last_sequence"] == 1
     assert journal.event_history(successor["promotion_id"]) == []
