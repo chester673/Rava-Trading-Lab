@@ -523,3 +523,16 @@ def test_active_release_flow_accepts_real_verified_transparency_envelope(tmp_pat
 
         assert result.status == "already_active"
         assert journal.operation(promotion_id)["state"] == "ACTIVE"
+
+        with pytest.raises(ValueError, match="legacy checkpoint inputs cannot be combined"):
+            promote_and_install(
+                **data,
+                checkpoint_payload={"ambiguous": True},
+                checkpoint_signature=b"x" * 64,
+                checkpoint_anchor_public_key_pem=b"legacy-key-must-not-be-used",
+                verified_transparency_envelope=verified_transparency,
+                journal=journal,
+                staging_path=tmp_path / "staging" / "candidate",
+                releases_root=tmp_path / "releases",
+                runtime_validator=lambda path: {"valid": True, "release_id": path.name},
+            )
