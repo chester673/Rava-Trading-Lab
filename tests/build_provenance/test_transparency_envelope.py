@@ -515,8 +515,9 @@ def test_journal_commit_survives_sigkill_before_pin_commit_and_retry_is_idempote
     pin_directory = tmp_path / "pin"
     pin_directory.mkdir(mode=0o700)
     pin_directory.chmod(0o700)
+    pin_path = pin_directory / "transparency.sqlite3"
     pin_store = TransparencyPinStore(
-        pin_directory / "transparency.sqlite3",
+        pin_path,
         expected_log_id="rava-test-log",
         expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
     )
