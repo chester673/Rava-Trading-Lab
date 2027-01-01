@@ -130,6 +130,6 @@ Still required before any production use:
 - target-host permission, backup/restore, and power-loss testing for the durable pin database;
 - review of trust-anchor bootstrap provisioning and key-rotation lifecycle;
 - provider integration and operational handling for obtaining proof envelopes;
-- target-host hard-process-termination and power-loss testing across the Journal/Pin commit boundary; the current fault-injection test validates the logical recovery path but is not a substitute for deployment-filesystem crash testing.
+- deployment-target filesystem and power-loss testing across the Journal/Pin commit boundary. The subprocess `SIGKILL` test validates process-death recovery on the CI Linux filesystem, but it does not establish durability under host power loss, storage-controller cache loss, or every production filesystem's crash semantics.
 
 The API integration does not itself provide a production transparency log or provider. The out-of-band log trust anchor and initial pin must be securely provisioned, and the caller must obtain and verify the proof envelope before calling `promote_and_install()`. This branch is not approved for production deployment.
