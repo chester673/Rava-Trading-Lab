@@ -24,6 +24,7 @@ from scripts.release.transparency import (
 )
 from scripts.release.transparency_envelope import (
     TransparencyEnvelopeError,
+    accept_transparency_promotion,
     reconcile_transparency_checkpoint,
     verify_transparency_envelope,
 )
@@ -312,3 +313,88 @@ def test_verified_envelope_is_invalidated_when_durable_pin_advances(tmp_path: Pa
     store.advance(later_head, (appended_leaf,))
     with pytest.raises(TransparencyEnvelopeError, match="no longer bound"):
         reconcile_transparency_checkpoint(None, verified, now_utc=_NOW)
+
+def test_accept_transparency_promotion_reconciles_and_accepts_under_current_pin(tmp_path: Path):
+    log_private = Ed25519PrivateKey.generate()
+    payload, checkpoint_signature, checkpoint_public = _checkpoint(_NOW)
+    leaf = checkpoint_record_leaf_hash(
+        payload=payload,
+        signature=checkpoint_signature,
+        target_key=_TARGET,
+        record_digest=sha256_hex(
+            CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature
+        ),
+    )
+    tree_document, tree_signature, initial_head = _tree_head(log_private, 1, leaf)
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
+    store.bootstrap(initial_head)
+    verified = verify_transparency_envelope(
+        _envelope(payload, checkpoint_signature, tree_document, tree_signature),
+        checkpoint_anchor_public_key_pem=checkpoint_public,
+        expected_target_key=_TARGET,
+        minimum_trust_epoch=2,
+        log_public_key_pem=_public_pem(log_private),
+        expected_log_id="rava-test-log",
+        pin_store=store,
+        now_utc=_NOW,
+    )
+
+    class JournalStub:
+        accepted = []
+
+        def target_key(self, promotion):
+            return _TARGET
+
+        def head(self, target_key):
+            return {
+                "last_sequence": 4,
+                "last_envelope_digest": "b" * 64,
+                "active_release_id": "release-4",
+            }
+
+        def verify_event_chain(self):
+            return True
+
+        def operation_at(self, target_key, sequence):
+            return {
+                "promotion_id": "prior-promotion",
+                "envelope_digest": "b" * 64,
+                "state": "ACTIVE",
+                "release_id": "release-4",
+            }
+
+        def event_digest_for(self, promotion_id, event_type):
+            return "c" * 64
+
+        def last_event_digest_for_target(self, target_key):
+            return "c" * 64
+
+        def accept(self, promotion, digest):
+            self.accepted.append((promotion, digest))
+            return "accepted"
+
+        def operation(self, promotion_id):
+            return {"promotion_id": promotion_id, "state": "ACCEPTED"}
+
+    journal = JournalStub()
+    promotion = {
+        "promotion_id": "next-promotion",
+        "repository": {"repository_id": "1514120608"},
+        "target": {"environment": "production"},
+    }
+    digest = "d" * 64
+
+    result = accept_transparency_promotion(
+        journal,
+        verified,
+        promotion,
+        digest,
+        now_utc=_NOW,
+    )
+
+    assert result == "accepted"
+    assert journal.accepted == [(promotion, digest)]
