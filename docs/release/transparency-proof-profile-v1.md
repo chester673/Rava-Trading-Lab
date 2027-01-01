@@ -2,7 +2,11 @@
 
 ## Status
 
-Implementation foundation only. The current release flow does not yet consume this profile, persist a tree-head pin, or enforce transparency proofs before Promotion Journal reconciliation. This document does not authorize production promotion.
+The release-flow API now consumes an opaque `VerifiedTransparencyEnvelope` for every promotion against an existing active deployment. The legacy checkpoint arguments remain temporarily for source compatibility but are not authorization evidence: active deployments reject legacy-only input and reject ambiguous legacy-plus-transparency input. First-install bootstrap remains unchanged and does not accept a transparency envelope as a substitute for its existing bootstrap contract.
+
+For an active deployment, the release flow holds the durable transparency-pin lock while it checks checkpoint freshness, reconciles the checkpoint against the Journal, evaluates the promotion gate, and calls the Journal's idempotent `accept()`. The lock order is transparency pin first, then Promotion Journal. The lock is released before artifact installation and runtime validation. The acceptance point is therefore linearized against concurrent pin advancement, but the pin and Journal remain independent SQLite transactions; this is not a distributed atomic commit.
+
+The verifier/provider caller must still provision the log ID and public-key fingerprint out of band and supply a verified envelope. Production provider discovery, trust-anchor bootstrap automation, authenticated log-key rotation, and target-host operational validation are not implemented. This document does not authorize production deployment.
 
 ## Cryptographic profile
 
@@ -116,13 +120,15 @@ The pin store does not itself authenticate a tree head: callers must supply a `V
 
 ## Implementation status and remaining gates
 
-The branch now contains the RFC 6962 Merkle primitives, checkpoint-record leaf binding, Ed25519 signed tree-head verification, durable monotonic pin storage, strict proof-envelope parsing, and ordered orchestration. The orchestration verifies checkpoint authenticity, tree-head authenticity, inclusion, and pin-relative consistency; it advances the durable pin before applying checkpoint freshness. Opaque verified results are required by the dedicated Journal reconciliation and promotion-gate wrappers.
+The branch contains the RFC 6962 Merkle primitives, checkpoint-record leaf binding, Ed25519 signed tree-head verification, durable monotonic pin storage, strict proof-envelope parsing, and ordered orchestration. The active-deployment release path now requires the opaque verified envelope and performs freshness validation, Journal reconciliation, the promotion gate, and Journal acceptance inside one current-pin lock scope. Legacy checkpoint inputs cannot authorize active deployment. The first-install bootstrap path remains separate.
 
-Still required before runtime integration:
+Still required before any production use:
 
 - current-head CI and execution of the new test suite on the supported Linux deployment filesystem;
+- an end-to-end release-flow test using a real verified envelope and a real Promotion Journal;
 - target-host permission, backup/restore, and power-loss testing for the durable pin database;
 - review of trust-anchor bootstrap provisioning and key-rotation lifecycle;
-- a reviewed integration into the release promotion path, gated by explicit approval.
+- provider integration and operational handling for obtaining proof envelopes;
+- recovery validation for process interruption between Journal commit and outer pin-transaction commit.
 
-The current `promote_and_install()` release path has not been changed to consume this envelope. Until that integration is separately reviewed and approved, the existing release path remains limited to signed-checkpoint authenticity and local journal reconciliation. This branch does not yet provide production transparency-backed provider-history anti-rollback.
+The API integration does not itself provide a production transparency log or provider. The out-of-band log trust anchor and initial pin must be securely provisioned, and the caller must obtain and verify the proof envelope before calling `promote_and_install()`. This branch is not approved for production deployment.
