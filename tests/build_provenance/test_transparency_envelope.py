@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import base64
 import json
+import multiprocessing
+import os
+import signal
 import sqlite3
+import time
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -429,10 +433,11 @@ def test_pin_lock_preserves_sqlite_errors_from_journal_callback(tmp_path: Path):
 
 
 
-def test_journal_commit_survives_pin_transaction_failure_and_retry_is_idempotent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.skipif(os.name != "posix", reason="SIGKILL recovery test requires POSIX")
+def test_journal_commit_survives_sigkill_before_pin_commit_and_retry_is_idempotent(
+    tmp_path: Path,
 ):
-    """A crash after Journal commit but before Pin commit must be safely retryable."""
+    """A hard process kill after Journal commit but before Pin commit is retryable."""
     log_private = Ed25519PrivateKey.generate()
     checkpoint_private = Ed25519PrivateKey.generate()
     checkpoint_private_pem = checkpoint_private.private_bytes(
@@ -560,39 +565,80 @@ def test_journal_commit_survives_pin_transaction_failure_and_retry_is_idempotent
     assert journal.event_history(successor["promotion_id"]) == []
     journal.connection.execute("DROP TRIGGER reject_promotion_acceptance")
 
-    original_run_if_current = pin_store.run_if_current
+    context = multiprocessing.get_context("fork")
+    journal_committed = context.Event()
+    pin_path = pin_directory / "transparency.sqlite3"
 
-    def fail_after_journal_commit(expected_pin, operation):
-        def commit_then_interrupt():
-            operation()
-            raise sqlite3.OperationalError("simulated process interruption before pin commit")
+    def crash_after_journal_commit():
+        child_journal = PromotionJournal(journal_path)
+        child_pin_store = TransparencyPinStore(
+            pin_path,
+            expected_log_id="rava-test-log",
+            expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+        )
+        original_run_if_current = child_pin_store.run_if_current
 
-        return original_run_if_current(expected_pin, commit_then_interrupt)
+        def hold_pin_transaction_after_journal(expected_pin, operation):
+            def commit_journal_then_wait_for_kill():
+                operation()
+                journal_committed.set()
+                while True:
+                    time.sleep(1)
 
-    monkeypatch.setattr(pin_store, "run_if_current", fail_after_journal_commit)
-    with pytest.raises(sqlite3.OperationalError, match="simulated process interruption"):
+            return original_run_if_current(
+                expected_pin,
+                commit_journal_then_wait_for_kill,
+            )
+
+        child_pin_store.run_if_current = hold_pin_transaction_after_journal
         accept_transparency_promotion(
-            journal,
+            child_journal,
             verified_envelope,
             successor,
             successor_digest,
             now_utc=_NOW,
         )
 
-    accepted = journal.operation(successor["promotion_id"])
-    assert accepted is not None
-    assert accepted["state"] == "ACCEPTED"
-    assert journal.head(target_key)["last_sequence"] == 2
-    assert sum(
-        event["event_type"] == "PROMOTION_ACCEPTED"
-        for event in journal.event_history(successor["promotion_id"])
-    ) == 1
+    child = context.Process(target=crash_after_journal_commit)
+    child.start()
+    try:
+        assert journal_committed.wait(timeout=15), "child did not reach the post-Journal/pre-Pin crash window"
+        child.kill()
+        child.join(timeout=10)
+        assert not child.is_alive(), "SIGKILL did not terminate the child process"
+        assert child.exitcode == -signal.SIGKILL
 
-    # Reopen the Journal to prove the acceptance survived independently of the
-    # rolled-back outer Pin transaction, as it would after a process restart.
-    journal.close()
-    journal = PromotionJournal(journal_path)
-    monkeypatch.setattr(pin_store, "run_if_current", original_run_if_current)
+        accepted = journal.operation(successor["promotion_id"])
+        assert accepted is not None
+        assert accepted["state"] == "ACCEPTED"
+        assert journal.head(target_key)["last_sequence"] == 2
+        assert sum(
+            event["event_type"] == "PROMOTION_ACCEPTED"
+            for event in journal.event_history(successor["promotion_id"])
+        ) == 1
+
+        # Reopen the Journal after the actual process death. The independent
+        # Pin transaction was rolled back by SQLite when the child was killed.
+        journal.close()
+        journal = PromotionJournal(journal_path)
+
+        result = accept_transparency_promotion(
+            journal,
+            verified_envelope,
+            successor,
+            successor_digest,
+            now_utc=_NOW,
+        )
+        assert result == "idempotent"
+        assert journal.operation(successor["promotion_id"])["state"] == "ACCEPTED"
+        assert sum(
+            event["event_type"] == "PROMOTION_ACCEPTED"
+            for event in journal.event_history(successor["promotion_id"])
+        ) == 1
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join(timeout=10)
 
     result = accept_transparency_promotion(
         journal,
