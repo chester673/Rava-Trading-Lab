@@ -323,7 +323,7 @@ def test_existing_deployment_requires_external_anti_rollback_checkpoint(tmp_path
         for state in ("STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED",
                       "RUNTIME_VALIDATED", "ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVE"):
             journal.transition(promotion_id, state)
-        with pytest.raises(ValueError, match="externally signed anti-rollback checkpoint"):
+        with pytest.raises(ValueError, match="verified transparency envelope is required"):
             promote_and_install(
                 **data,
                 journal=journal,
