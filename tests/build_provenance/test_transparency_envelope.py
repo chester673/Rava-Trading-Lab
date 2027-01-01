@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
-import multiprocessing
+import subprocess
 import os
 import signal
 import sqlite3
@@ -565,80 +565,133 @@ def test_journal_commit_survives_sigkill_before_pin_commit_and_retry_is_idempote
     assert journal.event_history(successor["promotion_id"]) == []
     journal.connection.execute("DROP TRIGGER reject_promotion_acceptance")
 
-    context = multiprocessing.get_context("fork")
-    journal_committed = context.Event()
-    pin_path = pin_directory / "transparency.sqlite3"
+    envelope_bytes = _envelope(
+        checkpoint_payload,
+        checkpoint_signature,
+        tree_document,
+        tree_signature,
+    )
+    envelope_path = tmp_path / "proof-envelope.json"
+    checkpoint_key_path = tmp_path / "checkpoint-public.pem"
+    log_key_path = tmp_path / "log-public.pem"
+    promotion_path = tmp_path / "successor-promotion.json"
+    marker_path = tmp_path / "journal-committed.marker"
+    envelope_path.write_bytes(envelope_bytes)
+    checkpoint_key_path.write_bytes(checkpoint_public)
+    log_public_pem = _public_pem(log_private)
+    log_key_path.write_bytes(log_public_pem)
+    promotion_path.write_text(json.dumps(successor), encoding="utf-8")
+    for private_test_file in (envelope_path, checkpoint_key_path, log_key_path, promotion_path):
+        private_test_file.chmod(0o600)
 
-    def crash_after_journal_commit():
-        child_journal = PromotionJournal(journal_path)
-        child_pin_store = TransparencyPinStore(
-            pin_path,
-            expected_log_id="rava-test-log",
-            expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
-        )
-        original_run_if_current = child_pin_store.run_if_current
+    child_code = r"""
+import json
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
 
-        def hold_pin_transaction_after_journal(expected_pin, operation):
-            def commit_journal_then_wait_for_kill():
-                operation()
-                journal_committed.set()
-                while True:
-                    time.sleep(1)
+sys.path.insert(0, sys.argv[1])
 
-            return original_run_if_current(
-                expected_pin,
-                commit_journal_then_wait_for_kill,
-            )
+from scripts.release.journal import PromotionJournal
+from scripts.release.transparency_envelope import accept_transparency_promotion, verify_transparency_envelope
+from scripts.release.transparency_pin import TransparencyPinStore
 
-        child_pin_store.run_if_current = hold_pin_transaction_after_journal
-        accept_transparency_promotion(
-            child_journal,
-            verified_envelope,
-            successor,
-            successor_digest,
-            now_utc=_NOW,
-        )
+(
+    _root, journal_path, pin_path, envelope_path, checkpoint_key_path,
+    log_key_path, promotion_path, marker_path, target_key,
+    expected_log_fingerprint, now_text,
+) = sys.argv[1:]
+journal = PromotionJournal(Path(journal_path))
+pin_store = TransparencyPinStore(
+    Path(pin_path),
+    expected_log_id="rava-test-log",
+    expected_log_key_sha256=expected_log_fingerprint,
+)
+promotion = json.loads(Path(promotion_path).read_text(encoding="utf-8"))
+verified = verify_transparency_envelope(
+    Path(envelope_path).read_bytes(),
+    checkpoint_anchor_public_key_pem=Path(checkpoint_key_path).read_bytes(),
+    expected_target_key=target_key,
+    minimum_trust_epoch=2,
+    log_public_key_pem=Path(log_key_path).read_bytes(),
+    expected_log_id="rava-test-log",
+    pin_store=pin_store,
+    now_utc=datetime.fromisoformat(now_text),
+)
+original = pin_store.run_if_current
 
-    child = context.Process(target=crash_after_journal_commit)
-    child.start()
-    try:
-        assert journal_committed.wait(timeout=15), "child did not reach the post-Journal/pre-Pin crash window"
-        child.kill()
-        child.join(timeout=10)
-        assert not child.is_alive(), "SIGKILL did not terminate the child process"
-        assert child.exitcode == -signal.SIGKILL
+def hold_pin_transaction(expected_pin, operation):
+    def commit_journal_then_wait_for_sigkill():
+        operation()
+        Path(marker_path).write_text("journal-committed", encoding="ascii")
+        while True:
+            time.sleep(1)
+    return original(expected_pin, commit_journal_then_wait_for_sigkill)
 
-        accepted = journal.operation(successor["promotion_id"])
-        assert accepted is not None
-        assert accepted["state"] == "ACCEPTED"
-        assert journal.head(target_key)["last_sequence"] == 2
-        assert sum(
-            event["event_type"] == "PROMOTION_ACCEPTED"
-            for event in journal.event_history(successor["promotion_id"])
-        ) == 1
+pin_store.run_if_current = hold_pin_transaction
+accept_transparency_promotion(
+    journal,
+    verified,
+    promotion,
+    "9" * 64,
+    now_utc=datetime.fromisoformat(now_text),
+)
+"""
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            child_code,
+            str(ROOT),
+            str(journal_path),
+            str(pin_path),
+            str(envelope_path),
+            str(checkpoint_key_path),
+            str(log_key_path),
+            str(promotion_path),
+            str(marker_path),
+            target_key,
+            transparency_log_key_fingerprint(log_public_pem),
+            _NOW.isoformat(),
+        ],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 15
+    while not marker_path.exists() and child.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
 
-        # Reopen the Journal after the actual process death. The independent
-        # Pin transaction was rolled back by SQLite when the child was killed.
-        journal.close()
-        journal = PromotionJournal(journal_path)
-
-        result = accept_transparency_promotion(
-            journal,
-            verified_envelope,
-            successor,
-            successor_digest,
-            now_utc=_NOW,
-        )
-        assert result == "idempotent"
-        assert journal.operation(successor["promotion_id"])["state"] == "ACCEPTED"
-        assert sum(
-            event["event_type"] == "PROMOTION_ACCEPTED"
-            for event in journal.event_history(successor["promotion_id"])
-        ) == 1
-    finally:
-        if child.is_alive():
+    if not marker_path.exists():
+        if child.poll() is None:
             child.kill()
-            child.join(timeout=10)
+        stdout, stderr = child.communicate(timeout=10)
+        pytest.fail(
+            "child did not reach the post-Journal/pre-Pin crash window; "
+            f"returncode={child.returncode}; stdout={stdout}; stderr={stderr}"
+        )
+
+    # The marker is written only after Journal.accept() committed, while
+    # run_if_current still owns the uncommitted Pin transaction.
+    child.kill()
+    stdout, stderr = child.communicate(timeout=10)
+    assert child.returncode == -signal.SIGKILL, f"child was not hard-killed: {stdout} {stderr}"
+
+    accepted = journal.operation(successor["promotion_id"])
+    assert accepted is not None
+    assert accepted["state"] == "ACCEPTED"
+    assert journal.head(target_key)["last_sequence"] == 2
+    assert sum(
+        event["event_type"] == "PROMOTION_ACCEPTED"
+        for event in journal.event_history(successor["promotion_id"])
+    ) == 1
+
+    # Reopen the Journal after actual process death. SQLite releases the
+    # child's uncommitted Pin transaction when the operating system kills it.
+    journal.close()
+    journal = PromotionJournal(journal_path)
 
     result = accept_transparency_promotion(
         journal,
