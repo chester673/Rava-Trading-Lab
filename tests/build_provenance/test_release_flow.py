@@ -388,3 +388,26 @@ def test_promotion_rejects_oversized_verification_report_before_journaling(tmp_p
                 runtime_validator=lambda path: {"valid": True, "release_id": path.name},
             )
         assert journal.operation(data["payload"]["promotion_id"]) is None
+
+def test_existing_deployment_rejects_legacy_checkpoint_without_verified_transparency_envelope(tmp_path: Path) -> None:
+    data = _fixture(tmp_path / "legacy-checkpoint")
+    data.pop("operator_private")
+    digest = envelope_digest(data["payload"], data["signature"])
+    with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
+        journal.accept(data["payload"], digest)
+        promotion_id = data["payload"]["promotion_id"]
+        for state in ("STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED",
+                      "RUNTIME_VALIDATED", "ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVE"):
+            journal.transition(promotion_id, state)
+
+        with pytest.raises(ValueError, match="verified transparency envelope is required"):
+            promote_and_install(
+                **data,
+                checkpoint_payload={"legacy": True},
+                checkpoint_signature=b"x" * 64,
+                checkpoint_anchor_public_key_pem=b"not-a-valid-key",
+                journal=journal,
+                staging_path=tmp_path / "staging" / "candidate",
+                releases_root=tmp_path / "releases",
+                runtime_validator=lambda path: {"valid": True, "release_id": path.name},
+            )
