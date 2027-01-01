@@ -12,10 +12,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from scripts.release.canonical_json import DEFAULT_MAX_BYTES, canonicalize, parse_json_bytes, sha256_hex
-from scripts.release.checkpoint import (
-    reconcile_checkpoint,
-    require_checkpoint_allows_promotion,
-    verify_checkpoint,
+from scripts.release.transparency_envelope import (
+    VerifiedTransparencyEnvelope,
+    accept_transparency_promotion,
 )
 from scripts.release.installer import install_release, safe_extract_release
 from scripts.release.manifest import verify_manifest
@@ -155,6 +154,7 @@ def promote_and_install(
     checkpoint_signature: bytes | None = None,
     checkpoint_anchor_public_key_pem: bytes | None = None,
     checkpoint_minimum_trust_epoch: int = 1,
+    verified_transparency_envelope: VerifiedTransparencyEnvelope | None = None,
 ) -> ReleaseInstallResult:
     """Validate every authorization and artifact binding before installing a release."""
     _require(journal.verify_event_chain(), "Promotion Journal event chain is invalid")
@@ -264,41 +264,45 @@ def promote_and_install(
 
     target_key = journal.target_key(payload)
     local_head = journal.head(target_key)
-    checkpoint_inputs = (
+    legacy_checkpoint_inputs = (
         checkpoint_payload,
         checkpoint_signature,
         checkpoint_anchor_public_key_pem,
     )
+    has_legacy_checkpoint_input = any(
+        value is not None for value in legacy_checkpoint_inputs
+    )
     if local_head is not None and local_head["active_release_id"] is not None:
         _require(
-            all(value is not None for value in checkpoint_inputs),
-            "an externally signed anti-rollback checkpoint is required for an existing active deployment",
+            isinstance(verified_transparency_envelope, VerifiedTransparencyEnvelope),
+            "a verified transparency envelope is required for an existing active deployment",
         )
-        verified_checkpoint = verify_checkpoint(
-            checkpoint_payload,
-            checkpoint_signature,
-            checkpoint_anchor_public_key_pem,
-            expected_target_key=target_key,
-            minimum_trust_epoch=checkpoint_minimum_trust_epoch,
+        _require(
+            not has_legacy_checkpoint_input,
+            "legacy checkpoint inputs cannot be combined with a verified transparency envelope",
+        )
+        accept_transparency_promotion(
+            journal,
+            verified_transparency_envelope,
+            payload,
+            verified_envelope_digest,
             now_utc=now_utc,
         )
-        reconcile_checkpoint(journal, verified_checkpoint)
-        require_checkpoint_allows_promotion(
-            journal, verified_checkpoint, payload["promotion_id"]
-        )
-    elif local_head is not None:
+    else:
+        if local_head is not None:
+            _require(
+                local_head["last_sequence"] == 1,
+                "an uncheckpointed journal without an active release cannot accept another promotion",
+            )
         _require(
-            local_head["last_sequence"] == 1,
-            "an uncheckpointed journal without an active release cannot accept another promotion",
+            not has_legacy_checkpoint_input,
+            "legacy checkpoint inputs cannot authorize a promotion",
         )
         _require(
-            not any(value is not None for value in checkpoint_inputs),
-            "checkpoint supplied but no active deployment exists to anchor it",
+            verified_transparency_envelope is None,
+            "a transparency envelope cannot replace first-install bootstrap",
         )
-    elif any(value is not None for value in checkpoint_inputs):
-        raise ValueError("checkpoint supplied but local journal has no matching deployment head")
-
-    journal.accept(payload, verified_envelope_digest)
+        journal.accept(payload, verified_envelope_digest)
     operation = journal.operation(payload["promotion_id"])
     if operation is None:
         raise RuntimeError("accepted promotion is missing from the local journal")
