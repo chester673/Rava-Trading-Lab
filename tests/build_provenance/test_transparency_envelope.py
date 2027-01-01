@@ -721,3 +721,121 @@ accept_transparency_promotion(
         for event in journal.event_history(successor["promotion_id"])
     ) == 1
     journal.close()
+
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGKILL recovery test requires POSIX")
+def test_journal_accept_rolls_back_uncommitted_operation_after_sigkill(tmp_path: Path):
+    """A hard kill after the operation insert but before Journal commit rolls back."""
+    journal_path = tmp_path / "journal" / "promotion.sqlite3"
+    journal = PromotionJournal(journal_path)
+
+    def promotion_payload(sequence: int, previous_digest: str | None, release_id: str):
+        return {
+            "schema": "rava.promotion-envelope/v1",
+            "promotion_id": str(uuid.uuid4()),
+            "sequence": sequence,
+            "target": {
+                "environment": "production",
+                "os": "linux",
+                "architecture": "x86_64",
+            },
+            "repository": {
+                "repository_id": "1514120608",
+                "repository": "chester673/Rava-Trading-Lab",
+                "source_commit": "1" * 40,
+            },
+            "release_id": release_id,
+            "digests": {
+                "manifest_sha256": "2" * 64,
+                "bundle_sha256": "3" * 64,
+                "verification_report_sha256": "4" * 64,
+                "verifier_sha256": "5" * 64,
+                "verification_policy_sha256": "6" * 64,
+                "trust_policy_sha256": "7" * 64,
+            },
+            "trust_epoch": 2,
+            "issued_at_utc": (_NOW - timedelta(seconds=5)).isoformat().replace("+00:00", "Z"),
+            "expires_at_utc": (_NOW + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+            "previous_envelope_sha256": previous_digest,
+            "key_id": "operator-key-1",
+            "algorithm": "Ed25519",
+        }
+
+    baseline = promotion_payload(1, None, "release-1")
+    baseline_digest = "8" * 64
+    journal.accept(baseline, baseline_digest)
+    for state in (
+        "STAGING_CREATED",
+        "ARTIFACTS_VERIFIED",
+        "FILES_INSTALLED",
+        "RUNTIME_VALIDATED",
+        "ACTIVATION_REQUESTED",
+        "ACTIVATING",
+        "ACTIVE",
+    ):
+        journal.transition(baseline["promotion_id"], state)
+
+    successor = promotion_payload(2, baseline_digest, "release-2")
+    successor_digest = "9" * 64
+    target_key = journal.target_key(baseline)
+    marker_path = tmp_path / "journal-inserted.marker"
+    payload_path = tmp_path / "successor.json"
+    payload_path.write_text(json.dumps(successor), encoding="utf-8")
+    payload_path.chmod(0o600)
+
+    child_code = r"""
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from scripts.release.journal import PromotionJournal
+
+_, journal_path, payload_path, marker_path = sys.argv[1:]
+journal = PromotionJournal(Path(journal_path))
+promotion = json.loads(Path(payload_path).read_text(encoding="utf-8"))
+
+def stop_after_operation_insert(_promotion_id, _event_type, _details=None):
+    Path(marker_path).write_text("operation-inserted", encoding="ascii")
+    while True:
+        time.sleep(1)
+
+journal._append_event = stop_after_operation_insert
+journal.accept(promotion, "9" * 64)
+"""
+    child = subprocess.Popen(
+        [sys.executable, "-c", child_code, str(ROOT), str(journal_path), str(payload_path), str(marker_path)],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 15
+    while not marker_path.exists() and child.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    if not marker_path.exists():
+        if child.poll() is None:
+            child.kill()
+        stdout, stderr = child.communicate(timeout=10)
+        pytest.fail(
+            "child did not reach the uncommitted Journal state; "
+            f"returncode={child.returncode}; stdout={stdout}; stderr={stderr}"
+        )
+
+    child.kill()
+    stdout, stderr = child.communicate(timeout=10)
+    assert child.returncode == -signal.SIGKILL, f"child was not hard-killed: {stdout} {stderr}"
+
+    journal.close()
+    journal = PromotionJournal(journal_path)
+    assert journal.operation(successor["promotion_id"]) is None
+    assert journal.head(target_key)["last_sequence"] == 1
+    assert journal.event_history(successor["promotion_id"]) == []
+
+    assert journal.accept(successor, successor_digest) == "accepted"
+    assert journal.operation(successor["promotion_id"])["state"] == "ACCEPTED"
+    assert journal.head(target_key)["last_sequence"] == 2
+    journal.close()
