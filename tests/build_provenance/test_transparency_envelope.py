@@ -697,7 +697,15 @@ accept_transparency_promotion(
         expected_log_key_sha256=transparency_log_key_fingerprint(log_public_pem),
     )
     assert journal.connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    assert journal.connection.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+    assert journal.connection.execute("PRAGMA synchronous").fetchone() == (2,)
     _assert_sqlite_integrity(pin_path)
+    pin_connection = pin_store._connect()
+    try:
+        assert pin_connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+        assert pin_connection.execute("PRAGMA synchronous").fetchone() == (2,)
+    finally:
+        pin_connection.close()
     assert pin_store.read() == initial_pin
 
     accepted = journal.operation(successor["promotion_id"])
