@@ -319,6 +319,7 @@ class TransparencyPinStore:
         if not isinstance(expected_pin, TransparencyPin) or not callable(operation):
             raise TransparencyPinError("a known pin and callable operation are required")
         connection = self._connect()
+        callback_active = False
         try:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
@@ -330,11 +331,15 @@ class TransparencyPinStore:
                 raise TransparencyPinError(
                     "transparency pin changed before the protected operation"
                 )
+            callback_active = True
             result = operation()
+            callback_active = False
             connection.commit()
             return result
         except sqlite3.Error as exc:
             connection.rollback()
+            if callback_active:
+                raise
             raise TransparencyPinError(
                 "cannot complete operation under the transparency pin lock"
             ) from exc
