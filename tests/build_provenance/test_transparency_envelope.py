@@ -4,6 +4,7 @@ import base64
 import json
 import sqlite3
 import sys
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from scripts.release.canonical_json import canonicalize, sha256_hex
-from scripts.release.checkpoint import DOMAIN as CHECKPOINT_DOMAIN
+from scripts.release.checkpoint import DOMAIN as CHECKPOINT_DOMAIN, create_checkpoint
 from scripts.release.transparency import (
     checkpoint_record_leaf_hash,
     merkle_leaf_hash,
@@ -30,6 +31,7 @@ from scripts.release.transparency_envelope import (
     verify_transparency_envelope,
 )
 from scripts.release.transparency_pin import TransparencyPinStore
+from scripts.release.journal import PromotionConflict, PromotionJournal
 
 
 _NOW = datetime(2026, 12, 31, tzinfo=timezone.utc)
@@ -424,3 +426,169 @@ def test_pin_lock_preserves_sqlite_errors_from_journal_callback(tmp_path: Path):
 
     with pytest.raises(sqlite3.OperationalError, match="journal write failed"):
         store.run_if_current(pin, fail_like_journal)
+
+
+
+def test_journal_commit_survives_pin_transaction_failure_and_retry_is_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A crash after Journal commit but before Pin commit must be safely retryable."""
+    log_private = Ed25519PrivateKey.generate()
+    checkpoint_private = Ed25519PrivateKey.generate()
+    checkpoint_private_pem = checkpoint_private.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    checkpoint_public = _public_pem(checkpoint_private)
+    journal_path = tmp_path / "journal" / "promotion.sqlite3"
+    journal = PromotionJournal(journal_path)
+
+    def promotion_payload(sequence: int, previous_digest: str | None, release_id: str):
+        return {
+            "schema": "rava.promotion-envelope/v1",
+            "promotion_id": str(uuid.uuid4()),
+            "sequence": sequence,
+            "target": {
+                "environment": "production",
+                "os": "linux",
+                "architecture": "x86_64",
+            },
+            "repository": {
+                "repository_id": "1514120608",
+                "repository": "chester673/Rava-Trading-Lab",
+                "source_commit": "1" * 40,
+            },
+            "release_id": release_id,
+            "digests": {
+                "manifest_sha256": "2" * 64,
+                "bundle_sha256": "3" * 64,
+                "verification_report_sha256": "4" * 64,
+                "verifier_sha256": "5" * 64,
+                "verification_policy_sha256": "6" * 64,
+                "trust_policy_sha256": "7" * 64,
+            },
+            "trust_epoch": 2,
+            "issued_at_utc": (_NOW - timedelta(seconds=5)).isoformat().replace("+00:00", "Z"),
+            "expires_at_utc": (_NOW + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+            "previous_envelope_sha256": previous_digest,
+            "key_id": "operator-key-1",
+            "algorithm": "Ed25519",
+        }
+
+    baseline = promotion_payload(1, None, "release-1")
+    baseline_digest = "8" * 64
+    journal.accept(baseline, baseline_digest)
+    for state in (
+        "STAGING_CREATED",
+        "ARTIFACTS_VERIFIED",
+        "FILES_INSTALLED",
+        "RUNTIME_VALIDATED",
+        "ACTIVATION_REQUESTED",
+        "ACTIVATING",
+        "ACTIVE",
+    ):
+        journal.transition(baseline["promotion_id"], state)
+
+    target_key = journal.target_key(baseline)
+    checkpoint_payload, checkpoint_signature = create_checkpoint(
+        journal,
+        target_key,
+        trust_epoch=2,
+        issued_at_utc=_NOW.isoformat().replace("+00:00", "Z"),
+        private_key_pem=checkpoint_private_pem,
+    )
+    leaf = checkpoint_record_leaf_hash(
+        payload=checkpoint_payload,
+        signature=checkpoint_signature,
+        target_key=target_key,
+        record_digest=sha256_hex(
+            CHECKPOINT_DOMAIN + canonicalize(checkpoint_payload) + checkpoint_signature
+        ),
+    )
+    tree_document, tree_signature, verified_head = _tree_head(log_private, 1, leaf)
+    pin_store = TransparencyPinStore(
+        tmp_path / "pin" / "transparency.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
+    pin_store.bootstrap(verified_head)
+    verified_envelope = verify_transparency_envelope(
+        _envelope(
+            checkpoint_payload,
+            checkpoint_signature,
+            tree_document,
+            tree_signature,
+        ),
+        checkpoint_anchor_public_key_pem=checkpoint_public,
+        expected_target_key=target_key,
+        minimum_trust_epoch=2,
+        log_public_key_pem=_public_pem(log_private),
+        expected_log_id="rava-test-log",
+        pin_store=pin_store,
+        now_utc=_NOW,
+    )
+
+    successor = promotion_payload(2, baseline_digest, "release-2")
+    successor_digest = "9" * 64
+    original_run_if_current = pin_store.run_if_current
+
+    def fail_after_journal_commit(expected_pin, operation):
+        def commit_then_interrupt():
+            operation()
+            raise sqlite3.OperationalError("simulated process interruption before pin commit")
+
+        return original_run_if_current(expected_pin, commit_then_interrupt)
+
+    monkeypatch.setattr(pin_store, "run_if_current", fail_after_journal_commit)
+    with pytest.raises(sqlite3.OperationalError, match="simulated process interruption"):
+        accept_transparency_promotion(
+            journal,
+            verified_envelope,
+            successor,
+            successor_digest,
+            now_utc=_NOW,
+        )
+
+    accepted = journal.operation(successor["promotion_id"])
+    assert accepted is not None
+    assert accepted["state"] == "ACCEPTED"
+    assert journal.head(target_key)["last_sequence"] == 2
+    assert sum(
+        event["event_type"] == "PROMOTION_ACCEPTED"
+        for event in journal.event_history(successor["promotion_id"])
+    ) == 1
+
+    # Reopen the Journal to prove the acceptance survived independently of the
+    # rolled-back outer Pin transaction, as it would after a process restart.
+    journal.close()
+    journal = PromotionJournal(journal_path)
+    monkeypatch.setattr(pin_store, "run_if_current", original_run_if_current)
+
+    result = accept_transparency_promotion(
+        journal,
+        verified_envelope,
+        successor,
+        successor_digest,
+        now_utc=_NOW,
+    )
+    assert result == "idempotent"
+    assert journal.operation(successor["promotion_id"])["state"] == "ACCEPTED"
+    assert sum(
+        event["event_type"] == "PROMOTION_ACCEPTED"
+        for event in journal.event_history(successor["promotion_id"])
+    ) == 1
+
+    with pytest.raises(PromotionConflict, match="different envelope digest"):
+        accept_transparency_promotion(
+            journal,
+            verified_envelope,
+            successor,
+            "a" * 64,
+            now_utc=_NOW,
+        )
+    assert sum(
+        event["event_type"] == "PROMOTION_ACCEPTED"
+        for event in journal.event_history(successor["promotion_id"])
+    ) == 1
+    journal.close()
