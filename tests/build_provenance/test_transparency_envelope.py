@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -398,3 +399,28 @@ def test_accept_transparency_promotion_reconciles_and_accepts_under_current_pin(
 
     assert result == "accepted"
     assert journal.accepted == [(promotion, digest)]
+
+def test_pin_lock_preserves_sqlite_errors_from_journal_callback(tmp_path: Path):
+    log_private = Ed25519PrivateKey.generate()
+    payload, checkpoint_signature, _checkpoint_public = _checkpoint(_NOW)
+    leaf = checkpoint_record_leaf_hash(
+        payload=payload,
+        signature=checkpoint_signature,
+        target_key=_TARGET,
+        record_digest=sha256_hex(
+            CHECKPOINT_DOMAIN + canonicalize(payload) + checkpoint_signature
+        ),
+    )
+    _tree_document, _tree_signature, initial_head = _tree_head(log_private, 1, leaf)
+    store = TransparencyPinStore(
+        tmp_path / "pin.sqlite3",
+        expected_log_id="rava-test-log",
+        expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
+    )
+    pin = store.bootstrap(initial_head)
+
+    def fail_like_journal():
+        raise sqlite3.OperationalError("journal write failed")
+
+    with pytest.raises(sqlite3.OperationalError, match="journal write failed"):
+        store.run_if_current(pin, fail_like_journal)
