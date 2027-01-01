@@ -269,3 +269,59 @@ def require_transparency_checkpoint_allows_promotion(
         if "pin changed" in str(exc):
             raise TransparencyEnvelopeError("verified transparency envelope is no longer bound to the current durable pin") from exc
         raise TransparencyEnvelopeError("transparency pin could not be locked") from exc
+
+
+def accept_transparency_promotion(
+    journal: Any,
+    verified_envelope: VerifiedTransparencyEnvelope,
+    payload: dict[str, Any],
+    promotion_envelope_digest: str,
+    *,
+    now_utc: datetime,
+    maximum_age_seconds: int = 86_400,
+    allowed_clock_skew_seconds: int = 60,
+) -> str:
+    """Reconcile, gate and accept one promotion under a single current-pin lock.
+
+    The pin lock is acquired before any Journal operation. The callback is
+    intentionally short: it performs only freshness, reconciliation, the
+    promotion gate and the Journal's idempotent acceptance transaction.
+    """
+    if not isinstance(verified_envelope, VerifiedTransparencyEnvelope):
+        raise TransparencyEnvelopeError("a verified transparency envelope is required")
+    try:
+        expected_target_key = journal.target_key(payload)
+        if verified_envelope.checkpoint.document.get("target_key") != expected_target_key:
+            raise TransparencyEnvelopeError(
+                "verified transparency checkpoint does not match the promotion target"
+            )
+
+        def _accept_under_pin_lock() -> str:
+            validate_checkpoint_freshness(
+                verified_envelope.checkpoint,
+                now_utc=now_utc,
+                maximum_age_seconds=maximum_age_seconds,
+                allowed_clock_skew_seconds=allowed_clock_skew_seconds,
+            )
+            reconcile_checkpoint(journal, verified_envelope.checkpoint)
+            require_checkpoint_allows_promotion(
+                journal, verified_envelope.checkpoint, payload["promotion_id"]
+            )
+            result = journal.accept(payload, promotion_envelope_digest)
+            if journal.operation(payload["promotion_id"]) is None:
+                raise TransparencyEnvelopeError(
+                    "accepted promotion is missing from the local journal"
+                )
+            return result
+
+        return verified_envelope.pin_store.run_if_current(
+            verified_envelope.pin, _accept_under_pin_lock
+        )
+    except TransparencyPinError as exc:
+        if "pin changed" in str(exc):
+            raise TransparencyEnvelopeError(
+                "verified transparency envelope is no longer bound to the current durable pin"
+            ) from exc
+        raise TransparencyEnvelopeError(
+            "transparency pin could not be locked for promotion acceptance"
+        ) from exc
