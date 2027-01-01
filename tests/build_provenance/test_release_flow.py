@@ -472,7 +472,7 @@ def test_active_release_flow_accepts_real_verified_transparency_envelope(tmp_pat
             "sth_timestamp_utc": issued_at,
         }
         tree_signature = log_private.sign(
-            b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00" + canonicalize(tree_document)
+            b"RAVA-TRANSPARENCY-TREE-HEAD-V1\x00" + canonicalize(tree_document)
         )
         verified_head = verify_signed_tree_head(
             tree_document,
