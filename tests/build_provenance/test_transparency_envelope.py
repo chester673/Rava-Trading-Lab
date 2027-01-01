@@ -534,6 +534,32 @@ def test_journal_commit_survives_pin_transaction_failure_and_retry_is_idempotent
 
     successor = promotion_payload(2, baseline_digest, "release-2")
     successor_digest = "9" * 64
+
+    # Failure inside Journal.accept() must roll back the entire Journal
+    # acceptance transaction and leave the operation retryable.
+    journal.connection.execute(
+        """
+        CREATE TRIGGER reject_promotion_acceptance
+        BEFORE INSERT ON promotion_events
+        WHEN NEW.event_type = 'PROMOTION_ACCEPTED'
+        BEGIN
+            SELECT RAISE(ABORT, 'simulated journal transaction failure');
+        END
+        """
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="simulated journal transaction failure"):
+        accept_transparency_promotion(
+            journal,
+            verified_envelope,
+            successor,
+            successor_digest,
+            now_utc=_NOW,
+        )
+    assert journal.operation(successor["promotion_id"]) is None
+    assert journal.head(target_key)["last_sequence"] == 1
+    assert journal.event_history(successor["promotion_id"]) == []
+    journal.connection.execute("DROP TRIGGER reject_promotion_acceptance")
+
     original_run_if_current = pin_store.run_if_current
 
     def fail_after_journal_commit(expected_pin, operation):
