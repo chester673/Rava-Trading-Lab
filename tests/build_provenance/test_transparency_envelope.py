@@ -507,8 +507,11 @@ def test_journal_commit_survives_pin_transaction_failure_and_retry_is_idempotent
         ),
     )
     tree_document, tree_signature, verified_head = _tree_head(log_private, 1, leaf)
+    pin_directory = tmp_path / "pin"
+    pin_directory.mkdir(mode=0o700)
+    pin_directory.chmod(0o700)
     pin_store = TransparencyPinStore(
-        tmp_path / "pin" / "transparency.sqlite3",
+        pin_directory / "transparency.sqlite3",
         expected_log_id="rava-test-log",
         expected_log_key_sha256=transparency_log_key_fingerprint(_public_pem(log_private)),
     )
