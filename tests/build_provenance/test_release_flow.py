@@ -491,11 +491,11 @@ def test_active_release_flow_accepts_real_verified_transparency_envelope(tmp_pat
             "schema": "rava.transparency-proof-envelope/v1",
             "checkpoint": {
                 "payload": checkpoint_payload,
-                "signature_base64": __import__("base64").b64encode(checkpoint_signature).decode("ascii"),
+                "signature_base64": base64.b64encode(checkpoint_signature).decode("ascii"),
             },
             "tree_head": {
                 "document": tree_document,
-                "signature_base64": __import__("base64").b64encode(tree_signature).decode("ascii"),
+                "signature_base64": base64.b64encode(tree_signature).decode("ascii"),
             },
             "leaf_index": 0,
             "inclusion_proof": [],
