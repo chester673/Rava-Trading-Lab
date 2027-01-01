@@ -16,7 +16,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts.release.canonical_json import canonicalize  # noqa: E402
+from scripts.release.canonical_json import canonicalize, sha256_hex  # noqa: E402
+from scripts.release.checkpoint import DOMAIN as CHECKPOINT_DOMAIN, create_checkpoint  # noqa: E402
+from scripts.release.transparency import (
+    checkpoint_record_leaf_hash,
+    transparency_log_key_fingerprint,
+    verify_signed_tree_head,
+)  # noqa: E402
+from scripts.release.transparency_envelope import verify_transparency_envelope  # noqa: E402
+from scripts.release.transparency_pin import TransparencyPinStore  # noqa: E402
 from scripts.release.journal import PromotionJournal  # noqa: E402
 from scripts.release.promotion import envelope_digest, sign_payload  # noqa: E402
 from scripts.release.release_flow import _store_verified_manifest, promote_and_install  # noqa: E402
@@ -411,3 +419,107 @@ def test_existing_deployment_rejects_legacy_checkpoint_without_verified_transpar
                 releases_root=tmp_path / "releases",
                 runtime_validator=lambda path: {"valid": True, "release_id": path.name},
             )
+
+def test_active_release_flow_accepts_real_verified_transparency_envelope(tmp_path: Path) -> None:
+    data = _fixture(tmp_path / "verified-transparency")
+    data.pop("operator_private")
+    digest = envelope_digest(data["payload"], data["signature"])
+    with PromotionJournal(tmp_path / "state" / "journal.db") as journal:
+        journal.accept(data["payload"], digest)
+        promotion_id = data["payload"]["promotion_id"]
+        for state in ("STAGING_CREATED", "ARTIFACTS_VERIFIED", "FILES_INSTALLED",
+                      "RUNTIME_VALIDATED", "ACTIVATION_REQUESTED", "ACTIVATING", "ACTIVE"):
+            journal.transition(promotion_id, state)
+
+        checkpoint_private = Ed25519PrivateKey.generate()
+        checkpoint_private_pem = checkpoint_private.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        checkpoint_public_pem = checkpoint_private.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        target_key = journal.target_key(data["payload"])
+        issued_at = data["now_utc"].isoformat().replace("+00:00", "Z")
+        checkpoint_payload, checkpoint_signature = create_checkpoint(
+            journal,
+            target_key,
+            trust_epoch=2,
+            issued_at_utc=issued_at,
+            private_key_pem=checkpoint_private_pem,
+        )
+        leaf = checkpoint_record_leaf_hash(
+            payload=checkpoint_payload,
+            signature=checkpoint_signature,
+            target_key=target_key,
+            record_digest=sha256_hex(
+                CHECKPOINT_DOMAIN + canonicalize(checkpoint_payload) + checkpoint_signature
+            ),
+        )
+
+        log_private = Ed25519PrivateKey.generate()
+        log_public_pem = log_private.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        tree_document = {
+            "schema": "rava.transparency-tree-head/v1",
+            "log_id": "rava-release-flow-test-log",
+            "tree_size": 1,
+            "root_hash": leaf.hex(),
+            "sth_timestamp_utc": issued_at,
+        }
+        tree_signature = log_private.sign(
+            b"RAVA-TRANSPARENCY-TREE-HEAD-V1\\x00" + canonicalize(tree_document)
+        )
+        verified_head = verify_signed_tree_head(
+            tree_document,
+            tree_signature,
+            log_public_pem,
+            expected_log_id="rava-release-flow-test-log",
+            now_utc=data["now_utc"],
+        )
+        pin_store = TransparencyPinStore(
+            tmp_path / "state" / "transparency-pin.sqlite3",
+            expected_log_id="rava-release-flow-test-log",
+            expected_log_key_sha256=transparency_log_key_fingerprint(log_public_pem),
+        )
+        pin_store.bootstrap(verified_head)
+        proof_envelope = json.dumps({
+            "schema": "rava.transparency-proof-envelope/v1",
+            "checkpoint": {
+                "payload": checkpoint_payload,
+                "signature_base64": __import__("base64").b64encode(checkpoint_signature).decode("ascii"),
+            },
+            "tree_head": {
+                "document": tree_document,
+                "signature_base64": __import__("base64").b64encode(tree_signature).decode("ascii"),
+            },
+            "leaf_index": 0,
+            "inclusion_proof": [],
+            "consistency_proof": [],
+        }).encode("utf-8")
+        verified_transparency = verify_transparency_envelope(
+            proof_envelope,
+            checkpoint_anchor_public_key_pem=checkpoint_public_pem,
+            expected_target_key=target_key,
+            minimum_trust_epoch=2,
+            log_public_key_pem=log_public_pem,
+            expected_log_id="rava-release-flow-test-log",
+            pin_store=pin_store,
+            now_utc=data["now_utc"],
+        )
+
+        result = promote_and_install(
+            **data,
+            verified_transparency_envelope=verified_transparency,
+            journal=journal,
+            staging_path=tmp_path / "staging" / "candidate",
+            releases_root=tmp_path / "releases",
+            runtime_validator=lambda path: {"valid": True, "release_id": path.name},
+        )
+
+        assert result.status == "already_active"
+        assert journal.operation(promotion_id)["state"] == "ACTIVE"
