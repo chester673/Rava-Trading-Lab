@@ -122,7 +122,7 @@ The pin store does not itself authenticate a tree head: callers must supply a `V
 
 The branch contains the RFC 6962 Merkle primitives, checkpoint-record leaf binding, Ed25519 signed tree-head verification, durable monotonic pin storage, strict proof-envelope parsing, and ordered orchestration. The active-deployment release path now requires the opaque verified envelope and performs freshness validation, Journal reconciliation, the promotion gate, and Journal acceptance inside one current-pin lock scope. Legacy checkpoint inputs cannot authorize active deployment. The first-install bootstrap path remains separate.
 
-The test suite now includes `test_active_release_flow_accepts_real_verified_transparency_envelope`, which exercises the active release-flow path with a cryptographically verified proof envelope and a real Promotion Journal. The current GitHub Actions run passed 538 tests and validated the Strategy Specification 1.0.0 example.
+The test suite includes `test_active_release_flow_accepts_real_verified_transparency_envelope`, which exercises the active release-flow path with a cryptographically verified proof envelope and a real Promotion Journal. It also includes deterministic fault injection around the Journal/Pin boundary: a Journal transaction failure before commit leaves no accepted operation, while a failure after the Journal commit leaves one durable acceptance that can be retried idempotently after reopening the Journal. A retry with the same promotion ID and a different envelope digest remains a conflict. The latest GitHub Actions run passed 539 tests and validated the Strategy Specification 1.0.0 example.
 
 Still required before any production use:
 
@@ -130,6 +130,6 @@ Still required before any production use:
 - target-host permission, backup/restore, and power-loss testing for the durable pin database;
 - review of trust-anchor bootstrap provisioning and key-rotation lifecycle;
 - provider integration and operational handling for obtaining proof envelopes;
-- recovery validation for process interruption between Journal commit and outer pin-transaction commit.
+- target-host hard-process-termination and power-loss testing across the Journal/Pin commit boundary; the current fault-injection test validates the logical recovery path but is not a substitute for deployment-filesystem crash testing.
 
 The API integration does not itself provide a production transparency log or provider. The out-of-band log trust anchor and initial pin must be securely provisioned, and the caller must obtain and verify the proof envelope before calling `promote_and_install()`. This branch is not approved for production deployment.
