@@ -42,8 +42,6 @@ _NOW = datetime(2026, 12, 31, tzinfo=timezone.utc)
 _TARGET = "a" * 64
 
 
-
-
 def _assert_sqlite_integrity(path: Path) -> None:
     with sqlite3.connect(path) as connection:
         result = connection.execute("PRAGMA integrity_check").fetchone()
